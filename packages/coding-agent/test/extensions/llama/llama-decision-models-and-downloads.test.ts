@@ -1,0 +1,489 @@
+// The llama.cpp extension: decision models and their inputs, chat lists, dormant configuration, Hugging Face search, loads and downloads.
+
+import type { ServerResponse } from "node:http";
+import type { AuthContext, AuthPrompt, ModelsPublication, ModelsStoreEntry } from "@nycode/ai";
+import { describe, expect, it } from "vitest";
+import { LlamaClient, type LlamaProgress } from "../../../src/extensions/llama/client.ts";
+import { findHuggingFaceToken, HuggingFaceClient } from "../../../src/extensions/llama/huggingface.ts";
+import { createLlamaProvider } from "../../../src/extensions/llama/provider.ts";
+import { json, listen } from "./llama-extension-test-support.ts";
+
+describe("llama.cpp extension", () => {
+	it("classifies with selectable models through llama-server", async () => {
+		const paths: string[] = [];
+		const { url } = await listen((request, response) => {
+			let body = "";
+			request.on("data", (chunk) => {
+				body += chunk;
+			});
+			request.on("end", () => {
+				paths.push(request.url ?? "");
+				const payload = JSON.parse(body) as { model: string; content?: string };
+				expect(payload.model).toBe("qwen");
+				if (request.url === "/tokenize") {
+					json(response, { tokens: [...(payload.content ?? "")].map((char) => char.codePointAt(0)) });
+				} else if (request.url === "/apply-template") {
+					json(response, { prompt: "<|im_start|>assistant\n" });
+				} else if (request.url === "/completion") {
+					json(response, {
+						completion_probabilities: [
+							{
+								top_logprobs: [
+									{ id: 66, token: "B", logprob: -0.1 },
+									{ id: 65, token: "A", logprob: -2.4 },
+								],
+							},
+						],
+					});
+				} else {
+					response.writeHead(404).end();
+				}
+			});
+		});
+
+		const controller = createLlamaProvider();
+		controller.setCatalog([{ id: "qwen", status: { value: "loaded" } }], url);
+		const classifier = controller.provider.getAllModels?.().find((model) => model.type === "classifier");
+		if (classifier?.type !== "classifier") throw new Error("missing classifier model");
+
+		// Provider auth resolves the OpenAI-compatible /v1 URL, which replaces the model's base URL.
+		const result = await controller.provider.classify!(
+			{ ...classifier, baseUrl: `${url}/v1` },
+			{
+				state: { message: "The build is red again." },
+				questions: {
+					kind: { type: "choice", instructions: "What is this about?", criteria: { billing: "", ci: "" } },
+				},
+			},
+			{ apiKey: "local" },
+		);
+
+		expect(result.errorMessage).toBeUndefined();
+		expect(result.answers.kind).toMatchObject({ type: "choice", choice: "ci" });
+		expect(paths).toContain("/completion");
+	});
+
+	it("exposes decision models reported by the catalog as native System One classifiers", async () => {
+		const propsModels: string[] = [];
+		const systemOneRequests: unknown[] = [];
+		const { url } = await listen((request, response) => {
+			let body = "";
+			request.on("data", (chunk) => {
+				body += chunk;
+			});
+			request.on("end", () => {
+				const requestUrl = new URL(request.url ?? "", "http://localhost");
+				if (requestUrl.pathname === "/models") {
+					json(response, {
+						data: [
+							{
+								id: "qwen",
+								status: { value: "loaded" },
+								architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+								meta: { n_ctx: 32768 },
+							},
+							{
+								id: "kev",
+								status: { value: "loaded" },
+								architecture: { input_modalities: ["text"], output_modalities: ["decisions"] },
+								meta: { n_ctx: 8192 },
+							},
+							{
+								id: "laya",
+								status: { value: "sleeping" },
+								architecture: { input_modalities: ["text"], output_modalities: ["decisions"] },
+							},
+							// Servers before llama.cpp 0.6.0 may omit architecture.
+							{ id: "legacy", status: { value: "loaded" } },
+						],
+					});
+					return;
+				}
+				if (requestUrl.pathname === "/props") {
+					propsModels.push(requestUrl.searchParams.get("model") ?? "");
+					json(response, {});
+					return;
+				}
+				if (requestUrl.pathname === "/v1/systemone") {
+					const payload = JSON.parse(body) as { model: string; questions: Record<string, unknown> };
+					systemOneRequests.push(payload);
+					json(response, {
+						model: payload.model,
+						answers: Object.fromEntries(
+							Object.keys(payload.questions).map((id) => [id, { type: "noul", noul: 0.82 }]),
+						),
+						usage: { input_tokens: 42, output_tokens: 0 },
+					});
+					return;
+				}
+				response.writeHead(404).end();
+			});
+		});
+
+		let cachedEntry: ModelsStoreEntry | undefined;
+		const publish = async (publication: ModelsPublication): Promise<boolean> => {
+			if (publication.persist !== undefined && publication.persist !== null) {
+				cachedEntry = structuredClone(publication.persist);
+			}
+			publication.update?.();
+			return true;
+		};
+		const credential = { type: "api_key" as const, key: "local", env: { LLAMA_BASE_URL: url } };
+		const controller = createLlamaProvider();
+		await controller.provider.refreshModels?.({
+			credential,
+			stored: undefined,
+			publish,
+			allowNetwork: true,
+			signal: new AbortController().signal,
+		});
+
+		// The catalog identifies decision models, so a refresh neither probes them nor reads their chat template.
+		expect(systemOneRequests).toEqual([]);
+		expect(propsModels.sort()).toEqual(["legacy", "qwen"]);
+		expect(controller.provider.getModels().map((model) => model.id)).toEqual(["qwen", "legacy"]);
+		expect(cachedEntry?.models.map((model) => [model.id, model.api, model.baseUrl])).toEqual([
+			["qwen", "openai-completions", `${url}/v1`],
+			["legacy", "openai-completions", `${url}/v1`],
+			["qwen", "llama-cpp-classify", url],
+			["kev", "typesafe-system-one", `${url}/v1`],
+			["laya", "typesafe-system-one", `${url}/v1`],
+			["legacy", "llama-cpp-classify", url],
+		]);
+
+		const kev = controller.provider.getAllModels?.().find((model) => model.id === "kev");
+		if (kev?.type !== "classifier") throw new Error("missing decision classifier model");
+		expect(kev.contextWindow).toBe(8192);
+		const result = await controller.provider.classify!(
+			kev,
+			{
+				state: { message: "I was charged twice." },
+				questions: {
+					angry: {
+						type: "bool",
+						instructions: "Is the customer angry?",
+						criteria: { true: "angry", false: "calm" },
+					},
+				},
+			},
+			{ apiKey: "local" },
+		);
+		expect(result.errorMessage).toBeUndefined();
+		expect(result.answers.angry).toEqual({ type: "bool", probability: 0.82 });
+		expect(result.usage).toMatchObject({ input: 42, output: 0 });
+		expect(systemOneRequests).toEqual([
+			{
+				model: "kev",
+				state: { message: "I was charged twice." },
+				questions: {
+					angry: {
+						type: "noul",
+						instructions: "Is the customer angry?",
+						criteria: { true: "angry", false: "calm" },
+					},
+				},
+			},
+		]);
+
+		// A cache-only startup restores decision models with their native API.
+		const restored = createLlamaProvider();
+		await restored.provider.refreshModels?.({
+			credential,
+			stored: cachedEntry,
+			publish,
+			allowNetwork: false,
+			signal: new AbortController().signal,
+		});
+		expect(restored.provider.getModels().map((model) => model.id)).toEqual(["qwen", "legacy"]);
+		expect(
+			restored.provider
+				.getAllModels?.()
+				.filter((model) => model.type === "classifier")
+				.map((model) => [model.id, model.api]),
+		).toEqual([
+			["qwen", "llama-cpp-classify"],
+			["kev", "typesafe-system-one"],
+			["laya", "typesafe-system-one"],
+			["legacy", "llama-cpp-classify"],
+		]);
+	});
+
+	// #12282: decision models that advertise image input were registered as text-only
+	it("sends images to decision models that advertise image input as data URLs", async () => {
+		const requests: Array<{ headers: Record<string, unknown>; body: unknown }> = [];
+		const { url } = await listen((request, response) => {
+			let body = "";
+			request.on("data", (chunk) => {
+				body += chunk;
+			});
+			request.on("end", () => {
+				requests.push({ headers: request.headers, body: JSON.parse(body) });
+				json(response, { answers: { screenshot: { type: "noul", noul: 0.9 } } });
+			});
+		});
+
+		const controller = createLlamaProvider();
+		controller.setCatalog(
+			[
+				{
+					id: "clef",
+					status: { value: "loaded" },
+					architecture: { input_modalities: ["text", "image"], output_modalities: ["decisions"] },
+				},
+				// The next-token fallback cannot take images, whatever the model reads.
+				{
+					id: "vision-chat",
+					status: { value: "loaded" },
+					architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] },
+				},
+			],
+			url,
+		);
+		const classifiers = controller.provider.getAllModels?.().filter((model) => model.type === "classifier");
+		expect(classifiers?.map((model) => [model.id, model.input])).toEqual([
+			["clef", ["text", "image"]],
+			["vision-chat", ["text"]],
+		]);
+
+		const clef = classifiers?.[0];
+		if (clef?.type !== "classifier") throw new Error("missing decision classifier model");
+		const result = await controller.provider.classify!(
+			clef,
+			{
+				state: { task: "Check the screenshot." },
+				images: [{ type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }],
+				questions: {
+					screenshot: { type: "bool", instructions: "Is this a screenshot?", criteria: { true: "", false: "" } },
+				},
+			},
+			{ apiKey: "local" },
+		);
+
+		expect(result.errorMessage).toBeUndefined();
+		expect(result.answers.screenshot).toEqual({ type: "bool", probability: 0.9 });
+		expect(requests).toHaveLength(1);
+		expect(requests[0]?.headers["typesafe-danger-zone-images"]).toBeUndefined();
+		expect(requests[0]?.body).toMatchObject({
+			model: "clef",
+			state: { task: "Check the screenshot." },
+			images: ["data:image/png;base64,iVBORw0KGgo="],
+		});
+		expect(requests[0]?.body).not.toHaveProperty("assets");
+	});
+
+	it("lists decision models that also output text for chat", () => {
+		const controller = createLlamaProvider();
+		controller.setCatalog(
+			[
+				{ id: "decide", status: { value: "sleeping" }, architecture: { output_modalities: ["decisions"] } },
+				{
+					id: "hybrid",
+					status: { value: "loaded" },
+					architecture: { output_modalities: ["text", "decisions"] },
+				},
+			],
+			"http://localhost:9931",
+		);
+		expect(controller.provider.getModels().map((model) => model.id)).toEqual(["hybrid"]);
+		expect(
+			controller.provider
+				.getAllModels?.()
+				.filter((model) => model.type === "classifier")
+				.map((model) => [model.id, model.api]),
+		).toEqual([
+			["decide", "typesafe-system-one"],
+			["hybrid", "typesafe-system-one"],
+		]);
+	});
+
+	it("hides unloaded presets when router autoload is disabled", async () => {
+		const { url } = await listen((request, response) => {
+			if (request.url === "/models") {
+				json(response, { data: [{ id: "preset", status: { value: "unloaded" }, source: "preset" }] });
+				return;
+			}
+			if (request.url === "/props") {
+				json(response, { role: "router", models_autoload: false });
+				return;
+			}
+			response.writeHead(404).end();
+		});
+
+		const controller = createLlamaProvider();
+		await controller.provider.refreshModels?.({
+			credential: { type: "api_key", key: "local", env: { LLAMA_BASE_URL: url } },
+			stored: undefined,
+			publish: async (publication) => {
+				publication.update?.();
+				return true;
+			},
+			allowNetwork: true,
+			signal: new AbortController().signal,
+		});
+
+		expect(controller.provider.getModels()).toEqual([]);
+	});
+
+	it("stays dormant until configured and stores URL plus optional key", async () => {
+		const { provider } = createLlamaProvider();
+		const auth = provider.auth.apiKey;
+		if (!auth || !auth.login) throw new Error("expected llama apiKey auth with login");
+		const emptyContext: AuthContext = {
+			env: async () => undefined,
+			fileExists: async () => false,
+		};
+		const signal = new AbortController().signal;
+		expect(await auth.check?.({ ctx: emptyContext, signal })).toBeUndefined();
+		expect(await auth.resolve({ ctx: emptyContext, signal })).toBeUndefined();
+
+		const { url } = await listen((request, response) => {
+			expect(request.headers.authorization).toBe("Bearer secret");
+			json(response, { data: [] });
+		});
+		const answers = [url, "secret"];
+		const credential = await auth.login({
+			signal,
+			prompt: async (_prompt: AuthPrompt) => answers.shift() ?? "",
+			notify: () => {},
+		});
+		expect(credential).toEqual({
+			type: "api_key",
+			key: "secret",
+			env: { LLAMA_BASE_URL: url },
+		});
+		expect(await auth.resolve({ ctx: emptyContext, credential, signal })).toEqual({
+			auth: { apiKey: "secret", baseUrl: `${url}/v1` },
+			env: { LLAMA_BASE_URL: url },
+			source: "stored credential",
+		});
+	});
+
+	it("searches Hugging Face and reads quantizations plus access requirements", async () => {
+		const { url } = await listen((request, response) => {
+			expect(request.headers.authorization).toBe("Bearer hf-secret");
+			if (request.url?.startsWith("/api/models?")) {
+				const requestUrl = new URL(request.url, "http://localhost");
+				expect(requestUrl.searchParams.get("search")).toBe("qwen coder");
+				expect(requestUrl.searchParams.get("filter")).toBe("gguf");
+				expect(requestUrl.searchParams.get("sort")).toBe("downloads");
+				json(response, [{ id: "owner/model-GGUF", downloads: 1200 }]);
+				return;
+			}
+			if (request.url === "/api/models/owner/model-GGUF?blobs=true") {
+				json(response, {
+					id: "owner/model-GGUF",
+					gated: "manual",
+					siblings: [
+						{ rfilename: "model-Q5_K_M.gguf", size: 6000 },
+						{ rfilename: "model-Q4_K_M-00001-of-00002.gguf", size: 2000 },
+						{ rfilename: "model-Q4_K_M-00002-of-00002.gguf", size: 3000 },
+						{ rfilename: "mmproj-F16.gguf", size: 1000 },
+					],
+				});
+				return;
+			}
+			response.writeHead(404).end();
+		});
+		const client = new HuggingFaceClient("hf-secret", url);
+
+		expect(await client.search("qwen coder")).toEqual([{ id: "owner/model-GGUF", downloads: 1200 }]);
+		expect(await client.details("owner/model-GGUF")).toEqual({
+			id: "owner/model-GGUF",
+			gated: "manual",
+			quantizations: [
+				{ name: "Q4_K_M", size: 5000 },
+				{ name: "Q5_K_M", size: 6000 },
+			],
+		});
+		expect(await findHuggingFaceToken({ HF_TOKEN: " hf-secret " })).toBe("hf-secret");
+	});
+
+	it("loads with SSE progress and waits for the loaded catalog state", async () => {
+		let status: "unloaded" | "loading" | "loaded" = "unloaded";
+		const streams = new Set<ServerResponse>();
+		const send = (event: unknown) => {
+			for (const response of streams) response.write(`data: ${JSON.stringify(event)}\n\n`);
+		};
+		const { url } = await listen((request, response) => {
+			if (request.url === "/models/sse") {
+				response.writeHead(200, { "Content-Type": "text/event-stream" });
+				streams.add(response);
+				request.on("close", () => streams.delete(response));
+				return;
+			}
+			if (request.url === "/models/load" && request.method === "POST") {
+				status = "loading";
+				json(response, { success: true });
+				setTimeout(() => {
+					send({
+						model: "test-model",
+						event: "status_change",
+						data: {
+							status: "loading",
+							progress: { stages: ["text_model", "mmproj_model"], current: "text_model", value: 0.5 },
+						},
+					});
+					status = "loaded";
+					send({ model: "test-model", event: "status_change", data: { status: "loaded" } });
+				}, 20);
+				return;
+			}
+			if (request.url === "/models") {
+				json(response, { data: [{ id: "test-model", status: { value: status } }] });
+				return;
+			}
+			response.writeHead(404).end();
+		});
+
+		const progress: string[] = [];
+		const model = await new LlamaClient(url).loadAndWait("test-model", (entry) => progress.push(entry.message));
+		expect(model.status.value).toBe("loaded");
+		expect(progress).toContain("Loading text model");
+	});
+
+	it("downloads with byte progress and returns the refreshed catalog", async () => {
+		let status: "missing" | "downloading" | "unloaded" = "missing";
+		const streams = new Set<ServerResponse>();
+		const send = (event: unknown) => {
+			for (const response of streams) response.write(`data: ${JSON.stringify(event)}\n\n`);
+		};
+		const { url } = await listen((request, response) => {
+			if (request.url === "/models/sse") {
+				response.writeHead(200, { "Content-Type": "text/event-stream" });
+				streams.add(response);
+				request.on("close", () => streams.delete(response));
+				return;
+			}
+			if (request.url === "/models" && request.method === "POST") {
+				status = "downloading";
+				json(response, { success: true });
+				setTimeout(() => {
+					send({
+						model: "owner/repo:Q4_K_M",
+						event: "download_progress",
+						data: { progress: { "https://example/model.gguf": { done: 512, total: 1024 } } },
+					});
+					status = "unloaded";
+					send({ model: "owner/repo:Q4_K_M", event: "download_finished", data: {} });
+				}, 20);
+				return;
+			}
+			if (request.url?.startsWith("/models")) {
+				json(response, {
+					data: status === "missing" ? [] : [{ id: "owner/repo:Q4_K_M", status: { value: status } }],
+				});
+				return;
+			}
+			response.writeHead(404).end();
+		});
+
+		const progress: LlamaProgress[] = [];
+		const models = await new LlamaClient(url).downloadAndWait("owner/repo:Q4_K_M", (entry) => progress.push(entry));
+		expect(models).toEqual([{ id: "owner/repo:Q4_K_M", status: { value: "unloaded" } }]);
+		expect(progress).toContainEqual({
+			message: "Downloading model",
+			ratio: 0.5,
+			detail: "512 B / 1.00 KiB",
+		});
+	});
+});

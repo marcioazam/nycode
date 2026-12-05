@@ -53,6 +53,7 @@
 		"ajv": "8.20.0",
 		"ajv-formats": "3.0.1",
 		"ata-validator": "1.66.0",
+		"fast-check": "4.11.0",
 		"typebox": "1.4.7",
 		"vitest": "4.1.12",
 		"zod": "4.6.7"

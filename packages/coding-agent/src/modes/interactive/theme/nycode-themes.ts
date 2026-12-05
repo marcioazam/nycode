@@ -3,7 +3,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getThemesDir } from "../../../config.ts";
-import { stripBom } from "../../../utils/text.ts";
+import { stripBom } from "../../../text/bom.ts";
 import type { ValidatedThemeJson } from "./theme-schema.ts";
 
 export const NYCODE_THEME_NAMES = ["tokyo-night", "mono", "nycode-claro", "nycode-escuro", "nycode-noite"] as const;

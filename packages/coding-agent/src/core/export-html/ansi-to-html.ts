@@ -33,12 +33,16 @@ const ANSI_COLORS = [
 ];
 
 /**
- * Convert 256-color index to hex.
+ * Convert 256-color index (0-255) to hex, or null when out of range.
  */
-function color256ToHex(index: number): string {
+function color256ToHex(index: number): string | null {
+	if (!Number.isInteger(index) || index < 0 || index > 255) {
+		return null;
+	}
+
 	// Standard colors (0-15)
 	if (index < 16) {
-		return ANSI_COLORS[index];
+		return ANSI_COLORS[index] ?? null;
 	}
 
 	// Color cube (16-231): 6x6x6 = 216 colors
@@ -56,6 +60,10 @@ function color256ToHex(index: number): string {
 	const gray = 8 + (index - 232) * 10;
 	const grayHex = gray.toString(16).padStart(2, "0");
 	return `#${grayHex}${grayHex}${grayHex}`;
+}
+
+function isRgbChannel(value: number | undefined): value is number {
+	return value !== undefined && Number.isInteger(value) && value >= 0 && value <= 255;
 }
 
 /**
@@ -112,6 +120,7 @@ function applySgrCode(params: number[], style: TextStyle): void {
 	let i = 0;
 	while (i < params.length) {
 		const code = params[i];
+		if (code === undefined) break;
 
 		if (code === 0) {
 			// Reset all
@@ -139,19 +148,25 @@ function applySgrCode(params: number[], style: TextStyle): void {
 			style.underline = false;
 		} else if (code >= 30 && code <= 37) {
 			// Standard foreground colors
-			style.fg = ANSI_COLORS[code - 30];
+			style.fg = ANSI_COLORS[code - 30] ?? null;
 		} else if (code === 38) {
 			// Extended foreground color
 			if (params[i + 1] === 5 && params.length > i + 2) {
 				// 256-color: 38;5;N
-				style.fg = color256ToHex(params[i + 2]);
+				const colorIndex = params[i + 2];
+				if (colorIndex !== undefined) {
+					const hex = color256ToHex(colorIndex);
+					if (hex !== null) style.fg = hex;
+				}
 				i += 2;
 			} else if (params[i + 1] === 2 && params.length > i + 4) {
 				// RGB: 38;2;R;G;B
 				const r = params[i + 2];
 				const g = params[i + 3];
 				const b = params[i + 4];
-				style.fg = `rgb(${r},${g},${b})`;
+				if (isRgbChannel(r) && isRgbChannel(g) && isRgbChannel(b)) {
+					style.fg = `rgb(${r},${g},${b})`;
+				}
 				i += 4;
 			}
 		} else if (code === 39) {
@@ -159,19 +174,25 @@ function applySgrCode(params: number[], style: TextStyle): void {
 			style.fg = null;
 		} else if (code >= 40 && code <= 47) {
 			// Standard background colors
-			style.bg = ANSI_COLORS[code - 40];
+			style.bg = ANSI_COLORS[code - 40] ?? null;
 		} else if (code === 48) {
 			// Extended background color
 			if (params[i + 1] === 5 && params.length > i + 2) {
 				// 256-color: 48;5;N
-				style.bg = color256ToHex(params[i + 2]);
+				const colorIndex = params[i + 2];
+				if (colorIndex !== undefined) {
+					const hex = color256ToHex(colorIndex);
+					if (hex !== null) style.bg = hex;
+				}
 				i += 2;
 			} else if (params[i + 1] === 2 && params.length > i + 4) {
 				// RGB: 48;2;R;G;B
 				const r = params[i + 2];
 				const g = params[i + 3];
 				const b = params[i + 4];
-				style.bg = `rgb(${r},${g},${b})`;
+				if (isRgbChannel(r) && isRgbChannel(g) && isRgbChannel(b)) {
+					style.bg = `rgb(${r},${g},${b})`;
+				}
 				i += 4;
 			}
 		} else if (code === 49) {
@@ -179,10 +200,10 @@ function applySgrCode(params: number[], style: TextStyle): void {
 			style.bg = null;
 		} else if (code >= 90 && code <= 97) {
 			// Bright foreground colors
-			style.fg = ANSI_COLORS[code - 90 + 8];
+			style.fg = ANSI_COLORS[code - 90 + 8] ?? null;
 		} else if (code >= 100 && code <= 107) {
 			// Bright background colors
-			style.bg = ANSI_COLORS[code - 100 + 8];
+			style.bg = ANSI_COLORS[code - 100 + 8] ?? null;
 		}
 		// Ignore unrecognized codes
 
@@ -253,7 +274,7 @@ export function ansiToHtml(text: string): string {
 			if (hyperlink) {
 				// Keep spans nested inside the link: close and reopen the current style around link changes
 				// Browsers strip C0 controls from URLs, so strip them before checking the scheme
-				const url = hyperlink[1].trim().replace(/[\x00-\x1f\x7f]/g, "");
+				const url = (hyperlink[1] ?? "").trim().replace(/[\x00-\x1f\x7f]/g, "");
 				closeSpan();
 				if (inLink) {
 					result += "</a>";

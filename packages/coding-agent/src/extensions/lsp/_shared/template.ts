@@ -17,6 +17,7 @@ export function applyTemplateRecord(
 	if (!inputs) return undefined;
 	const out: Record<string, string> = {};
 	for (const [key, value] of Object.entries(inputs)) {
+		if (key === "__proto__") continue;
 		out[key] = applyTemplate(value, values);
 	}
 	return out;

@@ -53,14 +53,22 @@ async function manualEditsSince(
 		if (diff.code !== 0) continue;
 		const tokens = diff.stdout.split("\0").filter(Boolean);
 		for (let t = 0; t + 1 < tokens.length; t += 2) {
-			edits.set(tokens[t + 1]!, { kind: tokens[t] === "D" ? "deleted" : "modified", ref: next });
+			const status = tokens[t];
+			const file = tokens[t + 1];
+			if (status !== undefined && file !== undefined) {
+				edits.set(file, { kind: status === "D" ? "deleted" : "modified", ref: next });
+			}
 		}
 	}
 	return edits;
 }
 
 /** Put the manual edits back as they were when the next run started (a later edit of the same file wins). */
-async function keepManualEdits(shadow: ShadowRepo, edits: Map<string, ManualEdit>): Promise<void> {
+async function keepManualEdits(
+	shadow: ShadowRepo,
+	ctx: Pick<ExtensionContext, "ui">,
+	edits: Map<string, ManualEdit>,
+): Promise<void> {
 	const workTree = shadow.workTree;
 	if (!workTree) return;
 	const { safeFiles } = partitionSafeCheckpointFiles(workTree, [...edits.keys()]);
@@ -72,7 +80,13 @@ async function keepManualEdits(shadow: ShadowRepo, edits: Map<string, ManualEdit
 		else byRef.set(edit.ref, [...(byRef.get(edit.ref) ?? []), file]);
 	}
 	for (const [ref, files] of byRef) {
-		await shadow.gitShadow(["checkout", "-f", "--end-of-options", ref, "--", ...files]); // NOSONAR typescript:S9382 - index lock forbids parallel checkouts
+		const result = await shadow.gitShadow(["checkout", "-f", "--end-of-options", ref, "--", ...files]); // NOSONAR typescript:S9382 - index lock forbids parallel checkouts
+		if (result.code !== 0) {
+			ctx.ui.notify(
+				`Não foi possível reaplicar edições manuais (${files.join(", ")}): ${result.stderr.trim() || "git checkout failed"}`,
+				"warning",
+			);
+		}
 	}
 }
 
@@ -101,6 +115,6 @@ export async function restoreCodeKeepingManualEdits(
 		ctx.ui.notify(`Edições manuais entre as execuções mantidas: ${listed}`, "info");
 	}
 	const res = await shadow.restoreCode(ctx, checkpoint);
-	if (res.ok && keep) await keepManualEdits(shadow, edits);
+	if (res.ok && keep) await keepManualEdits(shadow, ctx, edits);
 	return res;
 }

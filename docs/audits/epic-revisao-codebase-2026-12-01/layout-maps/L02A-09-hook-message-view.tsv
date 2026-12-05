@@ -1,0 +1,2 @@
+packages/coding-agent/src/extensions/hook-msgs/index.ts	packages/coding-agent/src/extensions/hook-message-view/index.ts
+packages/coding-agent/test/harness/extensions/hook-msgs/index.test.ts	packages/coding-agent/test/harness/extensions/hook-message-view/index.test.ts

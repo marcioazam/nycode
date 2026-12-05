@@ -7,7 +7,7 @@ import { noColor } from "../fleet-ui/style/palette.ts";
 
 export type T = Pick<Theme, "fg" | "bold">;
 
-const PLAIN = { fg: (_role: string, text: string) => text, bold: (text: string) => text } as T;
+const PLAIN: T = { fg: (_role, text) => text, bold: (text) => text };
 // NO_COLOR is read per render, so a toggle takes effect on the next redraw.
 export const themed = (theme: Theme): T => (noColor() ? PLAIN : theme);
 
@@ -50,11 +50,15 @@ export class Wrapped implements Component {
 	}
 
 	render(width: number): string[] {
+		if (this.cap <= 0) return [];
 		const inner = Math.max(2, width - visibleWidth(this.first));
 		const lines = new Text(this.text, 0, 0).render(inner).map((l) => l.trimEnd());
 		if (lines.length > this.cap) {
 			lines.length = this.cap;
-			lines[this.cap - 1] = truncateToWidth(lines[this.cap - 1], inner - 1, "", false) + this.ellipsis;
+			const last = lines[this.cap - 1];
+			if (last !== undefined) {
+				lines[this.cap - 1] = truncateToWidth(last, inner - 1, "", false) + this.ellipsis;
+			}
 		}
 		return lines.map((line, i) => (i === 0 ? this.first : this.rest) + line);
 	}

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A Morning, Step by Step · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="../keep-alive/clock.html">&larr; The Clock</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="sc-startup.html">Scenarios: Starting Up &rarr;</a></nav>
+<section class="chapter" id="morning"><header class="opener"><div class="numeral">XIII</div><h2>A Morning, Step by Step</h2><p class="lede">The preface&#39;s Tuesday morning, played through under the model from the first click to the afternoon&#39;s rollout.</p></header>
+<p class="dropcap">The rules of the earlier chapters meet in one story. Mario opens session <code>S1</code> on his phone; the server S has the catalog
+and the search feed; the worker W for <code>S1</code> has not started. W&#39;s plugin set has <code>core</code>, <code>models</code>, <code>codemode</code>, <code>notes</code>
+and <code>search</code>, but not <code>sharing</code>, which was removed last night; the notes view still asks for it. Later in the day a
+rollout brings sharing back, with a new contract.</p>
+<div class="steps"><div class="steps-head"><span class="title">Session S1 on Tuesday</span><span class="count"></span><button class="prev" type="button">Back</button><button class="next" type="button">Next</button></div><div class="step-panel"><h4>1. The tab asks for the notes</h4><p>T calls <code>host.hold(Notes, { session: &quot;S1&quot; })</code>. The address is <code>Session { id: &quot;S1&quot; }</code>, not T&#39;s own, so the request goes
+over T&#39;s parent, the server. S has a route for <code>Session</code>: it resolves the address by starting W. T&#39;s reference shows
+<code>loading</code>; the request waits on S&#39;s path until W&#39;s link exists.</p>
+</div><div class="step-panel"><h4>2. W connects before it loads</h4><p>W connects to S first (W6), then starts <code>load</code>. The hold for <code>Notes</code> arrives before W has published its facets: it is
+unbound <code>unpublished</code> and waits, still <code>loading</code> for T. Nothing is placed by a half-empty table, so the hold is not
+sent back to S.</p>
+</div><div class="step-panel"><h4>3. W publishes</h4><p>W&#39;s setups run, synchronously, and are published in one batch: <code>Notes</code>, <code>NoteStore</code>, <code>Harness</code>, <code>CodeMode</code>, <code>Indexer</code>
+are served; <code>HarnessModels</code> and <code>HarnessExtensions</code> are served and composed once. After that batch, the waiting hold
+for <code>Notes</code> is placed and binds; the host-lifetime objects start.</p>
+</div><div class="step-panel"><h4>4. Code mode parks on the harness</h4><p><code>CodeMode</code> declared <code>self.get(Harness)</code>. The harness is still opening Durable, so <code>CodeMode</code> parks: <code>loading</code>, no timer.
+The harness reads <code>HarnessModels</code>, which has a value (composed at the publication; the model runtime&#39;s contribution may arrive
+after), finishes its own steps
+and goes live. That state change wakes <code>CodeMode</code>, which passes its dependency check, opens its sandbox, goes live and
+contributes its tools.</p>
+</div><div class="step-panel"><h4>5. The indexer waits for the server</h4><p><code>Indexer</code> needs the server&#39;s <code>SearchFeed</code>. The hold goes over W&#39;s parent; S published long ago, so it binds at once,
+<code>SearchFeed</code> is live, and <code>Indexer</code> goes live. Had S been starting at the same moment, the hold would have waited only
+for S&#39;s publication, never for S&#39;s activations: the startup deadlock of chapter I cannot form.</p>
+</div><div class="step-panel"><h4>6. The first pass</h4><p>With barrier (a), W&#39;s <code>load</code> resolves once <code>Harness</code>, <code>CodeMode</code> and <code>Indexer</code> had their first outcomes. <code>CodeMode</code>
+waited for the local harness, so its tools are in the table; base code resumes the harness, and the first turn sees
+them. With (b), base code would read <code>host.startup</code> and decide the same.</p>
+</div><div class="step-panel"><h4>7. The notes view asks for sharing</h4><p><code>Notes</code>&#39;s factory declared <code>self.get(ShareStatus)</code>, a local type of the sharing plugin. Nobody serves it on W: the
+request is unbound <code>not_served</code>, indexed under the name. <code>Notes</code> parks <code>failed { waiting, &quot;waiting for ShareStatus: not served on Session S1&quot; }</code>. T&#39;s reference shows the same; a call from T rejects at once with that cause. No backoff, no
+polling, no 60-second wait.</p>
+</div><div class="step-panel"><h4>8. The phone changes networks</h4><p>T&#39;s link to S drops. T&#39;s reference goes <code>loading</code>: its request stays, its last value stays readable, a call made now
+parks. A call that was in flight fails and is not resent. T reconnects; the request is held again on the new link; W
+answers as before: <code>failed { waiting }</code>.</p>
+</div><div class="step-panel"><h4>9. Sharing comes back, with a new contract</h4><p>In the afternoon a rollout brings the sharing plugin back at revision R+1, where <code>Sharing</code> on the server is v2. S
+installs first and serves <code>Sharing</code> v2. W&#39;s install is queued; nothing on W asks for <code>Sharing</code> yet, because the sharing
+plugin is not installed there, so nothing changes for W. (Had W still run a sharing facet built against v1 without an
+adapter on S, its requests would show <code>failed { waiting, version }</code> until W installed: the ordinary window of a
+server-first rollout.)</p>
+</div><div class="step-panel"><h4>10. W installs R+1</h4><p>W&#39;s install commits: a publication. It serves <code>ShareStatus</code> again: the index wakes <code>Notes</code>&#39;s request, which binds.
+<code>ShareStatus</code> activates, holds the server&#39;s <code>Sharing</code> at v2 (W&#39;s new code bundles v2), goes live, and <code>Notes</code> passes its
+dependency check, opens what it needs and goes live. T&#39;s reference becomes <code>live</code> without T having done anything.</p>
+</div></div>
+<p>What did not happen is the point. Nothing waited for a deadline; nothing retried on a timer; no reference ended
+because a plugin was missing; no host waited for another host&#39;s activations; and every waiting object said what it
+was waiting for.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="../keep-alive/clock.html">&larr; The Clock</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="sc-startup.html">Scenarios: Starting Up &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

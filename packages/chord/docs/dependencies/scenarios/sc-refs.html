@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scenarios: References, Holds and Calls · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="sc-startup.html">&larr; Scenarios: Starting Up</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="sc-providers.html">Scenarios: Providers, Versions, Registries &rarr;</a></nav>
+<section class="chapter" id="sc-refs"><header class="opener"><div class="numeral">XV</div><h2>Scenarios: References, Holds and Calls</h2><p class="lede">Getters, holds, calls, link drops, relays, release and revocation, played through.</p></header>
+<p class="dropcap">Fable&#39;s scenarios use p2&#39;s names: <code>Catalog</code> and <code>Hosts</code> (the sessions plugin, on the server), <code>Sessions</code> (on the
+server, called from worker tools), <code>SessionTransfer</code> (a worker type the server calls for a fork), <code>Notes { session }</code>
+(a worker type a tab holds), <code>NoteStore</code> (local on the worker), <code>ForwardStore</code> (ports, on the worker) and <code>Forwards</code>
+(radius, on the server), and <code>Harness</code> (host-lifetime, on the worker). S is the server, W1 the worker of session S1, T
+a web tab. The pattern: a request waits where something is under way and answers where nothing is; nothing a holder
+does is needed to recover; and an ended holder leaves nothing behind in any index.</p>
+<p>The Rule column cites sections of the working document, reproduced in appendix C.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Scenario</th>
+<th>Under the model</th>
+<th>Today</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td><code>self.get(NoteStore)</code> in <code>Notes { S1 }</code>&#39;s factory on W1; <code>NoteStore</code> is served and activating.</td>
+<td><code>Notes</code> makes its request, it binds to the <code>NoteStore</code> object, <code>Notes</code> parks <code>loading</code>. <code>NoteStore</code> goes live: a target state change wakes <code>Notes</code>, which opens its natives and goes live. No timer ran.</td>
+<td>The same wait, bounded by <code>readyTimeout</code>; past it <code>Notes</code> fails <code>transient</code> and backs off (<code>attempt.ts</code> <code>waitFor</code>).</td>
+<td>§3.1, §3.4, §4</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>self.get(Catalog)</code> from W1&#39;s <code>ForwardStore</code>; the parent link is up, S has published, <code>Catalog</code> is served there.</td>
+<td>The request goes over the parent (<code>hostAddress: () =&gt; Server()</code>); S binds the hold; <code>bound</code> arrives; <code>ForwardStore</code> was <code>loading</code>, now goes on and live.</td>
+<td>The same, after S&#39;s whole barrier (<code>Hold.start</code> awaits <code>pendingLoad</code>).</td>
+<td>§1, §2</td>
+</tr>
+<tr>
+<td>3</td>
+<td>The same, but <code>Catalog</code>&#39;s plugin is not installed on S.</td>
+<td>S indexes the hold <code>not_served</code> under &quot;p2.catalog&quot; and answers <code>failed { waiting, not_served }</code>; <code>ForwardStore</code>&#39;s reference shows <code>failed { waiting }</code>, the object parks <code>failed { waiting, &quot;waiting for p2.catalog: not served&quot; }</code>. A reload on S serving <code>Catalog</code> re-runs the hold: <code>loading</code>, <code>bound</code>; the reference goes live, the dependent wakes. No backoff, no new hold.</td>
+<td>The hold is refused <code>broken</code>; <code>ForwardStore</code> fails <code>transient</code> and re-holds every 1-60 s, refused each time (<code>remote/provider/hold.ts</code> <code>#refuse</code>, <code>object.ts</code> backoff).</td>
+<td>§1, §3.1, §4, §5</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>self.get(SessionInfo)</code> on W1 when the core facet is missing (same host, not served).</td>
+<td>The request is unbound <code>not_served</code> on W1 itself; the dependent parks <code>failed { waiting }</code>; a reload serving the type binds it and wakes the dependent.</td>
+<td><code>#assertRoute</code> throws in the factory: the object is <code>broken</code> until <code>retry()</code> or a reload (<code>host.ts</code> <code>reference</code>).</td>
+<td>§1, §3.1, §4</td>
+</tr>
+<tr>
+<td>5</td>
+<td>A tab&#39;s <code>NotesView</code> declares <code>Notes { S1 }</code>; S routes <code>Session</code>, <code>resolve</code> forks W1, W1 connects and publishes.</td>
+<td>The hold waits at T on its path (<code>no_link</code> while S resolves: <code>loading</code>), is relayed to W1, waits there <code>unpublished</code> until W1&#39;s setups, then binds; <code>bound</code> comes back through the relay. <code>NotesView</code> was <code>loading</code> the whole time and goes live.</td>
+<td>The same chain of waits, each bounded by <code>readyTimeout</code>; a slow worker start past it fails the tab object <code>transient</code> and polls.</td>
+<td>§1, §6.2</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>host.get(Notes, { session }, ctx)</code> from a tab&#39;s page code while W1 is starting.</td>
+<td>The getter waits while the reference is <code>loading</code>, up to its <code>readyTimeout</code>, then rejects with the cause and releases its request. It resolves as soon as <code>bound</code> arrives.</td>
+<td>The same.</td>
+<td>§8</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>host.get(Catalog, {}, ctx)</code> on W1 when S does not serve <code>Catalog</code>.</td>
+<td>The reference becomes <code>failed { waiting }</code> at the first answer; the getter rejects at once with &quot;not served on server&quot; (recommended; owner&#39;s choice to wait instead).</td>
+<td>Rejects at once too (a broken failure), after the refused hold&#39;s <code>failed</code>.</td>
+<td>§8</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>host.hold(Catalog, {}, ctx)</code> on W1 before W1&#39;s <code>load</code> ran.</td>
+<td>The reference is returned at once, <code>loading</code> (<code>unpublished</code>); W1&#39;s publication places it over the parent; it follows the object for its whole life: <code>loading</code>, <code>live</code>, <code>failed { waiting }</code> if S drops the plugin, <code>live</code> again when it comes back.</td>
+<td>Returned at once; placed once <code>load</code> resolved (<code>host.ts</code> <code>#hold</code> races <code>load</code>); a removal ends it for good with <code>gone</code>.</td>
+<td>§1, §8, §5</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>host.hold(Missing, {}, ctx)</code> for a local type nobody serves here.</td>
+<td><code>loading</code> before the publication, <code>failed { waiting, not_served }</code> after it; a reload serving it binds the same reference.</td>
+<td>Throws <code>unavailable</code> at once after <code>load</code>; before <code>load</code>, fails the reference broken once it resolved.</td>
+<td>§8</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>await host.registry(HarnessModels, ctx)</code> by base code when the models plugin is missing.</td>
+<td>Rejects at once with <code>unavailable/undeclared</code> (<code>waiting</code>); code that wants to wait declares the registry in an object or holds. A served registry whose first <code>compose</code> threw rejects the same way (<code>compose</code>).</td>
+<td>Rejects at once (slice 8 build).</td>
+<td>§8, §9</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>ctx.get(Sessions, {})</code> inside a worker tool through <code>host.root</code> (<code>plugins/sessions/worker.ts</code>) while the parent link is down.</td>
+<td>The request waits on the path (<code>no_link</code>, <code>loading</code>); the getter waits up to <code>readyTimeout</code>; the link comes back, the path re-holds, <code>bound</code>, the getter resolves. The request ends when the tool call settles.</td>
+<td>The same (<code>ctx.ts</code> <code>CallContext.get</code>, <code>path.ts</code> re-hold).</td>
+<td>§1, §8</td>
+</tr>
+<tr>
+<td>12</td>
+<td>A call <code>notes.add(args, ctx)</code> on a reference whose object is <code>loading</code> (W1 restarting).</td>
+<td>The call parks in the reference&#39;s queue with its own <code>readyTimeout</code>; <code>bound</code> flushes the queue in order; past the deadline it rejects <code>unavailable/park_timeout</code>.</td>
+<td>The same (<code>host/reference/parked.ts</code>).</td>
+<td>§8</td>
+</tr>
+<tr>
+<td>13</td>
+<td>A call on a reference that is <code>failed { waiting }</code> (the plugin is not there).</td>
+<td>Rejects at once with the cause, no parking: nothing is under way.</td>
+<td>Rejects at once (the reference is failed).</td>
+<td>§2, §8</td>
+</tr>
+<tr>
+<td>14</td>
+<td>A call already sent to W1 when the IPC link drops.</td>
+<td>The call fails <code>unavailable</code> and is never resent (its outcome is unknown); the reference goes <code>loading</code>; calls made after the drop park until the re-hold&#39;s <code>bound</code>.</td>
+<td>The same (<code>consumer.ts</code> link close).</td>
+<td>§2, §5</td>
+</tr>
+<tr>
+<td>15</td>
+<td>The parent link drops while <code>ForwardStore</code> is parked <code>loading</code> on <code>Catalog</code> (S restarting).</td>
+<td>The request stays on the path (<code>no_link</code>), <code>ForwardStore</code> stays <code>loading</code>; the reconnect holds it again, S answers <code>loading { attempt }</code> or <code>bound</code>; the dependent wakes on the state change. No deadline on the wait.</td>
+<td>The dependent stays <code>loading</code> until <code>readyTimeout</code>, then <code>transient</code> with backoff (the audit&#39;s choice 6).</td>
+<td>§1, §3.3, §4</td>
+</tr>
+<tr>
+<td>16</td>
+<td>A route link to W1 drops while T holds <code>Notes { S1 }</code> through S&#39;s relay.</td>
+<td>The relay sends <code>loading</code> downstream, rejects relayed calls in flight <code>unavailable</code>, re-resolves the address with the route backoff, holds again upstream with the kept request; <code>bound</code> is forwarded. The tab&#39;s dependents stay <code>loading</code>.</td>
+<td>The same (<code>relay.ts</code>); the route backoff stays.</td>
+<td>§1, §4, §11</td>
+</tr>
+<tr>
+<td>17</td>
+<td>T&#39;s own link drops while its hold for <code>Notes { S1 }</code> is still unbound at W1 (<code>not_served</code>).</td>
+<td>S sends <code>closed { origin }</code> upstream; W1 drops the indexed hold with the origin: no leak. T reconnects and holds anew.</td>
+<td>The same for refused holds (<code>provider.ts</code> origin close).</td>
+<td>§1, §10</td>
+</tr>
+<tr>
+<td>18</td>
+<td>A tab closes while <code>NotesView</code> is parked on <code>Notes { S1 }</code>.</td>
+<td>Its last holder releases: a parked object ends at once (it is not live, so no <code>linger</code>); its requests end, the relayed hold is released upstream, the index entries go. Nothing keeps the chain.</td>
+<td>The same (<code>object.ts</code> <code>#idle</code>).</td>
+<td>§1, §3.5, §10</td>
+</tr>
+<tr>
+<td>19</td>
+<td><code>host.revoke({ grant })</code> while a guest&#39;s objects on W1 are parked and its tab&#39;s holds wait unbound.</td>
+<td>Every request of the principal ends, bound and unbound, at every hop: the parked objects end <code>forbidden/revoked</code>, the tab gets <code>gone</code> for each hold, the child link closes. Nothing revives them; a new login holds anew.</td>
+<td>Bound objects end, holds waiting for <code>load</code> are ended (<code>host.ts</code> <code>revokeWaiting</code>); refused holds are released with the link.</td>
+<td>§10</td>
+</tr>
+<tr>
+<td>20</td>
+<td>A worker with nothing live: a tab holds <code>Notes { S1 }</code> but the notes plugin is missing on W1.</td>
+<td>The unbound hold counts in <code>host.activity.references</code> from its arrival, so the supervisor does not stop W1 while the tab waits; it is not in <code>host.references</code> (presence lists bound references only).</td>
+<td>A refused hold is not counted: the worker stops idle, restarts on the next hold, refuses again.</td>
+<td>§10</td>
+</tr>
+<tr>
+<td>21</td>
+<td>S holds <code>SessionTransfer</code> on W1 for a fork while W1&#39;s <code>Harness</code> is parked on the models registry (not served).</td>
+<td>The hold binds to <code>SessionTransfer</code>, whose attempt parks on <code>Harness</code>: <code>loading</code>, then <code>failed { waiting, &quot;waiting for p2.harness: waiting for registry …&quot; }</code>, with the chain in the message; S&#39;s <code>ctx.get</code> rejects at once with it. A reload on W1 serving the models plugin wakes the harness, then <code>SessionTransfer</code>; a later <code>ctx.get</code> binds.</td>
+<td><code>SessionTransfer</code> fails <code>transient</code> after <code>readyTimeout</code>, polls; S&#39;s getter rejects at its own deadline.</td>
+<td>§3.1, §3.4, §8</td>
+</tr>
+<tr>
+<td>22</td>
+<td><code>ref.retry()</code> from a tab&#39;s Retry button on a <code>failed { waiting }</code> reference whose blocker on W1 is <code>broken</code> (a throwing factory).</td>
+<td>The retry passes over the link (<code>retry { hold }</code>) to the parked object, which passes it to its <code>broken</code> blocker: a new attempt; <code>waiting</code> blockers are passed through, <code>not_served</code> ones untouched. If the blocker goes live, the chain wakes.</td>
+<td><code>retry</code> reaches only the object the hold is on; a refused hold is started again.</td>
+<td>§3.7</td>
+</tr>
+<tr>
+<td>23</td>
+<td>Keyed pin: <code>Notes</code> pins <code>store.drafts.at(key)</code> on <code>NoteStore</code>; the key&#39;s load fails at the provider.</td>
+<td>The pin is a dependency: <code>Notes</code> parks <code>failed { waiting on p2.note-store.drafts[key] }</code>; the provider&#39;s re-bind of that member (a retry) wakes it.</td>
+<td><code>dependency_failed</code> transient with backoff (<code>attempt.ts</code> <code>pinKeys</code>).</td>
+<td>§3, §4</td>
+</tr>
+</tbody></table>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="sc-startup.html">&larr; Scenarios: Starting Up</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="sc-providers.html">Scenarios: Providers, Versions, Registries &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

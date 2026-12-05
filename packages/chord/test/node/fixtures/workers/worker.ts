@@ -23,7 +23,8 @@ const send = process.send!.bind(process) as (...args: unknown[]) => boolean;
 process.send = ((...args: unknown[]) => {
 	sent++;
 	return send(...args);
-}) as typeof process.send;
+	// NonNullable: the property's type carries `undefined` for a process without a channel; the function is the overloads.
+}) as NonNullable<typeof process.send>;
 
 const Busy = local("test.busy", { version: 1, params: {}, members: { counts: map(int()), set: method(int()) } });
 const Echo = local("test.echo", { version: 1, params: {}, members: { echo: method(int(), int()) } });

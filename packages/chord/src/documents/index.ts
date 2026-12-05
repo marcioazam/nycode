@@ -8,4 +8,4 @@ export {
 	type KeyedBy,
 } from "./definition.ts";
 export type { HandleOf, KeyedHandle, SingletonHandle } from "./handles.ts";
-export type { Tx } from "./transaction.ts";
+export type { Tx } from "./transactions/transaction.ts";

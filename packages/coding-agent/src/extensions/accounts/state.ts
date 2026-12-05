@@ -1,8 +1,9 @@
 // Pool state shared across nycode processes: account cooldowns and per-session sticky pins in
 // <agentDir>/multi-accounts-state.json, written under a lock file. Spec: docs/specs/0012-accounts.md
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getAgentDir } from "../../config.ts";
+import { atomicWriteFileSync } from "../../fs/atomic-write.ts";
 
 /** cooldowns: account id -> epoch ms it is usable again; sticky: session id -> account and when it was pinned. */
 export type PoolState = { cooldowns: Record<string, number>; sticky: Record<string, { id: string; at: number }> };
@@ -14,6 +15,8 @@ const LOCK_WAIT_MS = 2_000;
 const LOCK_STALE_MS = 10_000;
 
 export const statePath = (): string => join(getAgentDir(), "multi-accounts-state.json");
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -30,15 +33,19 @@ export function readState(path: string, now: number): PoolState {
 	if (!isRecord(raw)) return state;
 	if (isRecord(raw.cooldowns)) {
 		for (const [id, until] of Object.entries(raw.cooldowns)) {
-			if (typeof until === "number" && until > now) state.cooldowns[id] = until;
+			if (!FORBIDDEN_KEYS.has(id) && typeof until === "number" && Number.isFinite(until) && until > now) {
+				state.cooldowns[id] = until;
+			}
 		}
 	}
 	if (isRecord(raw.sticky)) {
 		for (const [session, entry] of Object.entries(raw.sticky)) {
 			if (
+				!FORBIDDEN_KEYS.has(session) &&
 				isRecord(entry) &&
 				typeof entry.id === "string" &&
 				typeof entry.at === "number" &&
+				Number.isFinite(entry.at) &&
 				now - entry.at < STICKY_TTL_MS
 			) {
 				state.sticky[session] = { id: entry.id, at: entry.at };
@@ -61,7 +68,8 @@ export function updateState(path: string, change: (state: PoolState) => void, no
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 			try {
-				if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) unlinkSync(lock);
+				const stat = lstatSync(lock);
+				if (stat.isSymbolicLink() || Date.now() - stat.mtimeMs > LOCK_STALE_MS) unlinkSync(lock);
 			} catch {
 				// Lock disappeared concurrently; retry acquiring it.
 			}
@@ -72,9 +80,7 @@ export function updateState(path: string, change: (state: PoolState) => void, no
 	try {
 		const state = readState(path, now);
 		change(state);
-		const tmp = `${path}.${process.pid}.tmp`;
-		writeFileSync(tmp, `${JSON.stringify(state)}\n`);
-		renameSync(tmp, path);
+		atomicWriteFileSync(path, `${JSON.stringify(state)}\n`, { mode: 0o600 });
 		return state;
 	} finally {
 		closeSync(fd);
@@ -119,7 +125,10 @@ const epochMs = (v: string | undefined): number | undefined => {
  * DEFAULT_COOLDOWN_MS; never past MAX_COOLDOWN_MS. Header names as in the Core's auto-resume `limitReset`.
  */
 export function resetAt(headers: Record<string, string> | undefined, text: string, now: number): number {
-	const h = (k: string) => headers?.[k];
+	const normalizedHeaders = headers
+		? new Map(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]))
+		: undefined;
+	const h = (k: string) => normalizedHeaders?.get(k.toLowerCase());
 	const retryAfter = h("retry-after")?.trim();
 	const rejected = ["5h", "7d", "7d_opus", "7d_sonnet"]
 		.filter((w) => h(`anthropic-ratelimit-unified-${w}-status`) === "rejected")
@@ -129,10 +138,14 @@ export function resetAt(headers: Record<string, string> | undefined, text: strin
 	const atUtc = /\(at (\d{1,2}):(\d{2}) UTC\)/i.exec(text);
 	let clock: number | undefined;
 	if (atUtc) {
-		const d = new Date(now);
-		d.setUTCHours(Number(atUtc[1]), Number(atUtc[2]), 0, 0);
-		if (d.getTime() <= now) d.setTime(d.getTime() + 86_400_000);
-		clock = d.getTime();
+		const hour = Number(atUtc[1]);
+		const minute = Number(atUtc[2]);
+		if (hour >= 0 && hour < 24 && minute >= 0 && minute < 60) {
+			const d = new Date(now);
+			d.setUTCHours(hour, minute, 0, 0);
+			if (d.getTime() <= now) d.setTime(d.getTime() + 86_400_000);
+			clock = d.getTime();
+		}
 	}
 	const candidates = [
 		Math.max(...rejected.filter((x): x is number => x !== undefined), -Infinity),

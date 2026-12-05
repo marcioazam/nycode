@@ -2,12 +2,14 @@
  * `/sandbox [status|on|off|violations]` — inspect and control the OS sandbox runtime.
  */
 
-import type { ExtensionAPI, ExtensionCommandContext } from "../../../../core/extensions/types.ts";
+import type { ExtensionCommandContext } from "../../../../core/extensions/types.ts";
 import { resolveSandboxConfig, type SandboxConfig, type SandboxLocks } from "../../../../core/sandbox/config.ts";
 import type { SandboxViolation } from "../../../../core/sandbox/egress-proxy.ts";
 import { getActiveSandboxRuntime, type SandboxRuntime, type SandboxStatus } from "../../../../core/sandbox/runtime.ts";
+import { echo } from "../../interface/controls.ts";
 
-type Ctx = Pick<ExtensionCommandContext, "ui" | "cwd">;
+export type SandboxContext = Pick<ExtensionCommandContext, "ui" | "cwd">;
+type Ctx = SandboxContext;
 
 export interface SandboxCommandDeps {
 	getRuntime?: () => SandboxRuntime | undefined;
@@ -128,10 +130,17 @@ export async function sandboxCommand(args: string, ctx: Ctx, deps: SandboxComman
 		return;
 	}
 
-	ctx.ui.notify(`Unknown /sandbox subcommand "${sub}". Usage: /sandbox [status|on|off|violations]`, "error");
+	ctx.ui.notify(`Unknown /sandbox subcommand "${echo(sub, 60)}". Usage: /sandbox [status|on|off|violations]`, "error");
 }
 
-export function registerSandbox(nycode: ExtensionAPI, deps: SandboxCommandDeps = {}): void {
+export interface SandboxRegisterAPI {
+	registerCommand(
+		name: string,
+		options: { description?: string; handler: (args: string, ctx: SandboxContext) => Promise<void> },
+	): void;
+}
+
+export function registerSandbox(nycode: SandboxRegisterAPI, deps: SandboxCommandDeps = {}): void {
 	nycode.registerCommand("sandbox", {
 		description: "OS sandbox status and controls: status|on|off|violations",
 		handler: (args, ctx) => sandboxCommand(args, ctx, deps),

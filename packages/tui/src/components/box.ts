@@ -1,12 +1,7 @@
-import {
-	type ChildLines,
-	type Component,
-	dispatchMouseToChildLines,
-	renderChildLines,
-	type TuiMouseDispatchResult,
-	type TuiMouseEvent,
-} from "../tui.ts";
-import { flattenLines, visibleWidth } from "../utils.ts";
+import { flattenLines, visibleWidth } from "../ansi-text/ansi-text.ts";
+import type { Component } from "../tui/component.ts";
+import { type ChildLines, dispatchMouseToChildLines, renderChildLines } from "../tui/container.ts";
+import type { TuiMouseDispatchResult, TuiMouseEvent } from "../tui/mouse-events.ts";
 
 type RenderCache = {
 	childLines: readonly string[];
@@ -22,11 +17,11 @@ export class Box implements Component {
 	children: Component[] = [];
 	private paddingX: number;
 	private paddingY: number;
-	private bgFn?: (text: string) => string;
+	private bgFn: ((text: string) => string) | undefined;
 
 	// Cache for rendered output
-	private cache?: RenderCache;
-	private childLines?: ChildLines;
+	private cache: RenderCache | undefined;
+	private childLines: ChildLines | undefined;
 
 	constructor(paddingX = 1, paddingY = 1, bgFn?: (text: string) => string) {
 		this.paddingX = paddingX;
@@ -70,14 +65,20 @@ export class Box implements Component {
 	invalidate(): void {
 		this.invalidateCache();
 		for (const child of this.children) {
-			child.invalidate?.();
+			child.invalidate();
 		}
 	}
 
+	/** Horizontal padding reduced so content and padding fit within the width (same rule as Text). */
+	private paddingXFor(width: number): number {
+		return Math.min(this.paddingX, Math.max(0, Math.floor((width - 1) / 2)));
+	}
+
 	handleMouse(event: TuiMouseEvent): TuiMouseDispatchResult | undefined {
-		const contentWidth = Math.max(1, event.width - this.paddingX * 2);
+		const paddingX = this.paddingXFor(event.width);
+		const contentWidth = Math.max(1, event.width - paddingX * 2);
 		const contentY = event.y - this.paddingY;
-		const contentX = event.x - this.paddingX;
+		const contentX = event.x - paddingX;
 		if (contentY < 0 || contentX < 0 || contentX >= contentWidth) return undefined;
 
 		const layout =
@@ -92,8 +93,9 @@ export class Box implements Component {
 			return [];
 		}
 
-		const contentWidth = Math.max(1, width - this.paddingX * 2);
-		const leftPad = " ".repeat(this.paddingX);
+		const paddingX = this.paddingXFor(width);
+		const contentWidth = Math.max(1, width - paddingX * 2);
+		const leftPad = " ".repeat(paddingX);
 
 		// Keep the child lines unpadded: unchanged children keep their line array, so the cache check
 		// below is one identity comparison. Padding here would create new strings every frame.

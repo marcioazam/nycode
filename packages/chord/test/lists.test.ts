@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { appended, NO_ITEMS } from "../src/lists.ts";
-import { settledHeap } from "./support.ts";
+import { settledHeap } from "./support/observation.ts";
 
 describe("appended", () => {
 	it("makes a list of the one item from the shared empty one, which stays empty", () => {

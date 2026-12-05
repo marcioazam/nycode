@@ -26,7 +26,9 @@ export function precheckToolReads(code: string, toolNames: readonly string[]): s
 	const known = new Set(toolNames.flatMap((name) => [name, toCodemodeIdentifier(name)]));
 	for (const match of source.matchAll(TOOL_READ)) {
 		const name = match[1];
-		if (known.has(name) || name === "then" || name === "toJSON" || name in Object.prototype) continue;
+		if (!name || known.has(name) || name === "then" || name === "toJSON" || Object.hasOwn(Object.prototype, name)) {
+			continue;
+		}
 		const line = source.slice(0, match.index).split("\n").length;
 		const listed = toolNames.map(toCodemodeIdentifier);
 		const wanted = comparable(name);
@@ -64,7 +66,8 @@ export function blankLiterals(code: string): string {
 	};
 	while (i < code.length) {
 		const c = code[i];
-		const inText = templates.length > 0 && templates[templates.length - 1] === -1;
+		if (c === undefined) break;
+		const inText = templates.at(-1) === -1;
 		if (inText) {
 			const start = i;
 			while (i < code.length && code[i] !== "`" && !(code[i] === "$" && code[i + 1] === "{"))
@@ -102,8 +105,8 @@ export function blankLiterals(code: string): string {
 			out.push(" ");
 			i++;
 		} else {
-			if (templates.length > 0) {
-				const depth = templates[templates.length - 1];
+			const depth = templates.at(-1);
+			if (depth !== undefined) {
 				if (c === "{") templates[templates.length - 1] = depth + 1;
 				else if (c === "}" && depth === 0) {
 					templates[templates.length - 1] = -1;

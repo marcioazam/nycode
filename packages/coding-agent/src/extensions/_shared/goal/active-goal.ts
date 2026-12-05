@@ -1,6 +1,6 @@
 /** Where /goal persists its state, and the reader the post-compaction attachment uses to restore the condition. */
 
-import type { SessionEntry } from "../../../core/session-manager.ts";
+import type { SessionEntry } from "../../../core/session/session-manager.ts";
 
 /** Session entry type the goal state persists under. */
 export const GOAL_ENTRY = "goal";

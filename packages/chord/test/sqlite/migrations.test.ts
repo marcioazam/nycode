@@ -86,7 +86,8 @@ describe("SQLite migrations", () => {
 
 			await applySqliteMigrations(
 				database,
-				[failed[0], { version: 2, statements: ["CREATE TABLE migration_second (value TEXT) STRICT"] }],
+				// `failed` has the two entries declared above.
+				[failed[0]!, { version: 2, statements: ["CREATE TABLE migration_second (value TEXT) STRICT"] }],
 				{ table: "app_schema" },
 			);
 			expect(await database.get("SELECT version FROM app_schema WHERE singleton = 1")).toEqual({

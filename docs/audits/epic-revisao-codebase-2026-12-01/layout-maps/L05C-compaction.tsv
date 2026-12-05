@@ -1,0 +1,18 @@
+# L05C batch compaction: tests of src/core (see 05c-coding-agent-test-layout-core.md)
+packages/coding-agent/test/compaction.test.ts	packages/coding-agent/test/core/compaction/compaction.test.ts
+packages/coding-agent/test/branch-summarization.test.ts	packages/coding-agent/test/core/compaction/branch-summarization.test.ts
+packages/coding-agent/test/observed-context-ceiling.test.ts	packages/coding-agent/test/core/compaction/observed-ceiling.test.ts
+packages/coding-agent/test/compaction-microcompact-and-idle.test.ts	packages/coding-agent/test/core/compaction/microcompact-and-idle.test.ts
+packages/coding-agent/test/harness/context-history/context-history.test.ts	packages/coding-agent/test/core/compaction/layered/context-history.test.ts
+packages/coding-agent/test/harness/context-history/fold.test.ts	packages/coding-agent/test/core/compaction/layered/fold.test.ts
+packages/coding-agent/test/compaction-microcompact.test.ts	packages/coding-agent/test/core/compaction/pruning/microcompact.test.ts
+packages/coding-agent/test/core/compaction/algorithmic-summary.test.ts	packages/coding-agent/test/core/compaction/summary/algorithmic-summary.test.ts
+packages/coding-agent/test/compaction-nested-calls.test.ts	packages/coding-agent/test/core/compaction/summary/nested-call-file-operations.test.ts
+packages/coding-agent/test/compaction-serialization.test.ts	packages/coding-agent/test/core/compaction/summary/summarization-input.test.ts
+packages/coding-agent/test/compaction-summary-checkpoint.test.ts	packages/coding-agent/test/core/compaction/summary/summary-checkpoint.test.ts
+packages/coding-agent/test/compaction-summary-reasoning.test.ts	packages/coding-agent/test/core/compaction/summary/summary-reasoning.test.ts
+packages/coding-agent/test/compaction-summary-recovery.test.ts	packages/coding-agent/test/core/compaction/summary/summary-recovery.test.ts
+packages/coding-agent/test/compaction-auto-breaker.test.ts	packages/coding-agent/test/core/compaction/triggers/auto-compact-breaker.test.ts
+packages/coding-agent/test/compaction-precompute.test.ts	packages/coding-agent/test/core/compaction/triggers/precompute.test.ts
+packages/coding-agent/test/harness/core/compact-threshold.test.ts	packages/coding-agent/test/core/compaction/triggers/threshold.test.ts
+packages/coding-agent/test/harness/core/compaction/session-limit.test.ts	packages/coding-agent/test/core/compaction/triggers/session-limit.test.ts

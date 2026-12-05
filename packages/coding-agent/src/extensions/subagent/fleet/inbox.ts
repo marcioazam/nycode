@@ -4,11 +4,12 @@
  * Acks: `steered` when queued, `consumed` at the first turn_start after it (the message
  * reached the model), `too-late` for what the agent never got to (final drain).
  */
+import { sharedSlot } from "../../_shared/seams/shared-slot.ts";
 import { subagentDepth } from "../nesting/index.ts";
 import { appendAck, currentFleetDir, readInbox, validRunId } from "./store.ts";
 import { FLEET_ENV } from "./types.ts";
 
-const SLOT = Symbol.for("nycode.fleet.inbox");
+const inboxSlot = sharedSlot<ReturnType<typeof setInterval>>("fleet.inbox");
 const POLL_MS = 1000;
 
 export interface InboxTarget {
@@ -65,10 +66,9 @@ function hook(nycode: InboxTarget): void {
 }
 
 export function stopInboxWatcher(): void {
-	const holder = globalThis as Record<symbol, unknown>;
-	const handle = holder[SLOT] as ReturnType<typeof setInterval> | undefined;
+	const handle = inboxSlot.get();
 	if (handle) clearInterval(handle);
-	holder[SLOT] = undefined;
+	inboxSlot.set(undefined);
 }
 
 export function startInboxWatcher(nycode: InboxTarget): void {
@@ -85,5 +85,5 @@ export function startInboxWatcher(nycode: InboxTarget): void {
 		watch.offset = pollInboxOnce(nycode, dir, id, watch.offset);
 	}, POLL_MS);
 	handle.unref();
-	(globalThis as Record<symbol, unknown>)[SLOT] = handle;
+	inboxSlot.set(handle);
 }

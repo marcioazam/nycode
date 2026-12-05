@@ -33,7 +33,7 @@ export async function mintUserJwt(apiKey: string, host: string, signal?: AbortSi
 		version: identity.version,
 	});
 	const buf = await postUnary(host, "/exa.auth_pb.AuthService/GetUserJwt", encodeMessage(1, metadata), {
-		signal,
+		...(signal !== undefined ? { signal } : {}),
 		timeoutMs: 30_000,
 	});
 
@@ -135,7 +135,19 @@ export async function getCachedUserJwt(apiKey: string, host: string, signal?: Ab
 
 /** Drops the cached JWT of one key and host (a 401 said it is stale); with no arguments, everything (tests). */
 export function clearCachedUserJwt(apiKey?: string, host?: string): void {
-	if (apiKey !== undefined && host !== undefined && cache?.key !== cacheKey(apiKey, host)) return;
+	if (apiKey !== undefined && host !== undefined) {
+		const target = cacheKey(apiKey, host);
+		if (cache?.key === target) cache = null;
+		const pending = inFlight.get(target);
+		if (pending) {
+			inFlight.delete(target);
+			if (pending.waiters === 0) pending.controller.abort();
+		}
+		return;
+	}
 	cache = null;
+	for (const pending of inFlight.values()) {
+		if (pending.waiters === 0) pending.controller.abort();
+	}
 	inFlight.clear();
 }

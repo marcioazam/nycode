@@ -31,10 +31,11 @@
  * a microtask, after the VM has returned, so host code (tool calls, `finish()`, disposal) never
  * runs inside a VM callback and never re-enters the VM.
  */
-import type { CodemodeSandboxBaseOptions } from "../types.ts";
+
 import type { CodemodeWasmModule } from "../wasm.ts";
 import { CodemodeSandboxBase, errorMessage, type VmLauncher } from "./execution.ts";
-import { startVm } from "./vm.ts";
+import { startVm } from "./quickjs/vm.ts";
+import type { CodemodeSandboxBaseOptions } from "./sandbox-api.ts";
 
 export const DEFAULT_INTERRUPT_BUDGET = 100_000;
 

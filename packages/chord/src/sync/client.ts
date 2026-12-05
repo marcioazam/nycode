@@ -7,10 +7,10 @@
 // streams. Nothing holds a whole batch, snapshot or store, so a Durable Object's isolate (128 MB) can run it.
 
 import type { Context } from "../context/index.ts";
-import { applyBatch } from "../store/apply-batch.ts";
+import { importStore } from "../store/archive/import.ts";
 import type { Backend } from "../store/backend.ts";
-import { importStore } from "../store/import.ts";
-import type { OutboxCommit } from "../store/outbox.ts";
+import { applyBatch } from "../store/commits/apply-batch.ts";
+import type { OutboxCommit } from "../store/commits/outbox.ts";
 import { type ChordStore, openStore, type Store } from "../store/store.ts";
 import { decodeBatchLines, decodeSnapshot, encodeLogLines, encodeSnapshot, type SyncBody } from "./batch.ts";
 import { encodeLogLine, LogFormatError } from "./lines.ts";

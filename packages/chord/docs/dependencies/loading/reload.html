@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plugins Coming and Going · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="startup.html">&larr; Starting Up</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="cycles.html">Finding Cycles &rarr;</a></nav>
+<section class="chapter" id="reload"><header class="opener"><div class="numeral">VII</div><h2>Plugins Coming and Going</h2><p class="lede">Removals, versions and rollouts across hosts, as events the requests wait for.</p></header>
+<p class="dropcap">Slice 7 brings reload and rollout, and with them the cases where a provider disappears on purpose. Today&#39;s design
+handles them with their own mechanisms: <code>gone</code> when a type is removed, a final <code>contract_mismatch</code> when a version is
+dropped, <code>updating</code> with a deadline during a rollout. Under the model all of them are one thing: a request becomes
+unbound with a reason, and the event that fixes the reason wakes it.</p>
+<h3 id="a-type-removed-and-served-again">A type removed, and served again</h3>
+<p>A reload that removes a type ends its objects as today: natives close with reason <code>end</code>, callers of running calls are
+rejected at once, handlers drain. What changes is what happens to the requests that pointed at those objects.</p>
+<ul>
+<li><strong>Over a link,</strong> the provider sends <code>failed { waiting, not_served }</code> on the bound hold. A <code>failed</code> on a bound hold
+unbinds it (Fable: one message, one rule; the consumer applies it as today&#39;s <code>#startOver</code> plus <code>failed</code>). The
+provider detaches the hold&#39;s sources and drops its unsent pending ops and any queued <code>bound</code>. Two things it must not
+do (Sol): free the ack slots of <code>bound</code> and <code>state</code> messages already sent, which stay counted until their <code>ack</code> or
+the link&#39;s loss, or resend calls, which fail and free their slots once.</li>
+<li><strong>On the same host,</strong> a <code>Binding</code> whose target ended by removal becomes unbound and accepts a second <code>bind</code>. Its
+member sources re-bind by name (one frame from the last value, as on a restart today), keyed pins re-pin, parked
+calls flush or reject, presence lists it again. This is the one genuinely new piece of machinery in the model
+(Fable, Sol): today <code>bind</code> runs once per binding, and the ended object is forgotten.</li>
+</ul>
+<p>When a later commit serves the name again, the publication wakes every request indexed under it, on every host that
+holds one, and they bind as if nothing had happened.</p>
+<h3 id="a-version-no-longer-accepted">A version no longer accepted</h3>
+<p>A reload can also keep the type and stop accepting an old version (it drops <code>accepts[1]</code>). Draft 1 ended the provider
+object then; Sol and Astra caught it: the object, its documents, its jobs and its holders on the current version are
+fine. Only the requests on version 1 become unbound <code>version</code>. The object&#39;s own plugin reload still restarts it if it
+has natives (§21), as for any reload.</p>
+<h3 id="a-type-that-moved">A type that moved</h3>
+<p>A plugin can move a type from the worker to the server by changing its <code>hostAddress</code>. A consumer&#39;s request carries the
+address its own code computed, so the provider appearing on the server cannot wake it: the request is not waiting
+there. The old host answers <code>not_served</code>; the consumer&#39;s own reload, which brings the new <code>hostAddress</code>, makes a new
+request. The model adds no redirect: moving state between hosts is a deliberate migration, not something Chord guesses.</p>
+<h3 id="rollouts-across-hosts">Rollouts across hosts</h3>
+<p>A rollout installs a revision on the server first, then on the workers, then on the tabs (design §21). Between those
+installs, hosts run different code. The model needs only one rule for that: <strong>each host knows its own install, and
+nothing more.</strong></p>
+<ul>
+<li>A provider host that is <strong>installing</strong> keeps holds that do not fit its current code as unbound <code>installing</code>: the
+consumer sees <code>loading</code>, its calls park. When the install ends, by its commit or by its rejection, the host
+re-evaluates them against the code it now runs (Astra, Sol: a rejected install must not leave them asleep).</li>
+<li>A provider host that is <strong>queued</strong> but not installing yet answers a mismatch with <code>failed { waiting, version }</code>
+until its install commits and wakes the request. That is a visible blip of at most one install; Opus judged it
+acceptable, and avoiding it would need revision fields in every answer.</li>
+<li><strong>Installs never wait for activations.</strong> An install that waited for its objects to go live would deadlock a rollout
+that runs in the other order: the worker&#39;s objects wait for the server&#39;s new types, the server&#39;s install waits for
+the worker.</li>
+<li>A host whose <strong>own</strong> install was rejected fails its own requests at once with the reason (design §21).</li>
+</ul>
+<div class="steps"><div class="steps-head"><span class="title">The sharing plugin&#39;s contract goes from v1 to v2; the server installs first</span><span class="count"></span><button class="prev" type="button">Back</button><button class="next" type="button">Next</button></div><div class="step-panel"><h4>Before</h4><p>S and W run revision R. W&#39;s <code>ShareStatus</code> holds the server&#39;s <code>Sharing</code> v1; T&#39;s tab holds W&#39;s <code>ShareBadge</code>. All <code>live</code>.</p>
+</div><div class="step-panel"><h4>S installs R+1</h4><p>R+1 makes <code>Sharing</code> v2, with no <code>accepts[1]</code>. While S stages it, S still runs R: W&#39;s v1 hold fits the running code
+and stays <code>live</code>. A hold that arrived now from a host already on R+1 (a v2 hold) would not fit R: it would wait
+<code>installing</code> (<code>loading</code>, calls park) until the install ends.</p>
+</div><div class="step-panel"><h4>S commits R+1</h4><p>The install ends. S re-evaluates: v1 is not served. W&#39;s hold becomes <code>failed { waiting, version: asked 1, served 2 }</code>.
+<code>ShareStatus</code> stays live (R18 after live); its calls that use sharing reject at once with the cause.</p>
+</div><div class="step-panel"><h4>W installs R+1</h4><p>W&#39;s new code bundles <code>Sharing</code> v2. Its own reload&#39;s handover makes the new request at v2 and releases the old one. The
+new hold binds; <code>ShareStatus</code> is fully back. T&#39;s <code>ShareBadge</code> never noticed anything but one stale value.</p>
+</div></div>
+<h3 id="old-calls">Old calls</h3>
+<p>Calls that were running when the reload came follow §21 unchanged: a pure swap lets them finish on their old handles;
+a native restart drains them first; a removal rejects their callers at once and drains their handlers. Chord never
+resends a call.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="startup.html">&larr; Starting Up</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="cycles.html">Finding Cycles &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

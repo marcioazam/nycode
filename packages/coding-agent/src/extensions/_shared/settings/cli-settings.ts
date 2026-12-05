@@ -115,29 +115,32 @@ function isInlineObject(raw: string): boolean {
 	}
 }
 
-function readStrict(file: string): { text: string } | { error: string } {
+type ReadTextResult = { kind: "ok"; text: string } | { kind: "error"; error: string };
+
+function readStrict(file: string): ReadTextResult {
 	let stat: fs.Stats;
 	try {
 		stat = fs.statSync(file);
 	} catch {
-		return { error: `Settings file not found: ${file}` };
+		return { kind: "error", error: `Settings file not found: ${file}` };
 	}
-	if (!stat.isFile()) return { error: `Cannot use settings file (not a regular file): ${file}` };
-	if (stat.size > MAX_SETTINGS_BYTES) return { error: `Cannot use settings file (larger than 2 MiB): ${file}` };
+	if (!stat.isFile()) return { kind: "error", error: `Cannot use settings file (not a regular file): ${file}` };
+	if (stat.size > MAX_SETTINGS_BYTES)
+		return { kind: "error", error: `Cannot use settings file (larger than 2 MiB): ${file}` };
 	let text: string;
 	try {
 		text = fs.readFileSync(file, "utf-8");
 	} catch (error) {
-		return { error: `Cannot use settings file (${errorMessage(error)}): ${file}` };
+		return { kind: "error", error: `Cannot use settings file (${errorMessage(error)}): ${file}` };
 	}
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(text);
 	} catch (error) {
-		return { error: `Cannot use settings file (${errorMessage(error)}): ${file}` };
+		return { kind: "error", error: `Cannot use settings file (${errorMessage(error)}): ${file}` };
 	}
-	if (!isRecord(parsed)) return { error: `Cannot use settings file (not a JSON object): ${file}` };
-	return { text };
+	if (!isRecord(parsed)) return { kind: "error", error: `Cannot use settings file (not a JSON object): ${file}` };
+	return { kind: "ok", text };
 }
 
 const MCP_REFUSAL = "Invalid MCP configuration:\n";
@@ -166,35 +169,52 @@ function receivedKind(value: unknown): string {
 
 /** One `--mcp-config` value's servers, or Claude's refusal. A value that is not a JSON
  * object is a path, resolved against cwd (measured: `'{bad'` is "file not found"). */
-export function resolveMcpConfigValue(
-	raw: string,
-	cwd: string,
-): { servers: Record<string, unknown> } | { error: string } {
+export type McpConfigResult = { kind: "ok"; servers: Record<string, unknown> } | { kind: "error"; error: string };
+
+export function resolveMcpConfigValue(raw: string, cwd: string): McpConfigResult {
 	let text = raw;
 	if (!isInlineObject(raw)) {
 		const file = path.resolve(cwd, raw);
+		let stat: fs.Stats;
+		try {
+			stat = fs.statSync(file);
+		} catch {
+			return { kind: "error", error: `${MCP_REFUSAL}MCP config file not found: ${file}` };
+		}
+		if (!stat.isFile()) {
+			return { kind: "error", error: `${MCP_REFUSAL}Cannot use MCP config file (not a regular file): ${file}` };
+		}
+		if (stat.size > MAX_SETTINGS_BYTES) {
+			return { kind: "error", error: `${MCP_REFUSAL}Cannot use MCP config file (larger than 2 MiB): ${file}` };
+		}
 		try {
 			text = fs.readFileSync(file, "utf-8");
 		} catch {
-			return { error: `${MCP_REFUSAL}MCP config file not found: ${file}` };
+			return { kind: "error", error: `${MCP_REFUSAL}MCP config file not found: ${file}` };
 		}
 	}
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(text);
 	} catch {
-		return { error: `${MCP_REFUSAL}MCP config is not a valid JSON` };
+		return { kind: "error", error: `${MCP_REFUSAL}MCP config is not a valid JSON` };
 	}
 	const servers = isRecord(parsed) ? parsed.mcpServers : undefined;
 	if (!isRecord(servers))
-		return { error: `${MCP_REFUSAL}mcpServers: Invalid input: expected record, received ${receivedKind(servers)}` };
-	return { servers };
+		return {
+			kind: "error",
+			error: `${MCP_REFUSAL}mcpServers: Invalid input: expected record, received ${receivedKind(servers)}`,
+		};
+	return { kind: "ok", servers };
 }
 
 /** Whether a managed-mcp.json Claude could read and parse is deployed. */
 function managedMcpDeployed(managedFile: string): boolean {
 	try {
-		JSON.parse(fs.readFileSync(managedMcpPath(managedFile), "utf-8"));
+		const file = managedMcpPath(managedFile);
+		const stat = fs.statSync(file);
+		if (!stat.isFile() || stat.size > MAX_SETTINGS_BYTES) return false;
+		JSON.parse(fs.readFileSync(file, "utf-8"));
 		return true;
 	} catch {
 		return false;
@@ -218,7 +238,7 @@ function resolveMcpFlags(
 	const servers: Record<string, unknown> = Object.create(null);
 	for (const value of values) {
 		const resolved = resolveMcpConfigValue(value, cwd);
-		if ("error" in resolved) return { forwardArgs: [], errors: [resolved.error] };
+		if (resolved.kind === "error") return { forwardArgs: [], errors: [resolved.error] };
 		for (const [name, entry] of Object.entries(resolved.servers)) {
 			if (RESERVED_MCP_SERVER_NAMES.has(name)) {
 				return { forwardArgs: [], errors: [`${MCP_REFUSAL}reserved server name "${name}" is not allowed`] };
@@ -255,12 +275,14 @@ function privateCopy(text: string): string {
 	return file;
 }
 
+export type SettingsFlagResult = { kind: "ok"; file: string } | { kind: "error"; error: string };
+
 /** The `--settings` value as the file the chain reads, or why it was refused. */
-export function resolveSettingsFlag(raw: string, cwd: string): { file: string } | { error: string } {
-	if (isInlineObject(raw)) return { file: privateCopy(raw) };
+export function resolveSettingsFlag(raw: string, cwd: string): SettingsFlagResult {
+	if (isInlineObject(raw)) return { kind: "ok", file: privateCopy(raw) };
 	const file = path.resolve(cwd, raw);
 	const read = readStrict(file);
-	return "error" in read ? read : { file: privateCopy(read.text) };
+	return read.kind === "error" ? read : { kind: "ok", file: privateCopy(read.text) };
 }
 
 /** Every flag as Nycode hands it over. Any refusal fails closed: no file source, no
@@ -273,7 +295,7 @@ export function resolveCliSettings(
 	const result = noFlags();
 	if (typeof flags.settings === "string") {
 		const resolved = resolveSettingsFlag(flags.settings, cwd);
-		if ("error" in resolved) result.errors.push(resolved.error);
+		if (resolved.kind === "error") result.errors.push(resolved.error);
 		else {
 			result.settingsFile = resolved.file;
 			result.forwardArgs.push("--settings", resolved.file);

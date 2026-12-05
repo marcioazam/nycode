@@ -4,13 +4,9 @@
  * pergunta acima do limite é recusada (nunca truncada). Custo: `usage` da resposta vai no ToolResult, inclusive em falha do provedor.
  */
 import type { AssistantMessage } from "@nycode/ai";
-import type { TSchema } from "typebox";
-import type {
-	ExtensionAPI,
-	ExtensionCommandContext,
-	ExtensionToolContext,
-	ToolDefinition,
-} from "../../../../core/extensions/types.ts";
+import { Type } from "typebox";
+import type { ExtensionCommandContext, ExtensionToolContext } from "../../../../core/extensions/types.ts";
+import type { SessionEntry } from "../../../../core/session/session-manager.ts";
 
 export const TOOL = "advisor";
 export const ENTRY = "claude-advisor";
@@ -19,7 +15,8 @@ export const DEADLINE_MS = 120_000;
 
 export type ModelSpec = { provider: string; id: string };
 export type Reply = Pick<AssistantMessage, "content" | "usage" | "stopReason" | "errorMessage">;
-type Registry = Pick<ExtensionToolContext["modelRegistry"], "find" | "complete">;
+export type AdvisorRegistry = Pick<ExtensionToolContext["modelRegistry"], "find" | "complete">;
+type Registry = AdvisorRegistry;
 export type Consult = (spec: ModelSpec, question: string, signal: AbortSignal, registry: Registry) => Promise<Reply>;
 
 /** Transporte real: modelRegistry do Nycode (usa a autenticação já configurada; testes injetam um stub). */
@@ -39,18 +36,23 @@ export const defaultConsult: Consult = async (spec, question, signal, registry) 
 
 export const parseSpec = (raw: string): ModelSpec | undefined => {
 	const m = /^([\w.-]+)\/([\w./:@-]+)$/.exec(raw.trim());
-	return m ? { provider: m[1]!, id: m[2]! } : undefined;
+	return m && m[1] !== undefined && m[2] !== undefined ? { provider: m[1], id: m[2] } : undefined;
 };
 
-const PARAMS = {
-	type: "object",
-	properties: { question: { type: "string", description: "Pergunta com o contexto necessário" } },
-	required: ["question"],
-	additionalProperties: false,
-} as unknown as TSchema; // JSON Schema puro é aceito pelo Nycode
+const PARAMS = Type.Object(
+	{ question: Type.String({ description: "Pergunta com o contexto necessário" }) },
+	{ additionalProperties: false },
+);
 
-const fail = (text: string, usage?: Reply["usage"]) => ({
-	content: [{ type: "text" as const, text }],
+export interface AdvisorResult {
+	content: { type: "text"; text: string }[];
+	details: Record<string, unknown>;
+	isError?: boolean;
+	usage?: Reply["usage"];
+}
+
+const fail = (text: string, usage?: Reply["usage"]): AdvisorResult => ({
+	content: [{ type: "text", text }],
 	details: {},
 	isError: true,
 	...(usage ? { usage } : {}),
@@ -64,7 +66,7 @@ export async function runAdvisor(
 	registry: Registry,
 	consult: Consult,
 	deadlineMs = DEADLINE_MS,
-) {
+): Promise<AdvisorResult> {
 	if (!spec) return fail("Nenhum advisor configurado (/advisor provider/modelo).");
 	if (!question.trim()) return fail("Pergunta vazia.");
 	if (question.length > MAX_CHARS)
@@ -101,10 +103,45 @@ export async function runAdvisor(
 	};
 }
 
-type Ctx = Pick<ExtensionCommandContext, "ui" | "modelRegistry">;
+export interface AdvisorCommandContext {
+	ui: Pick<ExtensionCommandContext["ui"], "notify">;
+	modelRegistry: { getAvailable(): readonly { provider: string; id: string }[] };
+}
+export interface AdvisorSessionContext {
+	sessionManager: { getEntries(): readonly SessionEntry[] };
+}
+export interface AdvisorToolContext {
+	modelRegistry: AdvisorRegistry;
+}
+export interface AdvisorToolDefinition {
+	name: string;
+	label: string;
+	description: string;
+	parameters: typeof PARAMS;
+	defaultActive: boolean;
+	execute(
+		toolCallId: string,
+		params: { question: string },
+		signal: AbortSignal | undefined,
+		onUpdate: unknown,
+		ctx: AdvisorToolContext,
+	): Promise<AdvisorResult>;
+}
+export interface AdvisorRegisterAPI {
+	getActiveTools(): string[];
+	setActiveTools(names: string[]): void;
+	registerTool(tool: AdvisorToolDefinition): void;
+	on(event: "session_start", handler: (event: unknown, ctx: AdvisorSessionContext) => Promise<void> | void): void;
+	registerCommand(
+		name: string,
+		options: { description?: string; handler: (args: string, ctx: AdvisorCommandContext) => Promise<void> },
+	): void;
+	appendEntry(customType: string, data?: unknown): void;
+}
+type Ctx = AdvisorCommandContext;
 
 export function registerAdvisor(
-	nycode: ExtensionAPI,
+	nycode: AdvisorRegisterAPI,
 	consult: Consult = defaultConsult,
 	deadlineMs = DEADLINE_MS,
 ): void {
@@ -113,32 +150,35 @@ export function registerAdvisor(
 		const active = nycode.getActiveTools().filter((t) => t !== TOOL);
 		nycode.setActiveTools(spec ? [...active, TOOL] : active);
 	};
-	const tool: ToolDefinition<TSchema> = {
+	const tool: AdvisorToolDefinition = {
 		name: TOOL,
 		label: "Advisor",
 		description:
 			"Consulta o modelo consultor configurado pelo usuário (/advisor) para uma segunda opinião. Inclua no texto todo o contexto necessário (limite de 20000 caracteres).",
 		parameters: PARAMS,
 		defaultActive: false,
-		execute: async (_id, params, signal, _update, ctx) =>
-			runAdvisor(
+		execute: async (_id, params, signal, _update, ctx) => {
+			// Tool arguments cross an external schema boundary; guard missing/non-string question defensively.
+			const q: unknown = params && typeof params === "object" ? Reflect.get(params, "question") : undefined;
+			return runAdvisor(
 				spec,
-				String((params as { question?: unknown }).question ?? ""),
+				typeof q === "string" ? q : String(q ?? ""),
 				signal,
 				ctx.modelRegistry,
 				consult,
 				deadlineMs,
-			),
+			);
+		},
 	};
 	nycode.registerTool(tool);
 	nycode.on("session_start", async (_e, ctx) => {
 		spec = undefined;
-		for (const e of ctx.sessionManager.getEntries() as {
-			type: string;
-			customType?: string;
-			data?: { model?: string };
-		}[])
-			if (e.type === "custom" && e.customType === ENTRY) spec = e.data?.model ? parseSpec(e.data.model) : undefined;
+		for (const e of ctx.sessionManager.getEntries()) {
+			if (e.type === "custom" && e.customType === ENTRY) {
+				const model: unknown = e.data && typeof e.data === "object" ? Reflect.get(e.data, "model") : undefined;
+				spec = typeof model === "string" ? parseSpec(model) : undefined;
+			}
+		}
 		sync();
 	});
 	nycode.registerCommand("advisor", {

@@ -1,4 +1,4 @@
-// Type-checks the example extensions against the modules extensions see at run time (core/extensions/virtual-modules.ts):
+// Type-checks the example extensions against the modules extensions see at run time (core/extensions/module-loading/virtual-modules.ts):
 // "@nycode/ai" is the extension view, which adds TypeBox's Type, Static and TSchema to the compat entry (the
 // view imports "@nycode/ai/compat", so that path stays the package's own).
 // The other paths repeat the root tsconfig.json; keep them in sync.
@@ -145,9 +145,55 @@
 			"@nycode/ai/oauth": [
 				"../../../packages/ai/src/oauth.ts"
 			],
+			"@nycode/ai/utils/*": [
+				"../../../packages/ai/src/utils/*.ts",
+				"../../../packages/ai/src/utils/abort/*.ts",
+				"../../../packages/ai/src/utils/errors/*.ts",
+				"../../../packages/ai/src/utils/http/*.ts",
+				"../../../packages/ai/src/utils/ids/*.ts",
+				"../../../packages/ai/src/utils/json/*.ts",
+				"../../../packages/ai/src/utils/oauth/*.ts",
+				"../../../packages/ai/src/utils/retry/*.ts",
+				"../../../packages/ai/src/utils/stream/*.ts",
+				"../../../packages/ai/src/utils/text/*.ts",
+				"../../../packages/ai/src/utils/usage/*.ts"
+			],
+			"@nycode/ai/api/*": [
+				"../../../packages/ai/src/api/*.ts",
+				"../../../packages/ai/src/api/anthropic/*.ts",
+				"../../../packages/ai/src/api/azure/*.ts",
+				"../../../packages/ai/src/api/bedrock/*.ts",
+				"../../../packages/ai/src/api/classifiers/*.ts",
+				"../../../packages/ai/src/api/cloudflare/*.ts",
+				"../../../packages/ai/src/api/google/*.ts",
+				"../../../packages/ai/src/api/images/*.ts",
+				"../../../packages/ai/src/api/mistral/*.ts",
+				"../../../packages/ai/src/api/nycode/*.ts",
+				"../../../packages/ai/src/api/openai/*.ts",
+				"../../../packages/ai/src/api/openai-codex/*.ts",
+				"../../../packages/ai/src/api/system-one/*.ts"
+			],
+			"@nycode/ai/providers/*": [
+				"../../../packages/ai/src/providers/*.ts",
+				"../../../packages/ai/src/providers/labs/*.ts",
+				"../../../packages/ai/src/providers/labs-cn/*.ts",
+				"../../../packages/ai/src/providers/openai/*.ts",
+				"../../../packages/ai/src/providers/clouds/*.ts",
+				"../../../packages/ai/src/providers/gateways/*.ts",
+				"../../../packages/ai/src/providers/open-model-hosts/*.ts",
+				"../../../packages/ai/src/providers/moonshot/*.ts",
+				"../../../packages/ai/src/providers/qwen/*.ts",
+				"../../../packages/ai/src/providers/xiaomi/*.ts",
+				"../../../packages/ai/src/providers/radius/*.ts",
+				"../../../packages/ai/src/providers/models/*.ts"
+			],
 			"@nycode/ai/*": [
 				"../../../packages/ai/src/*.ts",
-				"../../../packages/ai/src/providers/*.ts"
+				"../../../packages/ai/src/models/*.ts",
+				"../../../packages/ai/src/images/*.ts",
+				"../../../packages/ai/src/bedrock/*.ts",
+				"../../../packages/ai/src/auth/*.ts",
+				"../../../packages/ai/src/compat/*.ts"
 			],
 			"@nycode/ai/dist/*": [
 				"../../../packages/ai/src/*"
@@ -158,6 +204,7 @@
 			"@nycode/durable/testing": [
 				"../../../packages/durable/src/testing/index.ts"
 			],
+			"@nycode/durable/images/node": ["../../../packages/durable/src/images/node/node.ts"],
 			"@nycode/durable/*": [
 				"../../../packages/durable/src/*.ts",
 				"../../../packages/durable/src/*/index.ts",
@@ -198,8 +245,8 @@
 	"include": [
 		"./extensions/**/*",
 		"../../*/src/**/*.d.ts",
-		"../test/suite/regressions/8261-subagent-project-trust.test.ts",
-		"../test/subagent-extension.test.ts"
+		"../test/suite/regressions/extensions/runtime-events/8261-subagent-project-trust.test.ts",
+		"../test/examples/extensions/agent-workflows/subagent.test.ts"
 	],
 	"exclude": [
 		"**/node_modules/**",

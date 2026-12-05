@@ -1,0 +1,12 @@
+packages/coding-agent/test/harness/extensions/diagnostics/diagnostic-context.test.ts	packages/coding-agent/test/extensions/diagnostics/diagnostic-context.test.ts
+packages/coding-agent/test/harness/extensions/diagnostics/index.test.ts	packages/coding-agent/test/extensions/diagnostics/index.test.ts
+packages/coding-agent/test/harness/extensions/diagnostics/issue-log.test.ts	packages/coding-agent/test/extensions/diagnostics/issue-log.test.ts
+packages/coding-agent/test/harness/extensions/diagnostics/modal.test.ts	packages/coding-agent/test/extensions/diagnostics/modal.test.ts
+packages/coding-agent/test/harness/extensions/diagnostics/obs/correlacao.test.ts	packages/coding-agent/test/extensions/diagnostics/observability/trace-correlation.test.ts
+packages/coding-agent/test/harness/extensions/diagnostics/obs/detector.test.ts	packages/coding-agent/test/extensions/diagnostics/observability/detector.test.ts
+packages/coding-agent/test/harness/extensions/diagnostics/obs/doctor.test.ts	packages/coding-agent/test/extensions/diagnostics/doctor.test.ts
+packages/coding-agent/test/harness/extensions/diagnostics/obs/integracao.test.ts	packages/coding-agent/test/extensions/diagnostics/observability/observability-integration.test.ts
+packages/coding-agent/test/harness/extensions/diagnostics/obs/otlp-export.test.ts	packages/coding-agent/test/extensions/diagnostics/observability/otlp-export.test.ts
+packages/coding-agent/test/harness/extensions/diagnostics/obs/span-trail.test.ts	packages/coding-agent/test/extensions/diagnostics/observability/span-trail.test.ts
+packages/coding-agent/test/harness/extensions/diagnostics/otlp-and-bodies.test.ts	packages/coding-agent/test/extensions/diagnostics/otlp-and-bodies.test.ts
+packages/coding-agent/test/harness/extensions/diagnostics/panel.test.ts	packages/coding-agent/test/extensions/diagnostics/panel.test.ts

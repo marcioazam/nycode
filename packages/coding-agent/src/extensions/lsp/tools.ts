@@ -10,6 +10,7 @@ export interface LspToolTarget {
 	ensureDocumentForTool(
 		ctx: ExtensionContext,
 		inputPath: string,
+		signal?: AbortSignal,
 	): Promise<
 		| {
 				file: string;
@@ -25,26 +26,41 @@ interface PositionInput {
 	path: string;
 	line: number;
 	character: number;
+	symbol?: string;
+}
+
+interface TextDocPosition {
+	textDocument: { uri: string };
+	position: { line: number; character: number };
 }
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: undefined });
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return !!value && typeof value === "object" && !Array.isArray(value);
+}
 
 /** Registers the five tools on `nycode`; `characterOf` resolves the optional `symbol` parameter to a column. */
 export function registerLspActions(
 	nycode: ExtensionAPI,
 	manager: LspToolTarget,
 	position: TObject,
-	characterOf: (target: { text: string }, params: { line: number; character: number }) => number,
+	characterOf: (target: { text: string }, params: { line: number; character: number; symbol?: unknown }) => number,
 ): void {
 	/** Runs `fn` with the document's text position, or says no server matches. */
 	const at = async <T>(
 		ctx: ExtensionContext,
 		params: PositionInput,
-		fn: (t: NonNullable<Awaited<ReturnType<LspToolTarget["ensureDocumentForTool"]>>>, doc: object) => Promise<T>,
+		signal: AbortSignal | undefined,
+		fn: (
+			t: NonNullable<Awaited<ReturnType<LspToolTarget["ensureDocumentForTool"]>>>,
+			doc: TextDocPosition,
+		) => Promise<T>,
 	): Promise<T | ReturnType<typeof text>> => {
-		const target = await manager.ensureDocumentForTool(ctx, params.path);
+		if (signal?.aborted) return text("Cancelled");
+		const target = await manager.ensureDocumentForTool(ctx, params.path, signal);
 		if (!target) return text(`No matching LSP server for ${params.path}`);
-		const doc = {
+		const doc: TextDocPosition = {
 			textDocument: { uri: filePathToUri(target.file) },
 			position: { line: params.line, character: characterOf(target, params) },
 		};
@@ -65,8 +81,9 @@ export function registerLspActions(
 			description: `${label} through the matching LSP server; returns relpath:line:col.`,
 			promptSnippet: label,
 			parameters: position,
-			async execute(_id, params, _signal, _onUpdate, ctx) {
-				return at(ctx, params as unknown as PositionInput, async (t, doc) =>
+			async execute(_id, params, signal, _onUpdate, ctx) {
+				// TypeBox validates `position` properties before execute; generic TObject erases static shape here.
+				return at(ctx, params as unknown as PositionInput, signal, async (t, doc) =>
 					text(formatLocations(await t.client.request(method, doc, name), t.match.root)),
 				);
 			},
@@ -84,15 +101,12 @@ export function registerLspActions(
 				description: "incoming or outgoing",
 			}),
 		}),
-		async execute(_id, params, _signal, _onUpdate, ctx) {
-			const p = params as PositionInput & { direction: "incoming" | "outgoing" };
-			return at(ctx, p, async (t, doc) => {
-				const items = await t.client.request<unknown[] | null>(
-					"textDocument/prepareCallHierarchy",
-					doc,
-					"call hierarchy",
-				);
-				const item = items?.[0];
+		async execute(_id, params, signal, _onUpdate, ctx) {
+			// TypeBox validates tool parameters before execute; generic position TObject erases static field types.
+			const p = params as unknown as PositionInput & { direction: "incoming" | "outgoing" };
+			return at(ctx, p, signal, async (t, doc) => {
+				const raw = await t.client.request<unknown>("textDocument/prepareCallHierarchy", doc, "call hierarchy");
+				const item = Array.isArray(raw) ? raw[0] : undefined;
 				if (!item) return text("No function at that position");
 				const method = p.direction === "incoming" ? "callHierarchy/incomingCalls" : "callHierarchy/outgoingCalls";
 				return text(formatCalls(await t.client.request(method, { item }, p.direction), t.match.root, p.direction));
@@ -111,9 +125,10 @@ export function registerLspActions(
 			newName: Type.String({ description: "The new name" }),
 			dryRun: Type.Optional(Type.Boolean({ description: "List the edits without applying them" })),
 		}),
-		async execute(_id, params, _signal, _onUpdate, ctx) {
-			const p = params as PositionInput & { newName: string; dryRun?: boolean };
-			return at(ctx, p, async (t, doc) => {
+		async execute(_id, params, signal, _onUpdate, ctx) {
+			// TypeBox validates tool parameters before execute; generic position TObject erases static field types.
+			const p = params as unknown as PositionInput & { newName: string; dryRun?: boolean };
+			return at(ctx, p, signal, async (t, doc) => {
 				const plan = planWorkspaceEdit(
 					await t.client.request("textDocument/rename", { ...doc, newName: p.newName }, "rename"),
 					t.match.root,
@@ -134,16 +149,20 @@ export function registerLspActions(
 			...position.properties,
 			apply: Type.Optional(Type.Number({ description: "Index of the action to apply, from a previous listing" })),
 		}),
-		async execute(_id, params, _signal, _onUpdate, ctx) {
-			const p = params as PositionInput & { apply?: number };
-			return at(ctx, p, async (t, doc) => {
-				const { textDocument, position: pos } = doc as { textDocument: object; position: object };
-				const actions =
-					(await t.client.request<Array<Record<string, unknown>> | null>(
-						"textDocument/codeAction",
-						{ textDocument, range: { start: pos, end: pos }, context: { diagnostics: [] } },
-						"code action",
-					)) ?? [];
+		async execute(_id, params, signal, _onUpdate, ctx) {
+			// TypeBox validates tool parameters before execute; generic position TObject erases static field types.
+			const p = params as unknown as PositionInput & { apply?: number };
+			return at(ctx, p, signal, async (t, doc) => {
+				const raw = await t.client.request<unknown>(
+					"textDocument/codeAction",
+					{
+						textDocument: doc.textDocument,
+						range: { start: doc.position, end: doc.position },
+						context: { diagnostics: [] },
+					},
+					"code action",
+				);
+				const actions = Array.isArray(raw) ? raw.filter(isRecord) : [];
 				if (p.apply === undefined)
 					return text(
 						actions.length === 0
@@ -152,7 +171,7 @@ export function registerLspActions(
 									.map((a, i) => `${i}. ${String(a.title)}${a.kind ? ` [${String(a.kind)}]` : ""}`)
 									.join("\n"),
 					);
-				const action = actions[p.apply];
+				const action = Number.isInteger(p.apply) ? actions[p.apply] : undefined;
 				if (!action) return text(`No code action ${p.apply} (there are ${actions.length})`);
 				if (!action.edit) return text(`"${String(action.title)}" runs a server command, which nycode does not run`);
 				const plan = planWorkspaceEdit(action.edit, t.match.root);

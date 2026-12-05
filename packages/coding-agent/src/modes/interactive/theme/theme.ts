@@ -5,7 +5,6 @@ import {
 	backgroundAnsi,
 	type Color,
 	colorToHex,
-	colorToOklch,
 	type EditorTheme,
 	foregroundAnsi,
 	getTerminalColorMode,
@@ -24,22 +23,28 @@ import {
 } from "@nycode/tui";
 import chalk from "chalk";
 import { getCustomThemesDir, getThemesDir } from "../../../config.ts";
-import type { SourceInfo } from "../../../core/source-info.ts";
-import { closeWatcher, watchWithErrorHandler } from "../../../utils/fs-watch.ts";
-import { getHighlightLanguageCount, highlight, supportsLanguage } from "../../../utils/syntax-highlight.ts";
-import { stripBom } from "../../../utils/text.ts";
+import type { SourceInfo } from "../../../core/resources/source-info.ts";
+import { closeWatcher, watchWithErrorHandler } from "../../../fs/fs-watch.ts";
+import { stripBom } from "../../../text/bom.ts";
+import { highlightCode } from "./highlight/code-highlight.ts";
+import { setGlobalTheme, theme } from "./instance/theme-instance.ts";
 import { loadNycodeThemes } from "./nycode-themes.ts";
-import { generateSystemThemeColors, SYSTEM_THEME_NAME, terminalAppearance } from "./system-theme.ts";
 import {
-	type ResolvedThemeColorValues,
-	THEME_TOKENS,
-	type ThemeBg,
-	type ThemeColor,
-	type ThemeColorValues,
-	type ThemeToken,
-} from "./theme-tokens.ts";
-
-export { SYSTEM_THEME_NAME } from "./system-theme.ts";
+	resolveThemeColors,
+	resolveVarRefs,
+	splitThemeColors,
+	withThemeTokenFallbacks,
+} from "./resolve/color-resolution.ts";
+import { generateSystemThemeColors, SYSTEM_THEME_NAME } from "./system-theme.ts";
+import {
+	areTerminalColorsPending,
+	detectAppearance,
+	GUESSED_DEFAULT_COLORS,
+	getTerminalColors,
+	getTerminalTheme,
+	type TerminalTheme,
+} from "./terminal/terminal-colors.ts";
+import type { ThemeBg, ThemeColor, ThemeColorValues, ThemeToken } from "./theme-tokens.ts";
 
 // ============================================================================
 // Types & Schema
@@ -74,119 +79,20 @@ export function setThemeJsonValidator(validator: ThemeJsonValidator): void {
 }
 
 // ============================================================================
-// Color Utilities
-// ============================================================================
-
-function resolveVarRefs(
-	value: ColorValue,
-	vars: Record<string, ColorValue>,
-	visited = new Set<string>(),
-): string | number {
-	if (typeof value === "number" || value === "" || value.startsWith("#") || /^ok(lch|hsl)\(/i.test(value)) {
-		return value;
-	}
-	if (visited.has(value)) {
-		throw new Error(`Circular variable reference detected: ${value}`);
-	}
-	if (!(value in vars)) {
-		throw new Error(`Variable reference not found: ${value}`);
-	}
-	visited.add(value);
-	return resolveVarRefs(vars[value], vars, visited);
-}
-
-function resolveThemeColors<T extends Record<string, ColorValue>>(
-	colors: T,
-	vars: Record<string, ColorValue> = {},
-): Record<keyof T, string | number> {
-	const resolved: Record<string, string | number> = {};
-	for (const [key, value] of Object.entries(colors)) {
-		resolved[key] = resolveVarRefs(value, vars);
-	}
-	return resolved as Record<keyof T, string | number>;
-}
-
-function withThemeTokenFallbacks<Value>(values: ThemeColorValues<Value>): ResolvedThemeColorValues<Value> {
-	const resolved = { ...values } as Partial<ResolvedThemeColorValues<Value>>;
-	for (const [rawName, descriptor] of Object.entries(THEME_TOKENS)) {
-		if (!("fallback" in descriptor)) continue;
-		const name = rawName as ThemeToken;
-		if (resolved[name] !== undefined) continue;
-		const fallback = descriptor.fallback as ThemeToken;
-		const fallbackValue = resolved[fallback];
-		if (fallbackValue === undefined) {
-			throw new Error(`Theme token ${rawName} has unresolved fallback ${descriptor.fallback}`);
-		}
-		resolved[name] = fallbackValue;
-	}
-	return resolved as ResolvedThemeColorValues<Value>;
-}
-
-// ============================================================================
 // Appearance & Terminal Default Colors
 // ============================================================================
 
 /** The background a theme is designed for. */
 export type ThemeAppearance = TerminalTheme;
 
-// The terminal's reported colors. Replaced (never mutated) on update, so themes can cache resolved colors
-// by identity.
-let terminalColors: TerminalColors = {};
-// While the terminal color query is in flight, the system theme renders in grayscale.
-let terminalColorsPending = false;
-// The terminal's last light/dark report (mode 2031). Only used while it has not reported a background.
-let terminalColorScheme: TerminalTheme | undefined;
-
-/**
- * Record the terminal's reported colors. Themes use the default colors for tokens set to "" (terminal
- * default); the system theme is generated from all of them. Ends the pending state.
- */
-export function setTerminalColors(colors: TerminalColors): void {
-	terminalColors = { ...colors };
-	terminalColorsPending = false;
-}
-
-/** Record the terminal's light/dark report, the fallback for terminals that do not report their background. */
-export function setTerminalColorScheme(scheme: TerminalTheme | undefined): void {
-	terminalColorScheme = scheme;
-}
-
-/** Render the system theme in grayscale until `setTerminalColors()` reports the terminal's colors. */
-export function markTerminalColorsPending(): void {
-	terminalColorsPending = true;
-}
-
-/** Assumed terminal default colors when the terminal does not report them. */
-const GUESSED_DEFAULT_COLORS: Record<ThemeAppearance, { foreground: Color; background: Color }> = {
-	dark: { foreground: parseColor("#e5e5e7"), background: parseColor("#000000") },
-	light: { foreground: parseColor("#000000"), background: parseColor("#ffffff") },
-};
-
-function averageLightness(colors: Color[]): number | undefined {
-	// Palette colors 0-15 follow the user's terminal palette, so they say nothing about the theme.
-	const fixed = colors.filter((color) => color.kind !== "indexed" || color.index >= 16);
-	if (fixed.length === 0) return undefined;
-	return fixed.reduce((sum, color) => sum + colorToOklch(color).l, 0) / fixed.length;
-}
-
-/** Detect the background a theme is designed for from the lightness of its own colors. */
-function detectAppearance(foregrounds: Color[], backgrounds: Color[]): ThemeAppearance | undefined {
-	const fg = averageLightness(foregrounds);
-	const bg = averageLightness(backgrounds);
-	if (fg !== undefined && bg !== undefined) return bg < fg ? "dark" : "light";
-	if (bg !== undefined) return bg < 0.5 ? "dark" : "light";
-	if (fg !== undefined) return fg > 0.5 ? "dark" : "light";
-	return undefined;
-}
-
 // ============================================================================
 // Theme Class
 // ============================================================================
 
 export class Theme {
-	readonly name?: string;
-	readonly sourcePath?: string;
-	sourceInfo?: SourceInfo;
+	readonly name?: string | undefined;
+	readonly sourcePath?: string | undefined;
+	sourceInfo?: SourceInfo | undefined;
 	private mode: TerminalColorMode;
 	// Precomputed escape sequences keep fg()/bg() on the render hot path to a lookup and concat.
 	private readonly fgAnsi = new Map<ThemeColor, string>();
@@ -205,12 +111,12 @@ export class Theme {
 		bgColors: Pick<ThemeColorValues<string | number>, ThemeBg>,
 		mode: TerminalColorMode,
 		options: {
-			name?: string;
-			sourcePath?: string;
-			sourceInfo?: SourceInfo;
-			appearance?: ThemeAppearance;
+			name?: string | undefined;
+			sourcePath?: string | undefined;
+			sourceInfo?: SourceInfo | undefined;
+			appearance?: ThemeAppearance | undefined;
 			/** Foreground tokens to render faint (SGR 2). */
-			dim?: readonly ThemeColor[];
+			dim?: readonly ThemeColor[] | undefined;
 		} = {},
 	) {
 		this.name = options.name;
@@ -257,7 +163,7 @@ export class Theme {
 	 * tokens are approximated by mixing their color toward the background.
 	 */
 	get colors(): Readonly<Record<ThemeToken, Color>> {
-		const terminal = terminalColors;
+		const terminal = getTerminalColors();
 		if (this.resolvedColors?.terminal !== terminal) {
 			const guess = GUESSED_DEFAULT_COLORS[this.appearance];
 			const toColor = (rgb: RgbColor | undefined, fallback: Color) =>
@@ -488,10 +394,10 @@ function parseThemeJsonContent(label: string, content: string): ThemeJson {
 }
 
 function loadThemeJson(name: string): ThemeJson {
+	// Own keys only: `name in builtinThemes` would also find `constructor`, `toString` and other inherited names.
 	const builtinThemes = getBuiltinThemes();
-	if (name in builtinThemes) {
-		return builtinThemes[name];
-	}
+	const builtinTheme = Object.hasOwn(builtinThemes, name) ? builtinThemes[name] : undefined;
+	if (builtinTheme) return builtinTheme;
 	const registeredTheme = registeredThemes.get(name);
 	if (registeredTheme?.sourcePath) {
 		const content = fs.readFileSync(registeredTheme.sourcePath, "utf-8");
@@ -509,22 +415,6 @@ function loadThemeJson(name: string): ThemeJson {
 	return parseThemeJsonContent(name, content);
 }
 
-function splitThemeColors(colors: ResolvedThemeColorValues<string | number>): {
-	fgColors: Record<ThemeColor, string | number>;
-	bgColors: Record<ThemeBg, string | number>;
-} {
-	const fgColors = {} as Record<ThemeColor, string | number>;
-	const bgColors = {} as Record<ThemeBg, string | number>;
-	for (const [key, value] of Object.entries(colors)) {
-		if (THEME_TOKENS[key as ThemeToken].slot === "background") {
-			bgColors[key as ThemeBg] = value;
-		} else {
-			fgColors[key as ThemeColor] = value;
-		}
-	}
-	return { fgColors, bgColors };
-}
-
 function createTheme(themeJson: ThemeJson, mode?: TerminalColorMode, sourcePath?: string): Theme {
 	const colorMode = mode ?? getTerminalColorMode();
 	const resolvedColors = withThemeTokenFallbacks(resolveThemeColors(themeJson.colors, themeJson.vars));
@@ -539,8 +429,8 @@ function createTheme(themeJson: ThemeJson, mode?: TerminalColorMode, sourcePath?
 /** Generate the system theme from the terminal's reported colors (grayscale while they are pending). */
 function createSystemTheme(mode?: TerminalColorMode): Theme {
 	const generated = generateSystemThemeColors({
-		...terminalColors,
-		saturation: terminalColorsPending ? 0 : 1,
+		...getTerminalColors(),
+		saturation: areTerminalColorsPending() ? 0 : 1,
 		appearanceHint: getTerminalTheme(),
 	});
 	const { fgColors, bgColors } = splitThemeColors(withThemeTokenFallbacks(generated.colors));
@@ -576,8 +466,6 @@ export function getThemeByName(name: string): Theme | undefined {
 	}
 }
 
-export type TerminalTheme = "dark" | "light";
-
 export function parseAutoThemeSetting(
 	themeSetting: string | undefined,
 ): { lightTheme: string; darkTheme: string } | undefined {
@@ -606,67 +494,6 @@ export function resolveThemeSetting(
 	if (themeSetting?.includes("/")) return undefined;
 	if (typeof themeSetting === "string") return themeSetting;
 	return undefined;
-}
-
-/**
- * Dark or light from the `COLORFGBG` environment variable some terminals set, or undefined without a
- * usable background index. The value is `fg;bg` or `fg;xpm;bg` (rxvt), where a field is an ANSI color
- * index or `default` when the color is not in the palette. The index refers to the terminal's own palette,
- * whose colors are unknown here, so it is classified by index like Vim does: 0-6 and 8 (bright black, e.g.
- * Solarized Dark's background) are dark, 7 and 9-15 are light.
- */
-export function detectColorFgBgTheme(env: NodeJS.ProcessEnv = process.env): TerminalTheme | undefined {
-	const bg = env.COLORFGBG?.split(";").at(-1)?.trim();
-	if (!bg || !/^\d{1,2}$/.test(bg)) return undefined;
-	const index = Number(bg);
-	if (index > 15) return undefined;
-	return index <= 6 || index === 8 ? "dark" : "light";
-}
-
-/**
- * Whether the terminal is dark or light. The background it renders decides, classified the same way the
- * system theme does. Without a reported background: the terminal's light/dark report, then COLORFGBG,
- * then dark.
- */
-export function detectTerminalTheme(
-	colors: TerminalColors = {},
-	reportedScheme?: TerminalTheme,
-	env: NodeJS.ProcessEnv = process.env,
-): TerminalTheme {
-	const { background, foreground } = colors;
-	if (background) return terminalAppearance(background, foreground);
-	return reportedScheme ?? detectColorFgBgTheme(env) ?? "dark";
-}
-
-/** Whether the terminal is dark or light, from everything it reported so far. See `detectTerminalTheme()`. */
-export function getTerminalTheme(): TerminalTheme {
-	return detectTerminalTheme(terminalColors, terminalColorScheme);
-}
-
-// ============================================================================
-// Global Theme Instance
-// ============================================================================
-
-// Use globalThis to share theme across module loaders (node + jiti in dev mode)
-const THEME_KEY = Symbol.for("@nycode/coding-agent:theme");
-
-// Export theme as a getter that reads from globalThis
-// This ensures all module instances (node, jiti) see the same theme
-export const theme: Theme = new Proxy({} as Theme, {
-	get(_target, prop) {
-		const t = (globalThis as Record<symbol, Theme>)[THEME_KEY];
-		if (!t) throw new Error("Theme not initialized. Call initTheme() first.");
-		return (t as unknown as Record<string | symbol, unknown>)[prop];
-	},
-});
-
-/** The theme instance behind the `theme` proxy, whose own identity never changes. */
-function getGlobalTheme(): Theme | undefined {
-	return (globalThis as Record<symbol, Theme | undefined>)[THEME_KEY];
-}
-
-function setGlobalTheme(t: Theme): void {
-	(globalThis as Record<symbol, Theme>)[THEME_KEY] = t;
 }
 
 let currentThemeName: string | undefined;
@@ -838,20 +665,13 @@ export function getResolvedThemeColors(themeName?: string): Record<string, strin
 }
 
 /**
- * Check if a theme is a "light" theme (for CSS that needs light/dark variants).
- */
-export function isLightTheme(themeName?: string): boolean {
-	return loadTheme(themeName ?? currentThemeName ?? SYSTEM_THEME_NAME).appearance === "light";
-}
-
-/**
  * Get explicit export colors from theme JSON, if specified.
  * Returns undefined for each color that isn't explicitly set.
  */
 export function getThemeExportColors(themeName?: string): {
-	pageBg?: string;
-	cardBg?: string;
-	infoBg?: string;
+	pageBg?: string | undefined;
+	cardBg?: string | undefined;
+	infoBg?: string | undefined;
 } {
 	const name = themeName ?? currentThemeName ?? SYSTEM_THEME_NAME;
 	if (name === SYSTEM_THEME_NAME) return {};
@@ -884,185 +704,6 @@ export function getThemeExportColors(themeName?: string): {
 // ============================================================================
 // TUI Helpers
 // ============================================================================
-
-type CliHighlightTheme = Record<string, (s: string) => string>;
-
-let cachedHighlightThemeFor: Theme | undefined;
-let cachedCliHighlightTheme: CliHighlightTheme | undefined;
-
-function buildCliHighlightTheme(t: Theme): CliHighlightTheme {
-	return {
-		default: (s: string) => t.fg("text", s),
-		keyword: (s: string) => t.fg("syntaxKeyword", s),
-		built_in: (s: string) => t.fg("syntaxType", s),
-		literal: (s: string) => t.fg("syntaxNumber", s),
-		number: (s: string) => t.fg("syntaxNumber", s),
-		regexp: (s: string) => t.fg("syntaxString", s),
-		string: (s: string) => t.fg("syntaxString", s),
-		subst: (s: string) => t.fg("text", s),
-		comment: (s: string) => t.fg("syntaxComment", s),
-		doctag: (s: string) => t.fg("syntaxComment", s),
-		meta: (s: string) => t.fg("muted", s),
-		function: (s: string) => t.fg("syntaxFunction", s),
-		title: (s: string) => t.fg("syntaxFunction", s),
-		class: (s: string) => t.fg("syntaxType", s),
-		type: (s: string) => t.fg("syntaxType", s),
-		tag: (s: string) => t.fg("syntaxPunctuation", s),
-		name: (s: string) => t.fg("syntaxKeyword", s),
-		attr: (s: string) => t.fg("syntaxVariable", s),
-		variable: (s: string) => t.fg("syntaxVariable", s),
-		params: (s: string) => t.fg("syntaxVariable", s),
-		operator: (s: string) => t.fg("syntaxOperator", s),
-		punctuation: (s: string) => t.fg("syntaxPunctuation", s),
-		emphasis: (s: string) => t.italic(s),
-		strong: (s: string) => t.bold(s),
-		link: (s: string) => t.underline(s),
-		addition: (s: string) => t.fg("toolDiffAdded", s),
-		deletion: (s: string) => t.fg("toolDiffRemoved", s),
-	};
-}
-
-function getCliHighlightTheme(t: Theme): CliHighlightTheme {
-	if (cachedHighlightThemeFor !== t || !cachedCliHighlightTheme) {
-		cachedHighlightThemeFor = t;
-		cachedCliHighlightTheme = buildCliHighlightTheme(t);
-	}
-	return cachedCliHighlightTheme;
-}
-
-/**
- * Highlight code with syntax coloring based on file extension or language.
- * Returns array of highlighted lines.
- */
-export function highlightCode(code: string, lang?: string): string[] {
-	// Validate language before highlighting to avoid stderr spam from cli-highlight
-	const validLang = lang && supportsLanguage(lang) ? lang : undefined;
-	// Skip highlighting when no valid language is specified. cli-highlight's
-	// auto-detection is unreliable and can misidentify prose as AppleScript,
-	// LiveCodeServer, etc., coloring random English words as keywords.
-	if (!validLang) {
-		return code.split("\n").map((line) => theme.fg("mdCodeBlock", line));
-	}
-	const opts = {
-		language: validLang,
-		ignoreIllegals: true,
-		theme: getCliHighlightTheme(theme),
-	};
-	try {
-		return highlight(code, opts).split("\n");
-	} catch {
-		return code.split("\n").map((line) => theme.fg("mdCodeBlock", line));
-	}
-}
-
-/**
- * Highlights code for one owner, such as a tool row, and reuses the last result while the code, the language, the
- * theme and the registered grammars stay the same. Each owner keeps its own highlighter, so cached results live as long
- * as the code they show instead of in a process-wide cache.
- */
-export class CodeHighlighter {
-	private last?: {
-		code: string;
-		lang: string | undefined;
-		theme: Theme | undefined;
-		languageCount: number;
-		lines: readonly string[];
-	};
-
-	/** Like {@link highlightCode}. The result is shared with later calls, so callers must not modify it. */
-	highlight(code: string, lang: string | undefined): readonly string[] {
-		// Renderers cannot tell a theme change from any other redraw, so the highlighter checks what its result depends on.
-		const currentTheme = getGlobalTheme();
-		const languageCount = getHighlightLanguageCount();
-		const last = this.last;
-		if (
-			last?.code === code &&
-			last.lang === lang &&
-			last.theme === currentTheme &&
-			last.languageCount === languageCount
-		) {
-			return last.lines;
-		}
-		const lines = highlightCode(code, lang);
-		this.last = { code, lang, theme: currentTheme, languageCount, lines };
-		return lines;
-	}
-}
-
-/**
- * Get language identifier from file path extension.
- */
-export function getLanguageFromPath(filePath: string): string | undefined {
-	const ext = filePath.split(".").pop()?.toLowerCase();
-	if (!ext) return undefined;
-
-	const extToLang: Record<string, string> = {
-		ts: "typescript",
-		tsx: "typescript",
-		js: "javascript",
-		jsx: "javascript",
-		mjs: "javascript",
-		cjs: "javascript",
-		py: "python",
-		rb: "ruby",
-		rs: "rust",
-		go: "go",
-		java: "java",
-		kt: "kotlin",
-		swift: "swift",
-		dart: "dart",
-		groovy: "groovy",
-		gradle: "groovy",
-		nix: "nix",
-		c: "c",
-		h: "c",
-		cpp: "cpp",
-		cc: "cpp",
-		cxx: "cpp",
-		hpp: "cpp",
-		cs: "csharp",
-		php: "php",
-		sh: "bash",
-		bash: "bash",
-		zsh: "bash",
-		fish: "fish",
-		ps1: "powershell",
-		sql: "sql",
-		html: "html",
-		htm: "html",
-		css: "css",
-		scss: "scss",
-		sass: "sass",
-		less: "less",
-		json: "json",
-		yaml: "yaml",
-		yml: "yaml",
-		toml: "toml",
-		xml: "xml",
-		md: "markdown",
-		markdown: "markdown",
-		dockerfile: "dockerfile",
-		makefile: "makefile",
-		cmake: "cmake",
-		lua: "lua",
-		perl: "perl",
-		r: "r",
-		scala: "scala",
-		clj: "clojure",
-		ex: "elixir",
-		exs: "elixir",
-		erl: "erlang",
-		hs: "haskell",
-		ml: "ocaml",
-		vim: "vim",
-		graphql: "graphql",
-		proto: "protobuf",
-		tf: "hcl",
-		hcl: "hcl",
-	};
-
-	return extToLang[ext];
-}
 
 export function getMarkdownTheme(): MarkdownTheme {
 	return {

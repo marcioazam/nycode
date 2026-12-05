@@ -3,9 +3,9 @@ import { createRequire } from "module";
 import { homedir } from "os";
 import { basename, dirname, join, resolve, sep, win32 } from "path";
 import { fileURLToPath } from "url";
-import { spawnProcessSync } from "./utils/child-process.ts";
-import { normalizePath, pathsEqual } from "./utils/paths.ts";
-import { stripBom } from "./utils/text.ts";
+import { normalizePath, pathsEqual } from "./fs/paths.ts";
+import { spawnProcessSync } from "./process/child-process.ts";
+import { stripBom } from "./text/bom.ts";
 
 // =============================================================================
 // Package Detection
@@ -129,12 +129,13 @@ function getSelfUpdateCommandForMethod(
 		case "bun-binary":
 			return undefined;
 		case "pnpm": {
-			const match = readCommandOutput("pnpm", ["root", "-g"])
+			const globalDir = readCommandOutput("pnpm", ["root", "-g"])
 				? undefined
-				: /^(.*[\\/]global[\\/][^\\/]+)[\\/]\.pnpm[\\/]/.exec(getPackageDir());
-			const binDirArgs = match
-				? [`--config.global-bin-dir=${process.env.PNPM_HOME || dirname(dirname(match[1]))}`]
-				: [];
+				: /^(.*[\\/]global[\\/][^\\/]+)[\\/]\.pnpm[\\/]/.exec(getPackageDir())?.[1];
+			const binDirArgs =
+				globalDir === undefined
+					? []
+					: [`--config.global-bin-dir=${process.env.PNPM_HOME || dirname(dirname(globalDir))}`];
 			return makeSelfUpdateCommand(
 				makeSelfUpdateCommandStep("pnpm", [
 					"install",
@@ -236,8 +237,8 @@ function getGlobalPackageRoots(method: InstallMethod, _packageName: string, npmC
 		case "pnpm": {
 			const root = readCommandOutput("pnpm", ["root", "-g"]);
 			if (root) return [root, dirname(root)];
-			const match = /^(.*[\\/]global[\\/][^\\/]+)[\\/]\.pnpm[\\/]/.exec(getPackageDir());
-			return match ? [match[1]] : [];
+			const globalDir = /^(.*[\\/]global[\\/][^\\/]+)[\\/]\.pnpm[\\/]/.exec(getPackageDir())?.[1];
+			return globalDir === undefined ? [] : [globalDir];
 		}
 		case "yarn": {
 			const dir = readCommandOutput("yarn", ["global", "dir"]);
@@ -355,7 +356,7 @@ export function makeConfiguredSelfUpdateCommand(
 		installSpec: `${release.packageName}@${release.version}`,
 	};
 	const [command = "", ...args] = argv.map((arg) =>
-		arg.replace(/\{(packageName|version|installSpec)\}/g, (_, name: string) => values[name]),
+		arg.replace(/\{(packageName|version|installSpec)\}/g, (placeholder, name: string) => values[name] ?? placeholder),
 	);
 	return makeSelfUpdateCommandStep(command, args);
 }

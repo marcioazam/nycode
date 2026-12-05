@@ -184,8 +184,8 @@ D-15, D-16, D-17 e D-22, `npm view`, SHA da etiqueta. **Reversão:** F0 não alt
    | `biome.json:25-40`, `files.includes` | Não (lista branca) | Acrescentar `"!!import"` junto de `"!!apps"` |
    | `tsconfig.json`, `include` | Não | Acrescentar `"import/**"` a `exclude` |
    | `packages/coding-agent/package.json:23-30`, `files` | Não | Nenhuma |
-   | `scripts/check-pinned-deps.mjs:5,28` | **Sim**, varre `"."` | `"import"` em `ignoredDirectories` |
-   | `scripts/check-ts-relative-imports.mjs:16,49` | **Sim**, varre `"."` | `"import"` em `ignoredDirectories` |
+   | `scripts/dependencies/check-pinned-deps.mjs:5,28` | **Sim**, varre `"."` | `"import"` em `ignoredDirectories` |
+   | `scripts/checks/check-ts-relative-imports.mjs:16,49` | **Sim**, varre `"."` | `"import"` em `ignoredDirectories` |
 
    As duas últimas linhas fariam o `npm run check` ler `import/origem/npm/package.json` e todo `.ts` importado. Commit
    próprio no mesmo PR: `docs: keep import/ out of the root gates` ([02](02-arquitetura-alvo.md) §2).
@@ -307,9 +307,9 @@ resultado ou pendência da rodada `nycode-pi160`, decisão sobre `smoke`. **Reve
 Um PR por costura. Linhas conferidas com `rg` em `fb05db936`; reconferir antes de editar. O teste do harness Nycode vira o teste
 da costura, reescrito em vitest em `packages/coding-agent/test/harness/` (K2: `packages/mcp/test/`).
 
-### K1. `piSameContextMessage` em `core/sdk.ts`
+### K1. `piSameContextMessage` em `core/agent-session/sdk.ts`
 
-- `packages/coding-agent/src/core/sdk.ts:370`: `messages.every((message, index) => currentMessages[index] === message)`
+- `packages/coding-agent/src/core/agent-session/sdk.ts:370`: `messages.every((message, index) => currentMessages[index] === message)`
   passa a comparar por identidade de conteúdo (função de `claude-home/patches/pi-core/cache-warm-identity.mjs`, lido
   com `git -C "$ORIG" show origin/main:...`; renomeada `nycodeSameContextMessage`).
 - Teste de origem: `claude-home/bin/tests/cache-warm-identity.test.ts`, que verifica o **script** de reescrita do
@@ -323,9 +323,9 @@ da costura, reescrito em vitest em `packages/coding-agent/test/harness/` (K2: `p
 - Teste de origem: `claude-home/patches/pi-core/mcp-close-grace.test.ts` (o registro do mantenedor o põe em `bin/tests/`; o caminho
   real em `origin/main` é `patches/pi-core/`). O novo sobe um servidor MCP stdio lento e confere o `SIGTERM` em 100 ms.
 
-### K3. Flags do wrapper em `cli/args.ts`
+### K3. Flags do wrapper em `cli/args/args.ts`
 
-- `packages/coding-agent/src/cli/args.ts:241-243` trata `--approve|-a` e `--no-approve|-na` (ajuda em `:341-342`).
+- `packages/coding-agent/src/cli/args/args.ts:241-243` trata `--approve|-a` e `--no-approve|-na` (ajuda em `:341-342`).
   Acrescentar `--bypass` e `--dangerously-skip-permissions` (ligam `permissions.bypass`) e `--safe`, `--no-bypass`
   (desligam), com linhas de ajuda. O `--no-approve` do wrapper vira o padrão `defaultProjectTrust: "never"` (K4). Os
   subcomandos `install|remove|uninstall|update|list|config|auth|mcp` já são despachados antes, em `main.ts:642-660`.
@@ -335,13 +335,13 @@ da costura, reescrito em vitest em `packages/coding-agent/test/harness/` (K2: `p
 
 ### K4. Chaves e padrões em `settings-schema.ts` e `settings-defaults.ts`
 
-- `core/settings-schema.ts:206` (`SettingsSchema`; `quietStartup` `:265`, `defaultProjectTrust` `:271`) e
-  `core/settings-defaults.ts:18` (`retry`), `:29` (`quietStartup: false`), `:30` (`defaultProjectTrust: "ask"`).
+- `core/settings/settings-schema.ts:206` (`SettingsSchema`; `quietStartup` `:265`, `defaultProjectTrust` `:271`) e
+  `core/settings/settings-defaults.ts:18` (`retry`), `:29` (`quietStartup: false`), `:30` (`defaultProjectTrust: "ask"`).
 - Mudanças: `defaultProjectTrust` padrão `"never"`; `quietStartup` padrão `"header"` (o tipo atual é boolean: ampliar
   o tipo ou manter boolean e registrar o desvio); `retry` do harness Nycode (`enabled`, `maxRetries 10`, `baseDelayMs 2000`,
   `maxAgentDelayMs 60000`); blocos `permissions` e `harness` e as chaves da tabela de 02 §5, cada uma com sua `NYCODE_*`
   (documentar em `packages/coding-agent/docs/environment-variables.md`); chave `hooks` (ausente do schema:
-  `rg -n "hooks" packages/coding-agent/src/core/settings-schema.ts`). Regenerar `packages/coding-agent/schemas`.
+  `rg -n "hooks" packages/coding-agent/src/core/settings/settings-schema.ts`). Regenerar `packages/coding-agent/schemas`.
 - Teste: um por chave nova (padrão, validação, sobreposição por variável). Nenhuma leitura de `PI_*` ou
   `CLAUDE_CONFIG_DIR` em tempo de execução (D-09).
 
@@ -567,7 +567,7 @@ permissão atrás de chave.
 5. **Hooks, fase A (D-08):** `claude-home/hooks` (21 arquivos: `guard.py`, `graph_context.py`, `dispatch/`, `claims/`,
    `impeccable_gate.sh`, fixtures, testes) para `resources/hooks/`, registrados por padrão em `hooks` de
    `settings-defaults.ts` e executados pela extensão `hooks` (F5). Exige `python3` e `jq`.
-6. **K6 e K13:** `core/resource-loader.ts` ganha o escopo `builtin` de menor precedência (K6; o `:1254-1268` já resolve
+6. **K6 e K13:** `core/resources/resource-loader.ts` ganha o escopo `builtin` de menor precedência (K6; o `:1254-1268` já resolve
    `SYSTEM.md` e `APPEND_SYSTEM.md`); `packages/coding-agent/package.json` `files` (`:23-30`) recebe `"resources"`
    (K13). Testes: precedência (usuário > projeto > embarcado, 02 §6) e `npm pack --dry-run` lista `resources/`.
 7. **Motor nativo, fase B (K11, D-08):** `core/permissions/` com `permissions.engine` (`"native"` padrão desde a D-60,
@@ -661,7 +661,7 @@ em `~/.local/bin` antes do passo 7); Docker (`docker version`, servidor 29.1.3 e
 
 **Estado real do aviso de versão e da autoatualização** (lido em `origin/main` `21243b690`, depois do K15, #228):
 
-- Aviso de versão e changelog **já** usam o GitHub Releases: `packages/coding-agent/src/utils/version-check.ts:5-6`
+- Aviso de versão e changelog **já** usam o GitHub Releases: `packages/coding-agent/src/management-http/version-check.ts:5-6`
   (`RELEASES_URL = https://github.com/marcioazam/Nycode/releases`, consulta
   `api.github.com/repos/marcioazam/Nycode/releases/latest`, `tag_name` sem o `v`), coberto por
   `test/version-check.test.ts`. `rg -n "pi\.dev" packages/*/src -g '!*.test.ts'` não devolve nada.

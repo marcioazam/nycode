@@ -212,7 +212,7 @@ performs activation. Handles a factory gets are valid for the object&#39;s whole
 and declarative: no awaits, no side effects; async work happens in activation (opens), in calls, in routines and
 jobs.&quot;</em></p>
 <p>The types say the same:</p>
-<pre><code><span class="tk-c">// BUILT · packages/chord/src/host/attempt.ts (excerpt)</span>
+<pre><code><span class="tk-c">// BUILT · packages/chord/src/host/object/attempt.ts (excerpt)</span>
 <span class="tk-k">export</span> <span class="tk-k">type</span> <span class="tk-t">Factory</span>&lt;C <span class="tk-k">extends</span> <span class="tk-t">Contract</span>, P <span class="tk-k">extends</span> <span class="tk-t">Principal</span> = <span class="tk-t">Principal</span>&gt; = <span class="tk-t">ShapeOf</span>&lt;C&gt;[<span class="tk-s">"kind"</span>] <span class="tk-k">extends</span> <span class="tk-s">"local"</span>
 	? (params: <span class="tk-t">ParamsOf</span>&lt;C&gt;, self: <span class="tk-k">keyof</span> <span class="tk-t">ParamsOf</span>&lt;C&gt; <span class="tk-k">extends</span> <span class="tk-k">never</span> ? <span class="tk-t">StoreSelf</span>&lt;P&gt; : <span class="tk-t">Self</span>&lt;P&gt;) =&gt; <span class="tk-t">Implementation</span>&lt;C, <span class="tk-t">Ctx</span>&lt;P&gt;&gt;
 	: (params: <span class="tk-t">ParamsOf</span>&lt;C&gt;, principal: P, self: <span class="tk-t">Self</span>&lt;P&gt;) =&gt; <span class="tk-t">Implementation</span>&lt;C, <span class="tk-t">Ctx</span>&lt;P&gt;&gt;;</code></pre>
@@ -343,7 +343,7 @@ resource&#39;s owner is a user or the instance. No pretend user appears in lists
 <span class="tk-k">type</span> <span class="tk-t">ResourceOwner</span> = { <span class="tk-k">readonly</span> kind: <span class="tk-s">"user"</span>; <span class="tk-k">readonly</span> user: string } | { <span class="tk-k">readonly</span> kind: <span class="tk-s">"instance"</span> };</code></pre>
 <h3 id="built">Built</h3>
 <p><strong>Chord&#39;s app kit</strong> has the pieces p3 is meant to start from: <code>defineUsers(profile)</code> (profiles by id,
-<code>packages/chord/src/node/app/users.ts</code>), <code>Sessions</code> (sign-in sessions), owner links and device pairing, and a fixed
+<code>packages/chord/src/node/app/optional-plugins/users.ts</code>), <code>Sessions</code> (sign-in sessions), owner links and device pairing, and a fixed
 <code>principal.owner</code> in its options (<code>app.ts</code>: <code>principal: { server: P; worker?: …; owner: P }</code>).</p>
 <p><strong>p2</strong> has one owner and guests. The owner&#39;s principal says how they reached the server; a guest&#39;s carries every
 session shared with them and a revision:</p>
@@ -858,7 +858,7 @@ lists as unsolved (its open point 1).</li>
 </ol>
 <p><strong>What Chord already gives.</strong> Half of &quot;a copy per user&quot; is free: a remote object&#39;s identity is (type, params,
 principal key), so <code>McpServers {}</code> held by Mario and by Colin are already two objects. Only persisted data needs a
-key, and Chord has keyed documents (design §5 &quot;Keyed state members&quot;, example <code>test/examples/24-keyed-members.ts</code>).
+key, and Chord has keyed documents (design §5 &quot;Keyed state members&quot;, example <code>test/examples/22-28-migrations-and-keyed-members/24-keyed-members.ts</code>).
 The factory pins the caller&#39;s key synchronously, because the key comes from the principal; Chord loads it during
 activation:</p>
 <pre><code><span class="tk-c">// PROPOSED · this rundown: per-user data with today's Chord API (keyed documents, a store, a per-principal object)</span>
@@ -1829,7 +1829,7 @@ wording.</li>
 </thead>
 <tbody><tr>
 <td><code>local</code>, <code>remote</code>, <code>method</code>, <code>keyed</code></td>
-<td><code>contracts/declare.ts</code>, <code>contracts/schema.ts</code></td>
+<td><code>contracts/declare.ts</code>, <code>contracts/schema/constructors.ts</code></td>
 </tr>
 <tr>
 <td><code>defineState(name, { keyed: true, persist: true, checkpointWhen })</code></td>
@@ -1837,23 +1837,23 @@ wording.</li>
 </tr>
 <tr>
 <td><code>host.serve(Type, factory)</code>, <code>Factory</code>, <code>FacetHost</code></td>
-<td><code>host/facet.ts</code>, <code>host/attempt.ts</code></td>
+<td><code>host/facet.ts</code>, <code>host/object/attempt.ts</code></td>
 </tr>
 <tr>
 <td><code>self.state</code>, <code>self.get</code>, <code>self.derive</code>, <code>self.registry</code>, <code>self.writable</code>, <code>self.onLive</code></td>
-<td><code>host/attempt.ts</code> (<code>Self</code>), <code>host/routines.ts</code></td>
+<td><code>host/object/attempt.ts</code> (<code>Self</code>), <code>host/routines/routines.ts</code></td>
 </tr>
 <tr>
 <td><code>self.contribute</code> (stores only)</td>
-<td><code>host/attempt.ts</code> (<code>StoreSelf</code>)</td>
+<td><code>host/object/attempt.ts</code> (<code>StoreSelf</code>)</td>
 </tr>
 <tr>
 <td><code>ref.member.at(key)</code> (keyed pin in a factory)</td>
-<td>design §5; <code>test/examples/24-keyed-members.ts</code></td>
+<td>design §5; <code>test/examples/22-28-migrations-and-keyed-members/24-keyed-members.ts</code></td>
 </tr>
 <tr>
 <td><code>handle.change(key, fn, ctx)</code> on a keyed document</td>
-<td><code>test/examples/24-keyed-members.ts</code></td>
+<td><code>test/examples/22-28-migrations-and-keyed-members/24-keyed-members.ts</code></td>
 </tr>
 <tr>
 <td>a route&#39;s <code>authorize(principal, address): boolean</code></td>
@@ -1865,7 +1865,7 @@ wording.</li>
 </tr>
 <tr>
 <td><code>forbidden(message)</code></td>
-<td><code>data/errors.ts</code></td>
+<td><code>data/errors/chord-error.ts</code></td>
 </tr>
 </tbody></table>
 <p>Not Chord, and named as such where used: p2&#39;s helpers <code>contribute</code>, <code>workerOf</code>, <code>harnessOf</code>, <code>expectVariant</code>,

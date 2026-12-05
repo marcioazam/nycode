@@ -18,7 +18,7 @@ import {
 	type PluginScript,
 } from "../../../src/node/plugins/index.ts";
 import { defineRegistry } from "../../../src/registries/index.ts";
-import { rejection } from "../../support.ts";
+import { rejection } from "../../support/observation.ts";
 import { jsLiteral } from "../js-literal.ts";
 import { HOST_PACKAGES, tempRoot, writePlugin } from "./support.ts";
 

@@ -19,22 +19,22 @@ See [Usage on Node and Bun](#usage-on-node-and-bun) and [Usage on Cloudflare Wor
 import { CodemodeSandbox } from "@nycode/codemode";
 
 const sandbox = new CodemodeSandbox({
-	timeoutMs: 60_000,
-	tools: [
-		{
-			name: "read",
-			execute: async (args, { signal }) => {
-				const { path } = args as { path: string };
-				return await readFile(path, "utf8");
-			},
-		},
-	],
+ timeoutMs: 60_000,
+ tools: [
+  {
+   name: "read",
+   execute: async (args, { signal }) => {
+    const { path } = args as { path: string };
+    return await readFile(path, "utf8");
+   },
+  },
+ ],
 });
 
 const result = await sandbox.execute(`
-	const source = await tools.read({ path: "package.json" });
-	text("bytes " + source.length);
-	return JSON.parse(source).name;
+ const source = await tools.read({ path: "package.json" });
+ text("bytes " + source.length);
+ return JSON.parse(source).name;
 `);
 
 console.log(result.output); // [{ type: "text", text: "bytes 1234" }]
@@ -55,9 +55,9 @@ await sandbox.close();
 - `store(key, value)` and `load(key)` read and write JSON values synchronously. See [Store](#store).
 - Nothing else: no timers, `fetch`, `process`, `require`, modules, or `WebAssembly`. `eval` and `Function` work but only produce more code inside the same VM.
 
-`timeoutMs: Infinity` disables the deadline; the script then runs until it settles or `signal` aborts it. A script that waits on a promise nothing can settle (no tool call pending, and the VM has no timers or I/O) fails right away instead of hanging.
+`timeoutMs` is `Infinity` (no deadline) or a number of milliseconds up to `MAX_TIMEOUT_MS` (2147483647, the largest delay a timer honors); any other value (`NaN`, `-Infinity`, a larger number) throws when the sandbox is created or the execution starts. `timeoutMs: Infinity` disables the deadline; the script then runs until it settles or `signal` aborts it. A script that waits on a promise nothing can settle (no tool call pending, and the VM has no timers or I/O) fails right away instead of hanging.
 
-`memoryLimitBytes` caps the VM's heap. Allocations beyond it fail inside the script as `InternalError: out of memory`.
+`memoryLimitBytes` caps the VM's heap, from 1 to 4294967295 bytes; any other number throws when the sandbox is created, because QuickJS would read it as no limit (`0`, `NaN`, `0.5`) or wrap it around (negative, or past 32 bits). Allocations beyond the limit fail inside the script as `InternalError: out of memory`.
 
 Aborts, timeouts, and `close()` request worker termination without waiting for the worker to exit. On Bun, a built-in such as a long `String.prototype.indexOf` may not poll QuickJS's interrupt handler, so its worker can keep computing until the built-in returns. Stopping unrefs the worker after requesting termination, because `terminate()` refs it internally. This does not guarantee computation has stopped. On Bun 1.4.0, a pending `terminate()` can still delay host process exit despite `unref()`; cancellation results and `close()` do not wait for it.
 
@@ -66,10 +66,10 @@ Hosts that limit concurrency can track actual worker lifetime with `onWorkerStar
 ```ts
 const workers = new Set<Promise<void>>();
 const sandbox = new CodemodeSandbox({
-	onWorkerStarted(exited) {
-		workers.add(exited);
-		void exited.then(() => workers.delete(exited));
-	},
+ onWorkerStarted(exited) {
+  workers.add(exited);
+  void exited.then(() => workers.delete(exited));
+ },
 });
 ```
 
@@ -84,8 +84,8 @@ To enforce an admission limit, pass `acquireWorker()`. It runs synchronously aft
 ```ts
 const result = await sandbox.execute(`store("runs", (load("runs") ?? 0) + 1)`, { store: saved });
 if (result.ok) {
-	for (const key of result.storeWrites.delete) delete saved[key];
-	Object.assign(saved, result.storeWrites.set);
+ for (const key of result.storeWrites.delete) delete saved[key];
+ Object.assign(saved, result.storeWrites.set);
 }
 ```
 
@@ -111,11 +111,11 @@ By default `CodemodeSandbox` loads `quickjs-wasi/quickjs.wasm` from the installe
 import { CodemodeSandbox, loadQuickJSWasm } from "@nycode/codemode";
 
 const sandbox = new CodemodeSandbox({
-	tools,
-	// Compiled once per path and cached.
-	wasm: loadQuickJSWasm(pathToQuickJSWasm),
-	// A file of your build containing `import "@nycode/codemode/worker";`
-	workerUrl: new URL("./codemode-worker.js", import.meta.url),
+ tools,
+ // Compiled once per path and cached.
+ wasm: loadQuickJSWasm(pathToQuickJSWasm),
+ // A file of your build containing `import "@nycode/codemode/worker";`
+ workerUrl: new URL("./codemode-worker.js", import.meta.url),
 });
 ```
 
@@ -153,20 +153,20 @@ A complete setup is in [`examples/cloudflare`](https://github.com/marcioazam/nyc
 export { CodemodeSandboxDurableObject as CodemodeSandbox } from "@nycode/codemode/cloudflare";
 
 export default {
-	fetch: () => new Response("Not found", { status: 404 }),
+ fetch: () => new Response("Not found", { status: 404 }),
 };
 ```
 
 ```jsonc
 // sandbox/wrangler.jsonc
 {
-	"name": "nycode-codemode-sandbox",
-	"main": "src/index.ts",
-	"compatibility_date": "2026-04-22",
-	"workers_dev": false,
-	"preview_urls": false,
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["CodemodeSandbox"] }],
-	"limits": { "cpu_ms": 60000 }
+ "name": "nycode-codemode-sandbox",
+ "main": "src/index.ts",
+ "compatibility_date": "2026-04-22",
+ "workers_dev": false,
+ "preview_urls": false,
+ "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CodemodeSandbox"] }],
+ "limits": { "cpu_ms": 60000 }
 }
 ```
 
@@ -179,9 +179,9 @@ Bind the class with `script_name`. Binding a class exported from the agent's own
 ```jsonc
 // agent/wrangler.jsonc
 "durable_objects": {
-	"bindings": [
-		{ "name": "CODEMODE_SANDBOX", "class_name": "CodemodeSandbox", "script_name": "nycode-codemode-sandbox" }
-	]
+ "bindings": [
+  { "name": "CODEMODE_SANDBOX", "class_name": "CodemodeSandbox", "script_name": "nycode-codemode-sandbox" }
+ ]
 }
 ```
 
@@ -192,14 +192,14 @@ import type { CodemodeSandboxDurableObject } from "@nycode/codemode/cloudflare";
 import { RemoteCodemodeSandbox } from "@nycode/codemode/portable";
 
 interface Env {
-	CODEMODE_SANDBOX: DurableObjectNamespace<CodemodeSandboxDurableObject>;
+ CODEMODE_SANDBOX: DurableObjectNamespace<CodemodeSandboxDurableObject>;
 }
 
 // Before: new CodemodeSandbox({ tools, timeoutMs: 60_000 })
 const sandbox = new RemoteCodemodeSandbox({
-	tools,
-	timeoutMs: 60_000,
-	remote: () => env.CODEMODE_SANDBOX.getByName(sessionId),
+ tools,
+ timeoutMs: 60_000,
+ remote: () => env.CODEMODE_SANDBOX.getByName(sessionId),
 });
 const result = await sandbox.execute(code, { signal, store });
 ```
@@ -214,8 +214,8 @@ Run both Workers locally with `wrangler dev -c agent/wrangler.jsonc -c sandbox/w
 ### Limits on Cloudflare
 
 - **Interrupt budget.** While a script computes without calling a tool, no timer can run, and `Date.now()` does not advance. A script that never yields is limited only by the interrupt budget, not by `timeoutMs`. QuickJS polls an interrupt handler while it runs, and the sandbox counts the polls. Past the budget, the execution fails with `kind: "timeout"`.
-   - The default `DEFAULT_INTERRUPT_BUDGET` of 100,000 polls is about 2 seconds of a tight loop on an Apple M-series laptop and about 10 seconds on Cloudflare.
-   - Keep the budget below the Worker's `cpu_ms` limit (30 seconds by default). Hitting that limit resets the object instead of failing one script.
+  - The default `DEFAULT_INTERRUPT_BUDGET` of 100,000 polls is about 2 seconds of a tight loop on an Apple M-series laptop and about 10 seconds on Cloudflare.
+  - Keep the budget below the Worker's `cpu_ms` limit (30 seconds by default). Hitting that limit resets the object instead of failing one script.
 - **Memory.** Each VM may use up to 32 MiB by default. All VMs in one isolate share its 128 MB.
 - **Changing the limits.** The Durable Object caps every request at its own limits, whatever the client asks for. To change them, subclass it in the sandbox Worker:
 
@@ -223,8 +223,8 @@ Run both Workers locally with `wrangler dev -c agent/wrangler.jsonc -c sandbox/w
 import { CodemodeSandboxDurableObject } from "@nycode/codemode/cloudflare";
 
 export class CodemodeSandbox extends CodemodeSandboxDurableObject {
-	protected maxInterruptBudget = 200_000;
-	protected maxMemoryLimitBytes = 64 * 1024 * 1024;
+ protected maxInterruptBudget = 200_000;
+ protected maxMemoryLimitBytes = 64 * 1024 * 1024;
 }
 ```
 
@@ -270,42 +270,42 @@ To give an `Agent` a codemode tool, expose its other tools to the sandbox and wr
 ```ts
 import type { AgentTool } from "@nycode/agent-core";
 import {
-	type CodemodeJsonSchema,
-	CodemodeSandbox,
-	type CodemodeTool,
-	renderDeclarations,
+ type CodemodeJsonSchema,
+ CodemodeSandbox,
+ type CodemodeTool,
+ renderDeclarations,
 } from "@nycode/codemode";
 import { obj, str } from "@nycode/schema";
 
 const sandboxTools: CodemodeTool[] = agentTools.map((tool) => ({
-	name: tool.name,
-	description: tool.description,
-	inputSchema: tool.parameters as CodemodeJsonSchema,
-	outputSchema: (tool.outputSchema as CodemodeJsonSchema | undefined) ?? { type: "string" },
-	execute: async (args, { signal }) => {
-		const result = await tool.execute("nested", args as never, signal);
-		if (tool.outputSchema && result.structuredContent !== undefined) return result.structuredContent;
-		return result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
-	},
+ name: tool.name,
+ description: tool.description,
+ inputSchema: tool.parameters as CodemodeJsonSchema,
+ outputSchema: (tool.outputSchema as CodemodeJsonSchema | undefined) ?? { type: "string" },
+ execute: async (args, { signal }) => {
+  const result = await tool.execute("nested", args as never, signal);
+  if (tool.outputSchema && result.structuredContent !== undefined) return result.structuredContent;
+  return result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+ },
 }));
 
 const codemodeTool: AgentTool = {
-	name: "codemode",
-	label: "Codemode",
-	description: `Run JavaScript that calls tools as \`await tools.<name>(args)\`. Output with text() or return.\n\n${renderDeclarations({ tools: sandboxTools })}`,
-	parameters: obj({ code: str() }),
-	execute: async (_toolCallId, { code }, signal) => {
-		const sandbox = new CodemodeSandbox({ tools: sandboxTools });
-		try {
-			const result = await sandbox.execute(code, { signal });
-			const content = [...result.output];
-			if (result.ok && result.value !== undefined) content.push({ type: "text", text: JSON.stringify(result.value) });
-			if (!result.ok) content.push({ type: "text", text: result.error.stack ?? result.error.message });
-			return { content, details: undefined, isError: !result.ok };
-		} finally {
-			await sandbox.close();
-		}
-	},
+ name: "codemode",
+ label: "Codemode",
+ description: `Run JavaScript that calls tools as \`await tools.<name>(args)\`. Output with text() or return.\n\n${renderDeclarations({ tools: sandboxTools })}`,
+ parameters: obj({ code: str() }),
+ execute: async (_toolCallId, { code }, signal) => {
+  const sandbox = new CodemodeSandbox({ tools: sandboxTools });
+  try {
+   const result = await sandbox.execute(code, { signal });
+   const content = [...result.output];
+   if (result.ok && result.value !== undefined) content.push({ type: "text", text: JSON.stringify(result.value) });
+   if (!result.ok) content.push({ type: "text", text: result.error.stack ?? result.error.message });
+   return { content, details: undefined, isError: !result.ok };
+  } finally {
+   await sandbox.close();
+  }
+ },
 };
 ```
 
@@ -327,15 +327,15 @@ The run declares its own tools and globals, and the host answers every call itse
 
 ```ts
 const run = sandbox.start(code, {
-	startedAt: Date.now(),
-	seed: 7,
-	tools: [{ name: "read", description: "Read a file" }],
-	onStarted: (fingerprint) => {}, // what the VM is: engine versions, prelude hash, limits
-	onCall: (call) => {
-		// call.id is the VM's own number for the call, in the order the script made them.
-		void readFile(call.args).then((text) => run.deliver(nextResult++, Date.now(), call.id, { ok: true, value: text }));
-	},
-	onIdle: (seq, issued) => {}, // after result `seq` (0: the first run), `issued` calls in total
+ startedAt: Date.now(),
+ seed: 7,
+ tools: [{ name: "read", description: "Read a file" }],
+ onStarted: (fingerprint) => {}, // what the VM is: engine versions, prelude hash, limits
+ onCall: (call) => {
+  // call.id is the VM's own number for the call, in the order the script made them.
+  void readFile(call.args).then((text) => run.deliver(nextResult++, Date.now(), call.id, { ok: true, value: text }));
+ },
+ onIdle: (seq, issued) => {}, // after result `seq` (0: the first run), `issued` calls in total
 });
 const result = await run.result;
 ```

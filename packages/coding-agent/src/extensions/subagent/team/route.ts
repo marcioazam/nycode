@@ -43,7 +43,8 @@ export function resolveTargets(dir: string, self: Self, to: string): Result<{ ta
 			: fail(`team: run ${to} is not running (${rec.state})`);
 	}
 	const named = live.filter((r) => r.agent === to && r.id !== self.id);
-	if (named.length === 1) return one({ id: named[0]!.id, agent: named[0]!.agent });
+	const singleMatch = named[0];
+	if (named.length === 1 && singleMatch) return one({ id: singleMatch.id, agent: singleMatch.agent });
 	if (named.length > 1) return fail(`team: "${to}" is ambiguous, use a run id: ${named.map((r) => r.id).join(", ")}`);
 	return fail(`team: no running agent named "${to}"; use roster`);
 }

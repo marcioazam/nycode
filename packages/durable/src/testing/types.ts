@@ -1,5 +1,5 @@
 import type { ExecutionEnv } from "../env/index.ts";
-import type { Storage } from "../types.ts";
+import type { Storage } from "../storage/types.ts";
 
 export interface StorageConformanceAssertions {
 	ok(value: unknown, message?: string): void;

@@ -297,8 +297,8 @@ does nothing.
 
 ## 5. Benchmarks and tests
 
-- **The gate** ("The performance and memory bar"): Durable's storage benchmark (`test/storage.bench.ts`, every read and
-  write case, 1k and 10k) and `test/conversation-view-bench.ts` on `StoreStorage` against `SqliteStorage`, outbox off
+- **The gate** ("The performance and memory bar"): Durable's storage benchmark (`test/benchmarks/storage/storage.bench.ts`, every read and
+  write case, 1k and 10k) and `test/benchmarks/harness/conversation-view-bench.ts` on `StoreStorage` against `SqliteStorage`, outbox off
   (its cost reported separately): each hot path within about 5%, allocation per op and retained memory no worse beyond
   noise; Chord's 6a commit gate again with the new indexes and the allocator; persisted job start and state change
   reported against in-memory ones (a disk commit is not held to the in-memory number).
@@ -315,7 +315,7 @@ does nothing.
   joined and stored, abort racing an outcome, deferred state merged, flushed at the outcome and at close, pinned past
   the retention); GC (closed `StoreStorage`, ended follow sources, cancelled abort waiters, deferred timers, settled and
   dropped runs).
-- **Examples:** Durable's `test/examples/35-durable-on-the-store.ts` (a worker with Durable's Session and a Chord store
+- **Examples:** Durable's `test/examples/on-the-store/35-durable-on-the-store.ts` (a worker with Durable's Session and a Chord store
   object on one store, exporting the archive) and `36-durable-views.ts` (Chord's tests import nothing of Durable);
   Chord's `28-persisted-jobs.ts`.
 

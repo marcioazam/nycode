@@ -1,0 +1,4 @@
+# L01A batch extensions: packages/coding-agent/src/core layout (move only)
+packages/coding-agent/src/core/extensions/jiti-loader.ts	packages/coding-agent/src/core/extensions/module-loading/jiti-loader.ts
+packages/coding-agent/src/core/extensions/jiti-static-loader.ts	packages/coding-agent/src/core/extensions/module-loading/jiti-static-loader.ts
+packages/coding-agent/src/core/extensions/virtual-modules.ts	packages/coding-agent/src/core/extensions/module-loading/virtual-modules.ts

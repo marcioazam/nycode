@@ -9,33 +9,36 @@ const SUBAGENT_TOOLS = new Set(["subagent", "Agent", "Task"]);
 
 /** A chat child seen structurally: the components come from several classes and extensions. */
 export interface ChatChild {
-	render(width: number): string[];
-	[field: string]: unknown;
+	render(width: number): readonly string[];
 }
 
 export type ChildKind = "assistant" | "tool" | "bash" | "bg-notice" | "custom" | "user" | "other";
 
-interface ToolView extends ChatChild {
-	toolName: string;
-	args?: { tasks?: unknown; chain?: unknown };
-	result?: { isError?: boolean; details?: { diff?: unknown } };
-}
+/** Reads a field the foreign component class may or may not have (private fields included). */
+const field = (c: ChatChild, name: string): unknown => Reflect.get(c, name);
+const asRecord = (v: unknown): Record<string, unknown> =>
+	typeof v === "object" && v !== null ? Object.fromEntries(Object.entries(v)) : {};
 
 function noticeText(c: ChatChild): string {
-	const content = (c.message as { content?: unknown } | undefined)?.content;
+	const content = asRecord(field(c, "message")).content;
 	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
-	return content.map((p: { text?: unknown } | undefined) => (typeof p?.text === "string" ? p.text : "")).join("\n");
+	return content
+		.map((part: unknown) => {
+			const text = asRecord(part).text;
+			return typeof text === "string" ? text : "";
+		})
+		.join("\n");
 }
 
 /** Classifies a chat child by the shape of its fields (feature detection on foreign component classes). */
 export function classify(c: ChatChild): ChildKind {
 	if ("lastMessage" in c && "hasToolCalls" in c) return "assistant";
-	if (typeof c.toolName === "string" && typeof c.toolCallId === "string") return "tool";
-	if (typeof c.command === "string" && typeof c.setComplete === "function") return "bash";
+	if (typeof field(c, "toolName") === "string" && typeof field(c, "toolCallId") === "string") return "tool";
+	if (typeof field(c, "command") === "string" && typeof field(c, "setComplete") === "function") return "bash";
 	if ("customRenderer" in c && "message" in c)
-		return (c.message as { customType?: unknown } | undefined)?.customType === BG_TYPE ? "bg-notice" : "custom";
-	if (typeof c.text === "string" && "markdownTransformers" in c) return "user";
+		return asRecord(field(c, "message")).customType === BG_TYPE ? "bg-notice" : "custom";
+	if (typeof field(c, "text") === "string" && "markdownTransformers" in c) return "user";
 	return "other";
 }
 
@@ -50,9 +53,10 @@ function diffStats(diff: unknown): [number, number] {
 	return [add, del];
 }
 
-function subagentCount(c: ToolView): number {
-	if (Array.isArray(c.args?.tasks)) return c.args.tasks.length;
-	if (Array.isArray(c.args?.chain)) return c.args.chain.length;
+function subagentCount(c: ChatChild): number {
+	const args = asRecord(field(c, "args"));
+	if (Array.isArray(args.tasks)) return args.tasks.length;
+	if (Array.isArray(args.chain)) return args.chain.length;
 	return 1;
 }
 
@@ -75,15 +79,16 @@ export function summarize(children: readonly ChatChild[]): string {
 			else errs++; // failed, cancelled or unknown format: never "completed"
 		} else if (kind === "custom") hidden++;
 		else if (kind === "tool") {
-			const t = c as ToolView;
 			tools++;
-			if (t.result?.isError) errs++;
-			if (t.toolName === "edit") {
-				const [a, d] = diffStats(t.result?.details?.diff);
+			const result = asRecord(field(c, "result"));
+			const toolName = field(c, "toolName");
+			if (result.isError) errs++;
+			if (toolName === "edit") {
+				const [a, d] = diffStats(asRecord(result.details).diff);
 				add += a;
 				del += d;
 			}
-			if (SUBAGENT_TOOLS.has(t.toolName)) subs += subagentCount(t);
+			if (typeof toolName === "string" && SUBAGENT_TOOLS.has(toolName)) subs += subagentCount(c);
 		}
 	}
 	const parts: string[] = [];
@@ -100,15 +105,13 @@ export function summarize(children: readonly ChatChild[]): string {
 }
 
 // Shape of the tui Spacer: numeric `lines` plus `setLines`; spacing only, no content.
-const isLayoutSpacer = (c: ChatChild) => typeof c.lines === "number" && typeof c.setLines === "function";
+const isLayoutSpacer = (c: ChatChild) =>
+	typeof field(c, "lines") === "number" && typeof field(c, "setLines") === "function";
 
 /** Focus lines; without a user prompt it returns null (native render). */
 export function focusLines(children: readonly ChatChild[], width: number): string[] | null {
-	let last = -1;
-	children.forEach((c, i) => {
-		if (classify(c) === "user") last = i;
-	});
-	const lastChild = children[last];
+	const last = children.findLastIndex((c) => classify(c) === "user");
+	const lastChild = children[last]; // -1 when there is no prompt: undefined
 	if (!lastChild) return null;
 	const after = children.slice(last + 1);
 	const assistant = after.findLast((c) => classify(c) === "assistant");

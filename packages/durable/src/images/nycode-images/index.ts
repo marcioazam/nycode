@@ -2,7 +2,7 @@
 // WebAssembly image library that streams PNG rows and decodes JPEG at a reduced size into an area filter, so a
 // 12-megapixel photo fits into 2000x2000 with an 18 MiB peak; its memory goes with the instance, which is kept for a
 // burst of images and dropped after it.
-import type { ImageProcessor } from "../../tools/image-processor.ts";
+import type { ImageProcessor } from "../../tools/image-input/image-processor.ts";
 import { DEFAULT_IDLE_MS, NycodeImages } from "./processor.ts";
 
 /** How `createNycodeImages` keeps its instance. */

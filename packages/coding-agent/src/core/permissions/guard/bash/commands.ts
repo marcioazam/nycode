@@ -676,13 +676,14 @@ export function commandFindings(name: string, args: string[], top: string, cwd: 
 			found.push(["deny", "rm recursivo em diretório raiz, home ou sistema"]);
 	} else if (name.startsWith("mkfs")) {
 		found.push(["deny", "formatação de sistema de arquivos"]);
-	} else if (name === "dd" && args.some((a) => a.startsWith("of=") && devBlocked(a.slice(3)))) {
+	} else if (name === "dd" && args.some((a) => a.startsWith("of=") && devBlocked(a.slice(3), cwd))) {
 		found.push(["deny", "dd escrevendo em dispositivo"]);
-	} else if (name === "tee" && positional.some(devBlocked)) {
+	} else if (name === "tee" && positional.some((target) => devBlocked(target, cwd))) {
 		found.push(["deny", "tee escrevendo em dispositivo de bloco"]);
 	} else if (
 		(name === "cp" || name === "mv") &&
-		((positional.length > 0 && devBlocked(positional[positional.length - 1])) || targetDirs(args).some(devBlocked))
+		((positional.length > 0 && devBlocked(positional[positional.length - 1], cwd)) ||
+			targetDirs(args).some((dir) => devBlocked(dir, cwd)))
 	) {
 		found.push(["deny", `${name} escrevendo em dispositivo de bloco`]);
 	} else if (name === "wipefs" && hasAny(flags, "-a", "--all", "-o", "--offset")) {

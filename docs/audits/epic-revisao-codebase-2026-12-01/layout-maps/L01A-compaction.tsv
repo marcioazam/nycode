@@ -1,0 +1,17 @@
+# L01A batch compaction: packages/coding-agent/src/core layout (move only)
+packages/coding-agent/src/core/compaction/algorithmic-summary.ts	packages/coding-agent/src/core/compaction/summary/algorithmic-summary.ts
+packages/coding-agent/src/core/compaction/summary-checkpoint.ts	packages/coding-agent/src/core/compaction/summary/summary-checkpoint.ts
+packages/coding-agent/src/core/compaction/summary-recovery.ts	packages/coding-agent/src/core/compaction/summary/summary-recovery.ts
+packages/coding-agent/src/core/compaction/utils.ts	packages/coding-agent/src/core/compaction/summary/summarization-input.ts
+packages/coding-agent/src/core/compaction/auto-compact-breaker.ts	packages/coding-agent/src/core/compaction/triggers/auto-compact-breaker.ts
+packages/coding-agent/src/core/compaction/idle.ts	packages/coding-agent/src/core/compaction/triggers/idle.ts
+packages/coding-agent/src/core/compaction/threshold.ts	packages/coding-agent/src/core/compaction/triggers/threshold.ts
+packages/coding-agent/src/core/compaction/session-limit.ts	packages/coding-agent/src/core/compaction/triggers/session-limit.ts
+packages/coding-agent/src/core/compaction/precompute.ts	packages/coding-agent/src/core/compaction/triggers/precompute.ts
+packages/coding-agent/src/core/session-wiring/precompute-host.ts	packages/coding-agent/src/core/compaction/triggers/precompute-host.ts
+packages/coding-agent/src/core/compaction/microcompact.ts	packages/coding-agent/src/core/compaction/pruning/microcompact.ts
+packages/coding-agent/src/core/compaction/tool-result-pruner.ts	packages/coding-agent/src/core/compaction/pruning/head-tail-prune.ts
+packages/coding-agent/src/core/compaction/tool-result-pruning.ts	packages/coding-agent/src/core/compaction/pruning/read-supersede-and-shake.ts
+packages/coding-agent/src/core/context-history/archive.ts	packages/coding-agent/src/core/compaction/layered/archive.ts
+packages/coding-agent/src/core/context-history/fold.ts	packages/coding-agent/src/core/compaction/layered/fold.ts
+packages/coding-agent/src/core/context-history/preservation.ts	packages/coding-agent/src/core/compaction/layered/preservation.ts

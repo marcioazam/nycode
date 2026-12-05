@@ -74,6 +74,13 @@ for await (const line of rl) {
 			process.stderr.write("HTTP 429 RESOURCE_EXHAUSTED retrying in 2s authorization: Bearer TEST_SECRET prompt=PRIVATE_PROMPT\nSyntaxWarning: PRIVATE_FILE_CONTENT\n");
 		}
 		if (scenario === "initialize-timeout") continue;
+		if (scenario === "close-stdout-then-exit-initialize") {
+			process.stderr.write(`Fatal startup failure: supervisor missing; api_key=${"AIza" + "1234567890abcdefghijkl"}\n`);
+			process.stdout.end(() => {
+				setTimeout(() => process.exit(7), 25);
+			});
+			continue;
+		}
 		if (scenario === "malformed-output") {
 			process.stdout.write("not-json\n");
 			continue;
@@ -152,6 +159,21 @@ for await (const line of rl) {
 		send({ jsonrpc: "2.0", id, result: {} });
 	} else if (method === "session/new") {
 		if (scenario === "session-timeout") continue;
+		if (scenario === "close-stdout-then-exit") {
+			process.stderr.write(`Fatal session failure; api_key=${"AIza" + "1234567890abcdefghijkl"}\n`);
+			process.stdout.end(() => {
+				setTimeout(() => process.exit(7), 25);
+			});
+			continue;
+		}
+		if (scenario === "auth-error-then-exit" || scenario === "protocol-error-then-exit") {
+			const code = scenario === "auth-error-then-exit" ? -32000 : -32603;
+			const errMessage = scenario === "auth-error-then-exit" ? "Token expired" : "Backend rejected request";
+			send({ jsonrpc: "2.0", id, error: { code, message: errMessage } });
+			process.stderr.write("exiting after structured error\n");
+			setTimeout(() => process.exit(7), 5);
+			continue;
+		}
 		if (scenario === "internal-error") {
 			send({
 				jsonrpc: "2.0",
@@ -500,6 +522,13 @@ for await (const line of rl) {
 			notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } });
 			send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn",
 				usage: { inputTokens: 600, cachedReadTokens: 400, outputTokens: 200, thoughtTokens: 50, totalTokens: 1200 } } });
+			continue;
+		}
+		if (text === "close-stdout-then-exit") {
+			process.stderr.write("Fatal prompt crash; access_token=ya29.fake-secret-access-token\n");
+			process.stdout.end(() => {
+				setTimeout(() => process.exit(9), 25);
+			});
 			continue;
 		}
 		if (!continuing && text.includes("hang")) {

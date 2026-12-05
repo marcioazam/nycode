@@ -16,7 +16,7 @@ import { CONFIG_DIR_NAME } from "../../config.ts";
 import { isHome } from "../../extensions/_shared/project/project-root.ts";
 import { cliSettings } from "../../extensions/_shared/settings/cli-settings.ts";
 import { isRecord } from "../../extensions/_shared/util/values.ts";
-import { writeFileAtomicSync } from "../../utils/atomic-write.ts";
+import { writeFileAtomicSync } from "../../fs/atomic-write.ts";
 import { isSensitivePath } from "./guard/rules/edit.ts";
 import {
 	type CompiledPermissionRules,

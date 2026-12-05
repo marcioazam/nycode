@@ -33,7 +33,7 @@ Status: aprovado pelo dono em 2026-11-24 ("Aprovo, executar F0–F7"). Em execu�
   forçado não rodava). Riscos aceitos e anotados: um servidor MCP que mente em `readOnlyHint` roda em plan mode (o
   servidor já é configurado pelo usuário); um filho com `tool_search` pode ativar tools MCP não diretas; `*` em
   `plan.readOnlyTools` atravessa o separador `__`.
-- Sobras conhecidas, sem bloqueio: o teto `DEFAULT_STOP_HOOK_BLOCK_CAP = 8` (`hooks/lifecycle.ts`) para o ralph antes
+- Sobras conhecidas, sem bloqueio: o teto `DEFAULT_STOP_HOOK_BLOCK_CAP = 8` (`claude-hooks/lifecycle.ts`) para o ralph antes
   das 20 iterações padrão; o som segue a lista `som` (pede entrada, erro) e não todo fim de turno; mudar `editorMode`
   pede reload; o guard nega `gh pr merge --body "--admin"` (falso positivo); `scripts/harness/port-agents.py`
   sobrescreveria os agentes curados se rodado de novo.
@@ -109,7 +109,7 @@ Lanes com arquivos disjuntos, no máximo 4 escritores ao mesmo tempo.
 
 - **L1, prompt e regras:**
   - C1 e C2: `safety` com menos de 1 KB, fundido com a proteção genérica.
-  - E1: regra de escopo em `src/core/system-prompt.ts`.
+  - E1: regra de escopo em `src/core/prompts/system-prompt.ts`.
   - E2: `/init` sem visão geral do repositório.
   - `delivery-and-orchestration`: 2 a 3 linhas no prompt do harness.
   - `headless.md` e `lite.md` coerentes com o novo texto.

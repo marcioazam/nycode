@@ -11,13 +11,13 @@
 import { join } from "node:path";
 import { Type } from "typebox";
 import { getAgentDir } from "../../config.ts";
-import { type CategoryUsage, contextCategories, usedTokens } from "../../core/context-view/breakdown.ts";
-import { formatInjections, promptSections, SnapshotStore } from "../../core/context-view/capture.ts";
-import { mapLegend, mapScale, type UsageMapMode, usageMap } from "../../core/context-view/usage-map.ts";
+import { type CategoryUsage, contextCategories, usedTokens } from "../../core/context-usage/breakdown.ts";
+import { formatInjections, promptSections, SnapshotStore } from "../../core/context-usage/capture.ts";
+import { mapLegend, mapScale, type UsageMapMode, usageMap } from "../../core/context-usage/usage-map.ts";
 import type { ContextUsage, ExtensionAPI, ExtensionCommandContext } from "../../core/extensions/types.ts";
-import { SessionSearchIndex } from "../../core/session-search.ts";
-import { SETTINGS_DEFAULTS } from "../../core/settings-defaults.ts";
-import { experimentalEnabled } from "../../core/settings-nycode.ts";
+import { SessionSearchIndex } from "../../core/session/session-search.ts";
+import { SETTINGS_DEFAULTS } from "../../core/settings/settings-defaults.ts";
+import { experimentalEnabled } from "../../core/settings/settings-nycode.ts";
 
 const fmt = (n: number): string => n.toLocaleString("en-US");
 const MAP_WIDTH = 40;

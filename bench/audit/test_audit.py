@@ -264,6 +264,14 @@ def test_validate_accepts_only_the_contract() -> None:
     ) == set(jg.TAXONOMY)
 
 
+def test_validate_rejects_an_unhashable_mode_instead_of_raising() -> None:
+    # U14B-013: `[...] in TAXONOMY` raised TypeError and one bad answer killed the whole judging pool
+    for mode in (list(str(GOOD["mode"])), {"a": 1}, 3, None):
+        assert jg.validate({**GOOD, "mode": mode}) is None
+    v = jg.judge("x", lambda _: jg.Reply({**GOOD, "mode": ["FM-3.2"]}, 0.02))
+    assert v["mode"] == jg.INVALID and v["cost_usd"] == 0.02
+
+
 def test_prompt_lists_taxonomy_and_excerpt() -> None:
     p = jg.build_prompt("EXC")
     assert (
@@ -393,6 +401,31 @@ def test_load_manual_validates(tmp_path: Path) -> None:
         ar.load_manual(f)
 
 
+def test_load_manual_rejects_repeated_keys_and_non_object_rows(tmp_path: Path) -> None:
+    # U14B-014: a repeated key counted one run twice in `agreement`; a JSON array row raised AttributeError
+    f = tmp_path / "m.jsonl"
+    line = json.dumps({"key": "k", "mode": "FM-3.1", "grader_suspect": False})
+    f.write_text(line + "\n" + line + "\n")
+    with pytest.raises(ValueError, match="duplicate manual label key"):
+        ar.load_manual(f)
+    for bad in ("[1]", json.dumps({"key": 7, "mode": "FM-3.1", "grader_suspect": True}),
+                json.dumps({"key": "k", "mode": ["FM-3.1"], "grader_suspect": True})):  # fmt: skip
+        f.write_text(bad + "\n")
+        with pytest.raises(ValueError, match="bad manual label"):
+            ar.load_manual(f)
+
+
+def test_relative_and_absolute_run_patterns_can_mix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # U14B-015: os.path.commonpath raised "Can't mix absolute and relative paths"
+    make_round(tmp_path / "one", "r1", [row("t1", 0)])
+    make_round(tmp_path / "two", "r2", [{**row("t1", 0), "cost_usd": 0.2}])
+    monkeypatch.chdir(tmp_path)
+    runs = ar.failed_runs(["one", str(tmp_path / "two")], None, None)
+    assert sorted(r["key"] for r in runs) == ["r1:s8:t1:0", "r2:s8:t1:0"]
+
+
 # ------------------------------------------------------------------------------------------- CLI end to end
 
 
@@ -488,6 +521,21 @@ def test_main_budget_stop_exits_1(state: Path, tmp_path: Path) -> None:
         and "unjudged: 2" in report
         and "no --manual file given" in report
     )
+
+
+def test_unwritable_out_fails_before_any_paid_call(state: Path, tmp_path: Path) -> None:
+    # U14B-016: the report directory was created after judging, so a bad --out threw the paid labels away
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file, not a directory")
+    calls = {"n": 0}
+
+    def fn(prompt: str) -> jg.Reply:
+        calls["n"] += 1
+        return jg.Reply(GOOD, 0.01)
+
+    with pytest.raises(OSError):
+        ar.main(args(state, blocker / "out"), fn)
+    assert calls["n"] == 0
 
 
 def test_main_invalid_answers_and_no_judge(

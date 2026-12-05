@@ -35,7 +35,8 @@ export function registerBundledOAuthFlowLoaders(loaders: OAuthFlowLoaders): void
 
 export const loadAnthropicOAuth = async (): Promise<OAuthAuth> => {
 	if (bundledLoaders) return bundledLoaders.anthropic();
-	return ((await importOAuthModule("./anthropic.ts")) as { anthropicOAuth: OAuthAuth }).anthropicOAuth;
+	return ((await importOAuthModule("./authorization-code/anthropic.ts")) as { anthropicOAuth: OAuthAuth })
+		.anthropicOAuth;
 };
 
 export const loadOpenAICodexOAuth = async (): Promise<OAuthAuth> => {
@@ -45,32 +46,35 @@ export const loadOpenAICodexOAuth = async (): Promise<OAuthAuth> => {
 
 export const loadOpenAIChatGPTOAuth = async (): Promise<OAuthAuth> => {
 	if (bundledLoaders) return bundledLoaders.openaiChatGPT();
-	return ((await importOAuthModule("./openai-chatgpt.ts")) as { openaiChatGPTOAuth: OAuthAuth }).openaiChatGPTOAuth;
+	return ((await importOAuthModule("./authorization-code/openai-chatgpt.ts")) as { openaiChatGPTOAuth: OAuthAuth })
+		.openaiChatGPTOAuth;
 };
 
 export const loadGitHubCopilotOAuth = async (): Promise<OAuthAuth> => {
 	if (bundledLoaders) return bundledLoaders.githubCopilot();
-	return ((await importOAuthModule("./github-copilot.ts")) as { githubCopilotOAuth: OAuthAuth }).githubCopilotOAuth;
+	return ((await importOAuthModule("./device-code/github-copilot.ts")) as { githubCopilotOAuth: OAuthAuth })
+		.githubCopilotOAuth;
 };
 
 export const loadOpenRouterOAuth = async (): Promise<OAuthAuth> => {
 	if (bundledLoaders) return bundledLoaders.openrouter();
-	return ((await importOAuthModule("./openrouter.ts")) as { openRouterOAuth: OAuthAuth }).openRouterOAuth;
+	return ((await importOAuthModule("./authorization-code/openrouter.ts")) as { openRouterOAuth: OAuthAuth })
+		.openRouterOAuth;
 };
 
 export const loadKimiCodingOAuth = async (): Promise<OAuthAuth> => {
 	if (bundledLoaders) return bundledLoaders.kimiCoding();
-	return ((await importOAuthModule("./kimi-coding.ts")) as { kimiCodingOAuth: OAuthAuth }).kimiCodingOAuth;
+	return ((await importOAuthModule("./device-code/kimi-coding.ts")) as { kimiCodingOAuth: OAuthAuth }).kimiCodingOAuth;
 };
 
 export const loadMetaOAuth = async (): Promise<OAuthAuth> => {
 	if (bundledLoaders) return bundledLoaders.meta();
-	return ((await importOAuthModule("./meta.ts")) as { metaOAuth: OAuthAuth }).metaOAuth;
+	return ((await importOAuthModule("./device-code/meta.ts")) as { metaOAuth: OAuthAuth }).metaOAuth;
 };
 
 export const loadXaiOAuth = async (): Promise<OAuthAuth> => {
 	if (bundledLoaders) return bundledLoaders.xai();
-	return ((await importOAuthModule("./xai.ts")) as { xaiOAuth: OAuthAuth }).xaiOAuth;
+	return ((await importOAuthModule("./device-code/xai.ts")) as { xaiOAuth: OAuthAuth }).xaiOAuth;
 };
 
 export const loadRadiusOAuth = async (options: { name: string; gateway: string }): Promise<OAuthAuth> => {

@@ -76,6 +76,20 @@ describe("in-memory store snapshots", () => {
 		]);
 	});
 
+	it("returns an empty page without a cursor for a page size of zero", async () => {
+		const telemetry = new InMemoryTelemetryContext();
+		await telemetry.startSpan({ name: "only" }, () => {});
+		expect(await telemetry.findTraces({ limit: 0 })).toEqual({ traces: [] });
+	});
+
+	it("rejects a cursor this store did not issue instead of reading it as the first page or an empty one", async () => {
+		const telemetry = new InMemoryTelemetryContext();
+		await telemetry.startSpan({ name: "only" }, () => {});
+		for (const cursor of ["null", "[]", "[1]", "[1,2]", '"x"', '{"0":1,"1":"a"}', "not json", ""]) {
+			await expect(telemetry.findTraces({ cursor }), cursor).rejects.toThrow("Invalid trace cursor");
+		}
+	});
+
 	it("detaches link attributes and error details", async () => {
 		const telemetry = new InMemoryTelemetryContext();
 		let target!: TelemetrySpan;

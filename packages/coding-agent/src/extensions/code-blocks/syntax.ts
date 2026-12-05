@@ -215,27 +215,38 @@ const ENTITIES: Record<string, string> = {
 	"&#x27;": "'",
 	"&#39;": "'",
 };
-const unescapeEntities = (s: string) => s.replace(/&(amp|lt|gt|quot|#x27|#39);/g, (m) => ENTITIES[m]);
+const unescapeEntities = (s: string) => s.replace(/&(amp|lt|gt|quot|#x27|#39);/g, (m) => ENTITIES[m] ?? m);
 
 /** Estilo do span mais interno que tem cor; ênfase/negrito/link de spans externos se somam. */
 function styleFor(stack: string[][], p: SyntaxPalette): Style | undefined {
 	let found: Style | undefined;
-	const extra: Style = {};
+	let italic = false;
+	let bold = false;
+	let underline = false;
 	for (let i = stack.length - 1; i >= 0; i--) {
-		for (const cls of stack[i]) {
+		const classes = stack[i];
+		if (!classes) continue;
+		for (const cls of classes) {
 			const st =
 				cls === "title" && stack.slice(0, i).some((c) => c.includes("class"))
 					? p.byClass["class>title"]
-					: p.byClass[cls];
+					: Object.hasOwn(p.byClass, cls)
+						? p.byClass[cls]
+						: undefined;
 			if (!st) continue;
-			if (st.italic) extra.italic = true;
-			if (st.bold) extra.bold = true;
-			if (st.underline) extra.underline = true;
+			if (st.italic) italic = true;
+			if (st.bold) bold = true;
+			if (st.underline) underline = true;
 			if (!found && st.color) found = st;
 		}
 	}
-	if (!found && !extra.italic && !extra.bold && !extra.underline) return undefined;
-	return { ...extra, ...found, italic: extra.italic, bold: extra.bold, underline: extra.underline };
+	if (!found && !italic && !bold && !underline) return undefined;
+	return {
+		...(found?.color !== undefined ? { color: found.color } : {}),
+		...(italic ? { italic: true } : {}),
+		...(bold ? { bold: true } : {}),
+		...(underline ? { underline: true } : {}),
+	};
 }
 
 /** Texto fora de spans no bash: primeira palavra de cada comando e opções `-x`/`--xx`. */
@@ -255,6 +266,7 @@ function shellPlain(s: string, atCmd: boolean, p: SyntaxPalette): { out: string;
 			continue;
 		}
 		const w = m[3];
+		if (w === undefined) continue;
 		if (atCmd && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) {
 			out += paint(w, p.command, p.text);
 			atCmd = false;
@@ -275,7 +287,9 @@ export function hljsToAnsi(html: string, p: SyntaxPalette, shell = false): strin
 		if (m[1] !== undefined) stack.push(m[1].split(/\s+/).map((c) => c.replace(/^hljs-/, "")));
 		else if (m[0] === "</span>") stack.pop();
 		else {
-			const text = unescapeEntities(m[2]);
+			const rawText = m[2];
+			if (rawText === undefined) continue;
+			const text = unescapeEntities(rawText);
 			const st = styleFor(stack, p);
 			if (!st && shell) {
 				const r = shellPlain(text, atCmd, p);

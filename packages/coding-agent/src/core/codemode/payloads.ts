@@ -8,7 +8,10 @@ export type PayloadPreflight = { kind: "ok" } | { kind: "missing_payload_key"; k
 
 /** The declaration put in front of the script: a frozen object, on the script's first line so line numbers hold. */
 export function payloadPrelude(payloads: Readonly<Record<string, string>>): string {
-	return `const payloads = Object.freeze(${JSON.stringify(payloads)}); `;
+	const serialized = JSON.stringify(payloads)
+		.replace(/\u2028/g, "\\u2028")
+		.replace(/\u2029/g, "\\u2029");
+	return `const payloads = Object.freeze(${serialized}); `;
 }
 
 // `payloads.key` or `payloads?.key`, not `x.payloads.key`. Bracket reads (`payloads[name]`) are not checked: their key

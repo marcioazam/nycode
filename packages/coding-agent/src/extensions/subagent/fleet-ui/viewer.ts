@@ -488,7 +488,7 @@ export async function openTasksBrowser(ctx: UiCtx, source: FleetSource): Promise
 						requestRender: () => tui.requestRender(),
 						rows: () => termRows(tui),
 						now: Date.now,
-						selectedId,
+						...(selectedId !== undefined ? { selectedId } : {}),
 					}),
 				{ overlay: true, overlayOptions: { ...OVERLAY_OPTIONS } },
 			);

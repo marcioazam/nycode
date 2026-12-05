@@ -2,27 +2,27 @@
 // compiled without it treat `format` as an annotation and do not bundle these checks.
 
 import type { FormatCheck } from "../types.ts";
-import { IsDate } from "./typebox/date.ts";
-import { IsDateTime } from "./typebox/date_time.ts";
-import { IsDuration } from "./typebox/duration.ts";
-import { IsEmail } from "./typebox/email.ts";
-import { IsHostname } from "./typebox/hostname.ts";
-import { IsIdnEmail } from "./typebox/idn_email.ts";
-import { IsIdnHostname } from "./typebox/idn_hostname.ts";
-import { IsIPv4 } from "./typebox/ipv4.ts";
-import { IsIPv6 } from "./typebox/ipv6.ts";
-import { IsIri } from "./typebox/iri.ts";
-import { IsIriReference } from "./typebox/iri_reference.ts";
-import { IsJsonPointer } from "./typebox/json_pointer.ts";
-import { IsJsonPointerUriFragment } from "./typebox/json_pointer_uri_fragment.ts";
-import { IsRegex } from "./typebox/regex.ts";
-import { IsRelativeJsonPointer } from "./typebox/relative_json_pointer.ts";
-import { IsTime } from "./typebox/time.ts";
-import { IsUri } from "./typebox/uri.ts";
-import { IsUriReference } from "./typebox/uri_reference.ts";
-import { IsUriTemplate } from "./typebox/uri_template.ts";
-import { IsUrl } from "./typebox/url.ts";
-import { IsUuid } from "./typebox/uuid.ts";
+import { IsDate } from "./date-time/date.ts";
+import { IsDateTime } from "./date-time/date-time.ts";
+import { IsDuration } from "./date-time/duration.ts";
+import { IsTime } from "./date-time/time.ts";
+import { IsEmail } from "./email.ts";
+import { IsHostname } from "./hostname/hostname.ts";
+import { IsIdnHostname } from "./hostname/idn-hostname.ts";
+import { IsIdnEmail } from "./idn-email.ts";
+import { IsIPv4 } from "./ipv4.ts";
+import { IsIPv6 } from "./ipv6.ts";
+import { IsJsonPointer } from "./json-pointer/json-pointer.ts";
+import { IsJsonPointerUriFragment } from "./json-pointer/json-pointer-uri-fragment.ts";
+import { IsRelativeJsonPointer } from "./json-pointer/relative-json-pointer.ts";
+import { IsRegex } from "./regex.ts";
+import { IsIri } from "./uri/iri.ts";
+import { IsIriReference } from "./uri/iri-reference.ts";
+import { IsUri } from "./uri/uri.ts";
+import { IsUriReference } from "./uri/uri-reference.ts";
+import { IsUriTemplate } from "./uri/uri-template.ts";
+import { IsUrl } from "./uri/url.ts";
+import { IsUuid } from "./uuid.ts";
 
 /**
  * Every format JSON Schema 2020-12 defines, by name, plus `url` and `json-pointer-uri-fragment`, which TypeBox and

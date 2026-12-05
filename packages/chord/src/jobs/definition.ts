@@ -1,9 +1,9 @@
 // Job definitions (§15): `defineJob(name, …)`, the checks of a declaration, and the types of what a run ends with.
 
-import { checkKeys, entriesOf } from "../contracts/declare.ts";
+import { checkKeys, entriesOf } from "../contracts/contract/declare.ts";
 import type { Schema, Static } from "../contracts/index.ts";
 import { checkName, hash64 } from "../contracts/internal.ts";
-import { type Snapshot, snapshotArguments, snapshotSchema } from "../contracts/snapshot.ts";
+import { type Snapshot, snapshotArguments, snapshotSchema } from "../contracts/schema/snapshot.ts";
 import type { ChordError, PluginError } from "../data/index.ts";
 import type { DocumentDefinition, JsonObject } from "../documents/index.ts";
 

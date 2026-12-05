@@ -5,14 +5,12 @@
  */
 
 import type { AgentMessage } from "@nycode/agent-core";
-import { Text, truncateToWidth, wrapTextWithAnsi } from "@nycode/tui";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "../../core/extensions/types.ts";
 import { runReadonlyAudit } from "../../core/goal/auditor.ts";
 import { goalPrecheck } from "../../core/goal/checks.ts";
 import { GOAL_MESSAGE } from "../../core/goal/result.ts";
 import { isVerifyTrusted, trustVerifyCommand } from "../../core/goal/verify.ts";
-import { experimentalEnabled } from "../../core/settings-nycode.ts";
-import type { Theme } from "../../modes/interactive/theme/theme.ts";
+import { experimentalEnabled } from "../../core/settings/settings-nycode.ts";
 import { isPlanModeState, PLAN_MODE_CHANNEL } from "../_shared/events/plan-mode-state.ts";
 import { isSubagentPhaseEvent, SUBAGENT_CHANNEL } from "../_shared/events/subagent-events.ts";
 import {
@@ -47,16 +45,10 @@ import {
 	verdictFromArgs,
 } from "../_shared/goal/goal-evaluator.ts";
 import { GOAL_STATE_CHANNEL, type GoalStateRequest } from "../_shared/goal/goal-state.ts";
-import {
-	type GoalMessageDetails,
-	type GoalStyle,
-	goalMessageLines,
-	goalPanelLines,
-	indicatorText,
-} from "../_shared/goal/goal-ui.ts";
+import { type GoalMessageDetails, type GoalPanelState, indicatorText } from "../_shared/goal/goal-ui.ts";
 import { canForceTool, completeText, completeToolCall, modelOutputLimit } from "../_shared/model/model-complete.ts";
 import { errorMessage } from "../_shared/util/values.ts";
-import { stopHookBlockCap } from "../hooks/index.ts";
+import { stopHookBlockCap } from "../claude-hooks/index.ts";
 import { evaluatorModel, modelLabel, transcriptBudget } from "./evaluator-model.ts";
 import { evaluationSignal, sleep, TruncatedVerdict } from "./evaluator-retry.ts";
 import { interviewGoal } from "./guided.ts";
@@ -79,6 +71,7 @@ import {
 } from "./session.ts";
 import { judgeInSession, sessionJudgeEnabled } from "./session-prefix.ts";
 import { NO_STREAK, nextReasonStreak, REPEAT_STALL_CAP } from "./stall.ts";
+import { registerGoalMessageRenderer, showGoalPanel } from "./ui/panel.ts";
 
 /** Custom session entry recording each evaluated /goal iteration as an audit trail. */
 export const GOAL_ITERATION_ENTRY = "goal-iteration";
@@ -157,8 +150,8 @@ export default function goalExtension(nycode: ExtensionAPI) {
 			durationMs: Date.now() - goal.setAt,
 			iterations: goal.iterations,
 			tokens: sessionTokens(ctx) - goal.tokensAtStart + goal.evaluatorTokens,
-			lastReason: goal.lastReason,
-			evaluator,
+			...(goal.lastReason !== undefined ? { lastReason: goal.lastReason } : {}),
+			...(evaluator !== undefined ? { evaluator } : {}),
 		};
 	}
 
@@ -320,14 +313,14 @@ export default function goalExtension(nycode: ExtensionAPI) {
 		const { text, usage, stopReason, args } = structured
 			? await completeToolCall(model, prompt, VERDICT_TOOL, {
 					system: `${EVALUATOR_SYSTEM}\n${VERDICT_TOOL_NOTE}`,
-					maxTokens,
+					...(maxTokens !== undefined ? { maxTokens } : {}),
 					signal,
 					registry: ctx.modelRegistry,
 				})
 			: {
 					...(await completeText(model, prompt, {
 						system: EVALUATOR_SYSTEM,
-						maxTokens,
+						...(maxTokens !== undefined ? { maxTokens } : {}),
 						signal,
 						registry: ctx.modelRegistry,
 					})),
@@ -351,10 +344,15 @@ export default function goalExtension(nycode: ExtensionAPI) {
 		startedGeneration: number,
 	): Promise<GoalVerdict> {
 		// Finding 07: the session model judges on its cached prefix; undefined falls through to the small judge.
+		const setEvaluatorLabel = (m: ExtensionContext["model"]): void => {
+			const label = modelLabel(m);
+			if (label !== undefined) active.evaluator = label;
+			else delete active.evaluator;
+		};
 		if (sessionJudgeEnabled(nycode)) {
 			const verdict = await judgeInSession(nycode, ctx, active, evaluationSignal(ctx));
 			if (verdict) {
-				active.evaluator = modelLabel(ctx.model);
+				setEvaluatorLabel(ctx.model);
 				return verdict;
 			}
 		}
@@ -366,7 +364,7 @@ export default function goalExtension(nycode: ExtensionAPI) {
 		for (let attempt = 1; attempt <= EVALUATOR_ATTEMPTS; attempt++) {
 			try {
 				const verdict = await askEvaluator(ctx, active, model, maxTokens, toolAllowed && canForceTool(model));
-				active.evaluator = modelLabel(model);
+				setEvaluatorLabel(model);
 				return verdict;
 			} catch (error) {
 				lastError = error;
@@ -576,49 +574,16 @@ export default function goalExtension(nycode: ExtensionAPI) {
 		return NO_GOAL_TEXT;
 	}
 
-	function styleOf(theme: Theme): GoalStyle {
-		return {
-			accent: (s) => theme.fg("accent", s),
-			success: (s) => theme.fg("success", s),
-			error: (s) => theme.fg("error", s),
-			warning: (s) => theme.fg("warning", s),
-			dim: (s) => theme.fg("dim", s),
-			bold: (s) => theme.bold(s),
-		};
-	}
-
 	async function showPanel(ctx: ExtensionContext): Promise<void> {
-		const state = { active: currentSummary(ctx), achieved };
-		await ctx.ui.custom<void>((_tui, theme, keybindings, done) => ({
-			render(width: number): string[] {
-				const rule = theme.fg("borderMuted", "─".repeat(width));
-				const body = goalPanelLines(state, styleOf(theme))
-					.flatMap((line) => (line === "" ? [""] : wrapTextWithAnsi(line, Math.max(1, width - 2))))
-					.map((line) => truncateToWidth(` ${line}`, width));
-				return [rule, ...body, rule];
-			},
-			handleInput(data: string): void {
-				if (keybindings.matches(data, "tui.select.cancel") || keybindings.matches(data, "tui.select.confirm"))
-					done();
-			},
-			invalidate(): void {},
-		}));
+		const active = currentSummary(ctx);
+		const state: GoalPanelState = {
+			...(active !== undefined ? { active } : {}),
+			...(achieved !== undefined ? { achieved } : {}),
+		};
+		await showGoalPanel(ctx, state);
 	}
 
-	nycode.registerMessageRenderer<GoalMessageDetails>(GOAL_MESSAGE, (message, options, theme) => {
-		const content =
-			typeof message.content === "string"
-				? message.content
-				: message.content.map((c) => (c.type === "text" ? c.text : "")).join("");
-		const lines = goalMessageLines(
-			content,
-			message.details,
-			options.expanded,
-			styleOf(theme),
-			options.keyHint("app.tools.expand", "expandir"),
-		);
-		return new Text(lines.join("\n"), options.outputPad, 0);
-	});
+	registerGoalMessageRenderer(nycode);
 
 	/** `/goal [--budget-tokens N] [--max-minutes M] <condition>`; also the target of `/guided-goal`. */
 	async function handleGoal(args: string, ctx: ExtensionCommandContext): Promise<void> {
@@ -655,20 +620,27 @@ export default function goalExtension(nycode: ExtensionAPI) {
 			);
 		// A new goal replaces the current one, as Claude documents; the entry written here
 		// is the state a resume restores.
-		const verify = parsed.budget?.verify;
+		let effectiveBudget = parsed.budget;
+		const verify = effectiveBudget?.verify;
 		if (verify && !isVerifyTrusted(ctx.cwd, verify)) {
 			if (
 				ctx.hasUI &&
 				(await ctx.ui.confirm("Run this verify command before each goal check?", `${ctx.cwd}\n$ ${verify}`))
-			)
+			) {
 				trustVerifyCommand(ctx.cwd, verify);
-			else tell(ctx, "Comando de verificação não confiado: o objetivo segue sem ele.", "warning");
+			} else {
+				tell(ctx, "Comando de verificação não confiado: o objetivo segue sem ele.", "warning");
+				if (effectiveBudget) {
+					const { verify: _dropped, ...restBudget } = effectiveBudget;
+					effectiveBudget = Object.keys(restBudget).length > 0 ? restBudget : undefined;
+				}
+			}
 		}
-		activate(ctx, condition, parsed.budget);
+		activate(ctx, condition, effectiveBudget);
 		nycode.appendEntry(GOAL_ENTRY, {
 			state: "active",
 			condition,
-			...(parsed.budget ? { budget: parsed.budget } : {}),
+			...(effectiveBudget ? { budget: effectiveBudget } : {}),
 		} satisfies GoalEntry);
 		if (!ctx.hasUI) tell(ctx, `Objetivo definido: ${condition}`, "info");
 		// Setting a goal starts a turn immediately with the condition as the directive; a
@@ -731,7 +703,9 @@ export default function goalExtension(nycode: ExtensionAPI) {
 		lastTurnError = undefined;
 		checkinsDelivered = 0;
 		idleCheckins = 0;
+		running.clear();
 		endDeferral();
+		stopRetry();
 		stopIndicator(ctx);
 		const entry = lastGoalEntry(ctx);
 		if (entry?.state !== "active") return;
@@ -788,7 +762,7 @@ export default function goalExtension(nycode: ExtensionAPI) {
 		}
 		endGoal(ctx, "cleared");
 		const text = `Goal cleared after an unrecoverable error (${kind}): "${message}". Run /goal again to continue.`;
-		send(text, { kind: "error", condition: undefined }, { triggerTurn: false });
+		send(text, { kind: "error" }, { triggerTurn: false });
 		tell(
 			ctx,
 			`Objetivo encerrado após um erro sem recuperação (${kind}): "${message}". Rode /goal de novo para continuar.`,

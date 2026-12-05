@@ -16,7 +16,10 @@
   // a lint fix would change the prompt (parity, 00).
   // packages/coding-agent/resources/skills/ponytail*/: skills of the pinned ponytail fork, byte for byte (D-54); a lint
   // fix would break that identity and change the prompt.
+  // packages/chord/docs/tutorial/book.md: its code blocks quote the example's sources byte for byte (tabs included),
+  // checked by test/examples/61-tutorial/tutorial.test.ts, and each chapter is an H1 of the HTML book.
   "ignores": [
+    "packages/chord/docs/tutorial/book.md",
     "packages/*/CHANGELOG.md",
     "packages/coding-agent/src/extensions/_shared/builtin-styles/*.md",
     "packages/coding-agent/resources/skills/ponytail*/SKILL.md",

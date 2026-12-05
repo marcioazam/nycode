@@ -1,7 +1,7 @@
 /** Team file layer: identity, budgets and the message log. Contract: types.ts. */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { appendJsonl, currentFleetDir, readJsonl, readRecord } from "../fleet/store.ts";
+import { appendJsonl, currentFleetDir, readJsonl, readRecord, validRunId } from "../fleet/store.ts";
 import { FLEET_ENV } from "../fleet/types.ts";
 import { subagentDepth } from "../nesting/index.ts";
 import { LEAD_ID, LIMITS, type Self, type TeamMessage } from "./types.ts";
@@ -23,7 +23,7 @@ export const mainInboxFile = (fleetDir: string): string => path.join(fleetDir, "
 export function selfOf(fleetDir: string): Self {
 	const depth = subagentDepth();
 	const id = process.env[FLEET_ENV.runId];
-	if (depth === 0 || !id) return { id: LEAD_ID, agent: "lead", depth: 0 };
+	if (depth === 0 || !id || !validRunId(id)) return { id: LEAD_ID, agent: "lead", depth: 0 };
 	return { id, agent: readRecord(fleetDir, id)?.agent ?? "agent", depth };
 }
 
@@ -50,6 +50,7 @@ const sizeOf = (file: string): number => {
 export function spendSend(fleetDir: string, selfId: string): string | undefined {
 	const dir = teamDir(fleetDir);
 	if (!dir) return "team: no fleet directory";
+	if (selfId !== LEAD_ID && !validRunId(selfId)) return "team: invalid sender id";
 	const own = path.join(dir, `sends.${selfId}`);
 	if (sizeOf(own) >= LIMITS.perRun) return `team: send budget spent (${LIMITS.perRun} per run)`;
 	bump(own);

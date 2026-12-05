@@ -1,8 +1,8 @@
-// Tests of the SQLite test helpers (`helpers.ts`): the facades counting the lists statements bind (`listCounting`) and
-// the rows their own-table loops reach (`visitCounting`).
+// Tests of the SQLite test helpers (`fake-durable-object-storage.ts`): the facades counting the lists statements bind
+// (`listCounting`) and the rows their own-table loops reach (`visitCounting`).
 
 import { describe, expect, it } from "vitest";
-import { listCounting, visitCounting } from "./helpers.ts";
+import { listCounting, visitCounting } from "./fake-durable-object-storage.ts";
 
 describe("the list-counting facade", () => {
 	it("counts only the arrays bound to json_each(?), not other parameters, whatever their text", async () => {

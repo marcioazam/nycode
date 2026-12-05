@@ -180,26 +180,26 @@ pass / 0 fail / 2 skipped; coding-agent 6257 pass / 0 fail / 54 skipped plus 128
 - `sticky-prompt/sticky.ts`: incremental zone index (reuses the unchanged prefix of the transcript) and a prefix
   matcher that reads only the first 30 letters of each rejected zone instead of the whole streaming reply.
 - `subagent/fleet/source.ts`: `list()` reuses parsed records while the directory mtime is unchanged and settled.
-- `status-line/index.ts`, `ui-visual/index.ts`: memoized framed lines / padded user message, keyed on their inputs.
-- `ui-visual/motion/motion.ts`: `parseRgb` caches the frozen tuple per SGR string (bounded at 256).
+- `status-line/index.ts`, `transcript-rendering/index.ts`: memoized framed lines / padded user message, keyed on their inputs.
+- `transcript-rendering/motion/motion.ts`: `parseRgb` caches the frozen tuple per SGR string (bounded at 256).
 - `tui/components/loader.ts`: frame derived from the clock; one timer per frame boundary, no render when another
   render already showed the frame (this is the ~22% drop in frames/s with identical spinner cadence).
-- `utils/highlight-js.d.ts`: declares only the modules highlight.js ships no types for (`lib/index.js`,
+- `syntax-highlight/highlight-js.d.ts`: declares only the modules highlight.js ships no types for (`lib/index.js`,
   `lib/languages/*.js`, typed with its `LanguageFn`); the old duplicate `lib/core.js` declaration merged with the
   shipped one and type-checked only by file order (it broke as soon as `code-blocks` stopped importing `highlight.js`).
-- `utils/syntax-highlight.ts`, `code-blocks/index.ts`, `interactive-mode.ts`: grammars beyond the eager set load on
+- `syntax-highlight/syntax-highlight.ts`, `code-blocks/index.ts`, `interactive-mode.ts`: grammars beyond the eager set load on
   first use (round 6).
 - `mcp/runtime/runtime.ts`: unused MCP servers disconnect 30 s after discovery (stdio round 4, HTTP round 7).
 - `mode-actions/events.ts`, `interactive-mode.ts`: one full collection and `Bun.shrink()` when the session goes idle
   (rounds 7-8).
-- `utils/frontmatter.ts`: the YAML header is copied before parsing, so parsed values do not keep the file alive
+- `text/frontmatter.ts`: the YAML header is copied before parsing, so parsed values do not keep the file alive
   (round 7).
-- `tui/keys.ts` `matchesKey`: memoized (see round 3); tests in `test/keys.test.ts` cover the Kitty flag switch, raw BS
+- `tui/keys.ts` `matchesKey`: memoized (see round 3); tests in `test/keyboard/keys.test.ts` cover the Kitty flag switch, raw BS
   per environment and long input.
 - `ui/editor.ts` `sweepRow`: the composer rule sweep copies unlit runs by slice instead of one concatenation per char
   (46 MiB allocated in 28 s of turns before).
 - `subagent/fleet/source.ts`: `statSync(..., { throwIfNoEntry: false })`, no ENOENT error object per frame without a fleet.
-- `ui-visual/motion/motion.ts`: `parseRgb` returns a copy of the cached tuple, so callers may mutate it.
+- `transcript-rendering/motion/motion.ts`: `parseRgb` returns a copy of the cached tuple, so callers may mutate it.
 - `packages/coding-agent/package.json` `build:binary`, `scripts/build-binaries.sh`: `--bytecode --format=esm`; checked
   that the cross targets (linux-x64-baseline, linux-arm64, darwin-arm64, windows-x64-baseline) still compile.
 - `tui/tui.ts` `renderChildLines`: no `parts` array allocated for an unchanged container; content-equal child output
@@ -207,7 +207,7 @@ pass / 0 fail / 2 skipped; coding-agent 6257 pass / 0 fail / 54 skipped plus 128
 
 ## Tests
 
-New: `packages/tui/test/loader.test.ts`, `packages/tui/test/child-lines.test.ts`, a sticky long-reply test and an
+New: `packages/tui/test/components/loader.test.ts`, `packages/tui/test/tui/child-lines.test.ts`, a sticky long-reply test and an
 incremental-equivalence test, a fleet cache test, `test/harness/extensions/ui/editor/sweep.test.ts` (sweepRow equals the
 old char-by-char sweep on 90 row/width/progress cases; parseRgb copies). Each new behavior test fails on HEAD and passes on the change.
 Adjusted: the fleet read-count expectation (2, the mocked clock makes the mtime settled) and the loader render count

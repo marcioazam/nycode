@@ -5,9 +5,9 @@
  */
 import { resolveSchemaRef } from "@nycode/codemode/declarations";
 import { num, obj, opt, str } from "@nycode/schema";
-import { defineExtension, defineTool } from "../harness/define.ts";
+import { defineExtension, defineTool } from "../harness/extensions/define.ts";
 import type { ToolRegistration } from "../harness/types.ts";
-import { rankDocuments } from "../search.ts";
+import { rankDocuments } from "./ranking.ts";
 
 export const TOOL_SEARCH_TOOL_NAME = "tool_search";
 export const DEFAULT_TOOL_SEARCH_LIMIT = 8;

@@ -1,5 +1,5 @@
 import { APP_NAME } from "../config.ts";
-import { configureHttpDispatcher } from "../core/http-dispatcher.ts";
+import { configureHttpDispatcher } from "../core/http/http-dispatcher.ts";
 
 const SUPPRESSED_WARNING_TYPES = new Set(["ExperimentalWarning"]);
 const SUPPRESSED_WARNING_CODES = new Set(["DEP0040"]);

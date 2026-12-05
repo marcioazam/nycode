@@ -63,7 +63,8 @@ export function telemetryIngestFacet<P extends Principal>(options: TelemetryInge
 		host.serve(
 			WorkerTelemetry,
 			(_params, principal) => {
-				// Granted to a worker's principal only (its admission): its host stamps its spans.
+				// The factory runs for every admitted principal, but the admission grants `ingest` only when
+				// workerHost names a worker: the stamp below is never undefined in a call.
 				const worker = options.workerHost(principal)!;
 				return {
 					ingest: async ({ spans, metrics }, _ctx) => {

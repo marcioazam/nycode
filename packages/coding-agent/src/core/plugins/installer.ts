@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { getAgentDir } from "../../config.ts";
+import { atomicWriteFileSync } from "../../fs/atomic-write.ts";
 import { readManagedExtensionPolicy } from "../extensions/isolation/policy.ts";
 import type { ManagedExtensionPolicy } from "../extensions/types.ts";
 import {
@@ -91,9 +92,10 @@ function writeInstalledIndex(agentDir: string, data: InstalledPluginsFile): void
 	const root = pluginsRoot(agentDir);
 	fs.mkdirSync(root, { recursive: true, mode: 0o700 });
 	const indexPath = installedIndexPath(agentDir);
-	const tmpPath = `${indexPath}.${process.pid}.tmp`;
-	fs.writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-	fs.renameSync(tmpPath, indexPath);
+	if (fs.lstatSync(indexPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
+		throw new Error(`Refusing to write installed plugins index through symlink: "${indexPath}"`);
+	}
+	atomicWriteFileSync(indexPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
 }
 
 function hasNpmDependencies(pluginDir: string): boolean {
@@ -125,7 +127,11 @@ export async function installPluginFromMarketplace(options: InstallPluginOptions
 	const manifest = readMarketplaceManifest(options.marketplaceRoot);
 
 	assertMarketplaceAllowed(
-		{ name: manifest.name, url: options.marketplaceUrl, repo: options.marketplaceRepo },
+		{
+			name: manifest.name,
+			...(options.marketplaceUrl !== undefined ? { url: options.marketplaceUrl } : {}),
+			...(options.marketplaceRepo !== undefined ? { repo: options.marketplaceRepo } : {}),
+		},
 		policy,
 	);
 
@@ -143,7 +149,7 @@ export async function installPluginFromMarketplace(options: InstallPluginOptions
 			case "archive":
 				await fetchArchivePlugin(entry.source, stageDir, {
 					marketplaceRoot: options.marketplaceRoot,
-					fetchImpl: options.fetchImpl,
+					...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
 				});
 				break;
 		}
@@ -199,9 +205,15 @@ export function uninstallPlugin(qualifiedId: string, agentDir: string = getAgent
 	const index = readInstalledIndex(agentDir);
 	const entries = index.plugins[qualifiedId];
 	if (!entries || entries.length === 0) return false;
+	const cacheRoot = path.resolve(pluginsRoot(agentDir), "cache");
 	for (const entry of entries) {
-		if (fs.existsSync(entry.installPath)) {
-			fs.rmSync(entry.installPath, { recursive: true, force: true });
+		const resolvedInstallPath = path.resolve(entry.installPath);
+		const rel = path.relative(cacheRoot, resolvedInstallPath);
+		if (rel === "" || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+			throw new Error(`Refusing to remove installPath that escapes plugin cache: "${entry.installPath}"`);
+		}
+		if (fs.lstatSync(resolvedInstallPath, { throwIfNoEntry: false })) {
+			fs.rmSync(resolvedInstallPath, { recursive: true, force: true });
 		}
 	}
 	delete index.plugins[qualifiedId];
@@ -244,14 +256,15 @@ export function pruneOrphanedPlugins(agentDir: string = getAgentDir()): string[]
 	const cacheRoot = path.join(pluginsRoot(agentDir), "cache");
 	if (!fs.existsSync(cacheRoot)) return [];
 	const removed: string[] = [];
-	for (const marketplace of fs.readdirSync(cacheRoot)) {
-		const mDir = path.join(cacheRoot, marketplace);
-		if (!fs.statSync(mDir).isDirectory()) continue;
-		for (const plugin of fs.readdirSync(mDir)) {
-			const pDir = path.join(mDir, plugin);
-			if (!fs.statSync(pDir).isDirectory()) continue;
-			for (const version of fs.readdirSync(pDir)) {
-				const vDir = path.join(pDir, version);
+	for (const marketplace of fs.readdirSync(cacheRoot, { withFileTypes: true })) {
+		if (!marketplace.isDirectory()) continue;
+		const mDir = path.join(cacheRoot, marketplace.name);
+		for (const plugin of fs.readdirSync(mDir, { withFileTypes: true })) {
+			if (!plugin.isDirectory()) continue;
+			const pDir = path.join(mDir, plugin.name);
+			for (const version of fs.readdirSync(pDir, { withFileTypes: true })) {
+				if (!version.isDirectory()) continue;
+				const vDir = path.join(pDir, version.name);
 				if (fs.existsSync(path.join(vDir, ".orphaned_at"))) {
 					fs.rmSync(vDir, { recursive: true, force: true });
 					removed.push(vDir);
@@ -283,10 +296,10 @@ export function configurePluginSecret(
 	const file = secretFilePath(qualifiedId, agentDir);
 	const current = readPluginSecrets(qualifiedId, agentDir);
 	current[normalizedKey] = value;
-	const tmp = `${file}.${process.pid}.tmp`;
-	fs.writeFileSync(tmp, `${JSON.stringify(current, null, 2)}\n`, { mode: 0o600 });
-	fs.renameSync(tmp, file);
-	fs.chmodSync(file, 0o600);
+	if (fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) {
+		throw new Error(`Refusing to write plugin secret through symlink: "${file}"`);
+	}
+	atomicWriteFileSync(file, `${JSON.stringify(current, null, 2)}\n`, { mode: 0o600 });
 	return `CLAUDE_PLUGIN_OPTION_${normalizedKey}`;
 }
 

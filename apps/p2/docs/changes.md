@@ -35,8 +35,8 @@ to `LOCAL_VARIANT` (`connection.ts:990-994`), so every call fails with `not_in_v
 
 **Today.** A caller names the host with every `get`: `get(Workspace, { session, conversation }, { at: \`session:${session}\` })`.
 p2 has 59 literal `at: "server"` and 26 `` at: `session:${id}` `` (built by hand from strings), plus `at` passed along
-as a value: the `at` option of `useObject` and `holdLingering` (`src/runtime/web.tsx:174,178`,
-`src/runtime/linger.ts:63`), the positional `at` of the TUI `watch` (`src/runtime/tui.ts:84-109`),
+as a value: the `at` option of `useObject` and `holdLingering`(`src/runtime/web.tsx:174,178`,
+`src/runtime/linger.ts:63`), the positional`at` of the TUI `watch`(`src/runtime/tui.ts:84-109`),
 `src/web/file-completion.tsx:59`, and several hundred in tests.
 
 **Problems.**
@@ -51,9 +51,9 @@ as a value: the `at` option of `useObject` and `holdLingering` (`src/runtime/web
 
 ```ts
 export const Workspace = remote("workspace", {
-	input: Type.Object({ session: Type.String(), conversation: Type.Number() }),
-	host: sessionHost((input) => input.session), // pattern "session:*"
-	…
+ input: Type.Object({ session: Type.String(), conversation: Type.Number() }),
+ host: sessionHost((input) => input.session), // pattern "session:*"
+ …
 });
 export const Sessions = remote("sessions", { input: Type.Object({}), host: serverHost, … }); // pattern "server"
 
@@ -73,9 +73,9 @@ ctx.get(Sessions, {});
   `upgrade_required` and clients reload. References are not relocated live.
 
 Types served on session workers with an empty input get a `session` input (version bump) and check
-`host.name === \`session:${session}\`` in the factory: `WorkerBoundary` (`src/runtime/worker.ts:174`, caller
-`plugins/sessions/server.ts:173`), `SessionTransfer` (`plugins/sessions/contract.ts:207`, callers
-`plugins/sessions/server.ts:291,300`), `PluginRemoval` (`src/hosts/plugins.ts:107`, callers
+`host.name === \`session:${session}\`` in the factory: `WorkerBoundary`(`src/runtime/worker.ts:174`, caller
+`plugins/sessions/server.ts:173`),`SessionTransfer`(`plugins/sessions/contract.ts:207`, callers
+`plugins/sessions/server.ts:291,300`),`PluginRemoval`(`src/hosts/plugins.ts:107`, callers
 `src/hosts/server.ts:301,333`).
 
 **Touches.** Chord (via nycode first): `host` helpers with pattern and resolver in `remote(...)` contracts, address
@@ -110,17 +110,17 @@ object identity, so an equal principal never creates a second object.
 ```ts
 /** The person running this p2 (one today). */
 export type OwnerPrincipal =
-	| { readonly kind: "owner"; readonly access: "local" } // a browser on this machine (loopback), no owner cookie
-	| { readonly kind: "owner"; readonly access: "relay" } // via Radius, authenticated by the relay
-	| { readonly kind: "owner"; readonly access: "device"; readonly device: string }; // owner cookie, also on loopback
+ | { readonly kind: "owner"; readonly access: "local" } // a browser on this machine (loopback), no owner cookie
+ | { readonly kind: "owner"; readonly access: "relay" } // via Radius, authenticated by the relay
+ | { readonly kind: "owner"; readonly access: "device"; readonly device: string }; // owner cookie, also on loopback
 /** Someone who joined one session through a share link. */
 export type GuestPrincipal = {
-	readonly kind: "guest";
-	readonly id: string;
-	readonly name: string; // self-chosen, unverified
-	readonly session: string;
-	readonly mode: "view" | "full";
-	readonly revision: number; // grant revision: removal, link reset or archive invalidates older ones
+ readonly kind: "guest";
+ readonly id: string;
+ readonly name: string; // self-chosen, unverified
+ readonly session: string;
+ readonly mode: "view" | "full";
+ readonly revision: number; // grant revision: removal, link reset or archive invalidates older ones
 };
 /** A session's worker calling the server. */
 export type WorkerPrincipal = { readonly kind: "worker"; readonly session: string; readonly generation: number };
@@ -178,7 +178,7 @@ history; only for owner and full guests). TUI: no docked workspace; open it in t
 `/downloads` lists `files` send calls as well as old `send_file` calls.
 
 **Open question: old names.** Durable stores tool names in the `nycode.agent` selections (`tools`,
-`packages/durable/src/harness/agent.ts`), and pending calls resolve by exact name (`packages/durable/src/harness/tool.ts:210`).
+`packages/durable/src/harness/documents/agent.ts`), and pending calls resolve by exact name (`packages/durable/src/harness/tool-calls/tool.ts:210`).
 Subagents store `"send_file"` in their tool list (`CODING_TOOLS`, `plugins/subagents/tools.ts:31`), and models copy
 calls from their history. An alias in the subagent registry is therefore not enough. Either keep `send_file` registered
 as a hidden compatibility tool (old arguments, unsafe replay, not offered to new configurations), or migrate the
@@ -532,4 +532,3 @@ Work found along the way, parked until the object-state redesign (`target-design
 - **Durable:** nested commits hang by convention only (documented, not detected); `AsyncLocalStorage` would be needed
   to detect it. No change planned.
 - **#10959** (remote references accept a foreign ctx): the owner fixes it with a subagent.
-

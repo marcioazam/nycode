@@ -144,7 +144,7 @@ specifier is a load error for that plugin.
 ### 4.3 Names
 
 Chord binds services and registries **by name**: two contracts named `todo.store` in one host throw `already served`;
-two Durable extensions defining one task name throw at registry construction (`durable/src/harness/registry.ts`),
+two Durable extensions defining one task name throw at registry construction (`durable/src/harness/extensions/registry.ts`),
 and extensions are looked up by name.
 Built-ins use `p2.` names. Rules for external plugins, checked at load (a violation refuses that plugin with a
 notice):
@@ -329,7 +329,7 @@ used: sessions with background work (subagent reporters, code mode scripts) are 
 
 ### 7.5 Rollout of a plugin reload
 
-```
+```text
 owner: npm run reload -- drafts            (explicit, once the edits are done; never on save)
 server: builds the facet scripts of drafts for every surface (a failed build refuses the reload)
 server: installs: load → publish → after → report
@@ -358,7 +358,7 @@ code versions. Order: server, workers, clients.
 | Dependencies | runtime deps in `dependencies` (bundled into each facet); host packages in `peerDependencies` (external; the host supplies them) |
 | Native addons | refused (`binding.gyp`, `.node` files) with a notice; on Termux most would not build anyway; `npm` and `git` must be installed (`pkg install`) |
 | Identity | npm package name, git URL without ref, local absolute path; one package loads once |
-| UI / CLI | a Plugins sheet (owner) lists, enables, disables, updates; a future CLI `p2 install|remove|list|update` (no such command exists yet) |
+| UI / CLI | a Plugins sheet (owner) lists, enables, disables, updates; a future CLI `p2 install\|remove\|list\|update` (no such command exists yet) |
 
 No facet bundle, of any surface, contains a host package (9.2).
 
@@ -421,8 +421,8 @@ checkout's `tsconfig.json`), compiled worker and CLI entry points, and plugins t
 
 A plugin leaves a session on relocation, disable, removal from disk, trust revocation, a build or load failure, or an
 offline environment without a cached snapshot. Today Durable silently skips missing selected extensions
-(`durable/src/harness/agent.ts`); pending tasks whose definition is missing stay blocked, and only aborted ones become
-`orphaned` (`durable/src/harness/scheduler.ts`). New work:
+(`durable/src/harness/documents/agent.ts`); pending tasks whose definition is missing stay blocked, and only aborted ones become
+`orphaned` (`durable/src/harness/scheduling/operations/abort.ts`). New work:
 
 - **Provenance map:** the per-plugin wrapper records plugin → extensions, task kinds, tools and entry kinds; persisted
   in the session store so a later worker without the plugin can name it.
@@ -585,7 +585,6 @@ D removes `nodeLoader`'s module copy per reload.
    before web D, else bound in-place web reloads (a full reload after N generations).
 
 ## 14. Loader model D
-
 
 ### 14.1 Loader variants (measured)
 

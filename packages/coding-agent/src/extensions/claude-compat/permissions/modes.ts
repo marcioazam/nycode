@@ -11,7 +11,10 @@ export const ELIGIBLE_ENV = "NYCODE_BYPASS_ELIGIBLE";
 export const OPTIN_ENV = "NYCODE_BYPASS_OPTIN";
 
 /** `bypass` = valor legado `bypassPermissions`: liga o bypass, não é um modo. */
-export type ParsedMode = { ok: true; mode: PermissionMode } | { ok: true; bypass: true } | { ok: false; error: string };
+export type ParsedMode =
+	| { ok: true; kind: "mode"; mode: PermissionMode }
+	| { ok: true; kind: "bypass" }
+	| { ok: false; kind: "error"; error: string };
 
 const ALIASES: Record<string, PermissionMode> = {
 	default: "default",
@@ -30,11 +33,12 @@ export function truthy(v: string | undefined): boolean {
 
 export function parseMode(raw: unknown): ParsedMode {
 	const key = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-	if (key === "bypasspermissions") return { ok: true, bypass: true };
-	const mode = ALIASES[key];
-	if (mode) return { ok: true, mode };
+	if (key === "bypasspermissions") return { ok: true, kind: "bypass" };
+	const mode = Object.hasOwn(ALIASES, key) ? ALIASES[key] : undefined;
+	if (mode) return { ok: true, kind: "mode", mode };
 	return {
 		ok: false,
+		kind: "error",
 		error: `Modo desconhecido "${typeof raw === "string" ? raw.slice(0, 40) : ""}". Use ask, acceptEdits, auto, plan, dontAsk (ou bypass on|off).`,
 	};
 }

@@ -12,8 +12,8 @@ export {
 	type Runs,
 	uncrossed,
 	uncrossedReport,
-} from "./control.ts";
-export { clearStaleLock, type ProcessLock, processLock } from "./lock.ts";
+} from "./coordination/control.ts";
+export { clearStaleLock, type ProcessLock, processLock } from "./coordination/lock.ts";
 export {
 	type WorkerMainOptions,
 	type WorkerPlugins,

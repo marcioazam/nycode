@@ -35,6 +35,7 @@ export function filterOutput(output: string): string {
 function escapeAt(output: string, start: number): [number, string] {
 	let index = start;
 	const code = output.charCodeAt(index);
+	// `!`: `index` is `start`, always inside `output`; a C1 byte is its own introducer.
 	const introducer = code === 27 ? (output[++index] ?? "") : output[index]!;
 	if (introducer === "[" || code === 0x9b) {
 		const body = index + 1;

@@ -1,0 +1,5 @@
+packages/coding-agent/src/extensions/commands/expand.ts	packages/coding-agent/src/extensions/claude-commands/expand.ts
+packages/coding-agent/src/extensions/commands/index.ts	packages/coding-agent/src/extensions/claude-commands/index.ts
+packages/coding-agent/src/extensions/commands/scope.ts	packages/coding-agent/src/extensions/claude-commands/scope.ts
+packages/coding-agent/test/harness/commands/commands-override-restore.test.ts	packages/coding-agent/test/harness/claude-commands/commands-override-restore.test.ts
+packages/coding-agent/test/harness/commands/commands-print.test.ts	packages/coding-agent/test/harness/claude-commands/commands-print.test.ts

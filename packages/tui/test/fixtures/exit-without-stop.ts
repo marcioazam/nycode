@@ -1,5 +1,5 @@
-import { ProcessTerminal } from "../../src/terminal.ts";
-import { TuiAltScreen } from "../../src/tui-alt-screen.ts";
+import { TuiAltScreen } from "../../src/alt-screen/tui-alt-screen.ts";
+import { ProcessTerminal } from "../../src/terminal/terminal.ts";
 
 const tui = new TuiAltScreen(new ProcessTerminal(), false, undefined, { mouse: true });
 tui.start();

@@ -288,7 +288,7 @@ The adapter is safe to use as an ordinary `TelemetryContext`, but storage is unb
 
 `TelemetryStore` separates querying from recording. Both `InMemoryTelemetryContext` and `@nycode/chord/telemetry-sqlite` implement it:
 
-- `findTraces(query?)` returns complete locally stored traces, newest trace start first. Filters include the earliest stored span's `name`, inclusive `startMin`/`startMax`, `errors: true`, and scalar `attributes`. All requested attributes must match one span, anywhere in the trace. Pages default to 20 traces; pass the returned opaque `cursor` with the same filters to continue. Equal start times are ordered by trace ID.
+- `findTraces(query?)` returns complete locally stored traces, newest trace start first. Filters include the earliest stored span's `name`, inclusive `startMin`/`startMax`, `errors: true`, and scalar `attributes`. All requested attributes must match one span, anywhere in the trace. Pages default to 20 traces; pass the returned opaque `cursor` with the same filters to continue. Equal start times are ordered by trace ID. A `cursor` the store did not issue is rejected with `Invalid trace cursor`.
 - `getTrace(traceId)` returns a trace or `undefined`.
 - `findMetrics({ name, startMin?, startMax?, attributes? })` returns metric rows with count, sum, minimum, and maximum. Time bounds are inclusive interval-start times. The in-memory adapter maps each raw measurement to a count-one row in its ten-second interval; SQLite aggregates measurements per series and interval.
 
@@ -305,7 +305,13 @@ const page = await telemetry.findTraces({ errors: true, limit: 10 });
 for (const trace of page.traces) console.log(renderTrace(trace.spans));
 ```
 
-`renderTrace()` accepts stored spans, deduplicates IDs, treats absent parents as roots, and prints attributes, durations, statuses, event offsets, and cross-trace links. It never follows links or queries a store.
+`renderTrace()` accepts stored spans, deduplicates IDs, treats absent parents as roots (the spans of a parent cycle are rendered from their earliest span), and prints attributes, durations, statuses, event offsets, and cross-trace links. Control characters (C0, DEL and C1) in ids, names, attribute keys and values, and error messages are escaped as `\uXXXX`. It never follows links or queries a store.
+
+### OTLP export and operational spans
+
+The same subpath serializes stored data as OTLP/HTTP JSON: `toOtlpTraces(spans, resource, scope?)`, `toOtlpMetrics(metrics, resource, scope?)` and `toOtlpLogs(logs, resource, scope?)` return the payload object, and `parseOtelResourceAttributes(env)` and `parseOtelHeaders(env)` read `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_EXPORTER_OTLP_HEADERS`. Times keep their microsecond resolution; integers outside the safe range are written as doubles; a histogram without per-bucket counts that fit its boundaries is one `(-inf, +inf)` bucket with no `explicitBounds`.
+
+The root entry adds builders for operational span attributes (`createRetrySpanAttributes`, `createSkillInvocationAttributes`, `createSandboxOutcomeAttributes`, with `OPERATIONAL_TELEMETRY_SCHEMA` for typed starters) and `recordStructuredSpan(collector, options)`, which builds a sanitized `StoredSpan` and hands it to a `TelemetryCollector` (`createTelemetryCollector({ maxSpans })` keeps the latest spans in memory). Labels lose control characters and are capped at 256 UTF-16 units; attributes whose key names a secret-like segment (`token`, `password`, `prompt`, `command`, `body`, `code`, ...) are dropped, except `status.code` and `exit.code` keys.
 
 ## Adapter Conformance
 

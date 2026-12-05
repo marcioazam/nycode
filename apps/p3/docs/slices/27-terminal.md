@@ -243,8 +243,8 @@ packages/chord/src/node/tui/launcher.ts   + transport (decision 3; a Chord chang
   `messages`, `optimistic`, `dispose`.
 - `tuiSurface(server, { kind, plugins, entry, conditions?, tsconfig? })` (`packages/chord/src/node/surfaces/tui.ts`):
   `facet`, `step(name)`, `build()`, `built`; `TuiStart`; `TUI_PREFIX` `/_chord/tui/`.
-- `TuiScripts` (`packages/chord/src/surfaces/scripts.ts`), `defineRegistry` (`src/registries/registry.ts`),
-  `defineMessages` (`src/surfaces/messages.ts`), all through `@nycode/p3/v1`'s re-export of Chord's root.
+- `TuiScripts` (`packages/chord/src/surfaces/plugin-scripts/scripts.ts`), `defineRegistry` (`src/registries/registry.ts`),
+  `defineMessages` (`src/surfaces/languages/messages.ts`), all through `@nycode/p3/v1`'s re-export of Chord's root.
 - `SessionsList`, `Sessions`, `SessionRow`, `CODING` (`plugins/sessions/contract.ts`), owner variant only.
 - `ask`, `proven` (`src/ask.ts`), `holder` (`src/kit/running.ts`), `IDENTITY_PATH` (`src/kit/identity.ts`).
 
@@ -256,22 +256,22 @@ export { TuiScope, type BridgeTerminal, type TerminalTheme } from "@nycode/chord
 
 /** A view of the terminal client: what one plugin shows in the frame's body. */
 export type TerminalView = {
-	readonly id: string;
-	readonly title: MessageData;
-	/** Mounts the view; `changed` redraws the frame. */
-	mount(context: TerminalViewContext): MountedTerminalView;
+ readonly id: string;
+ readonly title: MessageData;
+ /** Mounts the view; `changed` redraws the frame. */
+ mount(context: TerminalViewContext): MountedTerminalView;
 };
 export type TerminalViewContext = {
-	readonly host: Host<P3Principal>;
-	readonly theme: TerminalTheme;
-	readonly changed: () => void;
+ readonly host: Host<P3Principal>;
+ readonly theme: TerminalTheme;
+ readonly changed: () => void;
 };
 export type MountedTerminalView = {
-	/** The view's lines for `columns` × `rows` (each at most `columns` wide). */
-	render(columns: number, rows: number): readonly string[];
-	/** A key or paste; whether the view took it. */
-	input(data: string): boolean;
-	dispose(): void;
+ /** The view's lines for `columns` × `rows` (each at most `columns` wide). */
+ render(columns: number, rows: number): readonly string[];
+ /** A key or paste; whether the view took it. */
+ input(data: string): boolean;
+ dispose(): void;
 };
 
 /** The terminal views, in plugin-name order; served by the terminal entry's core facet. */
@@ -285,10 +285,10 @@ replace it (names still to choose, `names.md`).
 ```ts
 // packages/chord/src/node/tui/launcher.ts: a Chord change (decision 3)
 export type TerminalTransport = {
-	/** GET `path` of the server with the launcher's credentials; at most `limit` bytes. */
-	get(path: string, limit: number, signal: AbortSignal): Promise<{ readonly status: number; readonly body: string }>;
-	/** A WebSocket to `path` (`/chord`) with the launcher's credentials. */
-	socket(path: string): WebSocket;
+ /** GET `path` of the server with the launcher's credentials; at most `limit` bytes. */
+ get(path: string, limit: number, signal: AbortSignal): Promise<{ readonly status: number; readonly body: string }>;
+ /** A WebSocket to `path` (`/chord`) with the launcher's credentials. */
+ socket(path: string): WebSocket;
 };
 // TerminalOptions gains `transport?: TerminalTransport`; without it, today's: fetch and `ws` to `url` with a bearer.
 ```
@@ -318,49 +318,49 @@ tests do (`CHORD_TUI_NODE`).
 **Topology tier** (`test/terminal.test.ts`; `test/topology.ts`'s server, a client host linked in memory that loads
 `terminal.ts`'s core facet and the sessions plugin's terminal facet, no sandbox):
 
-5. The view shows the active sessions of an owner who made three; one renamed on the server shows the new title,
+1. The view shows the active sessions of an owner who made three; one renamed on the server shows the new title,
    one archived leaves the list.
-6. 120 sessions: the view shows the first page; moving down loads the rest with `more`, no duplicate, no gap.
-7. Reload of the sessions plugin's terminal facet while the list is open: the view remounts, the same list object
+2. 120 sessions: the view shows the first page; moving down loads the rest with `more`, no duplicate, no gap.
+3. Reload of the sessions plugin's terminal facet while the list is open: the view remounts, the same list object
    (no new hold on the server), the selection kept, no error.
-8. Reload of the sessions plugin's server facet under the open view: the rows come back, the view shows no error
+4. Reload of the sessions plugin's server facet under the open view: the rows come back, the view shows no error
    (`chord-practices.md`, "Reload").
-9. A person's principal gets no `SessionsList` (forbidden), and the view says so instead of failing the frame.
+5. A person's principal gets no `SessionsList` (forbidden), and the view says so instead of failing the frame.
 
 **End to end** (`test/terminal.test.ts`; `startP3` in process, the real launcher with pipes of the test's own for
 input and output, the real sandbox):
 
-10. The first screen: the header names the Nycode, the sessions made before show; created while it runs (by an owner
+ 1. The first screen: the header names the Nycode, the sessions made before show; created while it runs (by an owner
     client over WebSocket) shows live.
-11. `n` on the terminal creates a session: the owner client's list has it.
-12. `q` ends the client with 0; the output ends with Chord's reset of the terminal's modes; the server runs on.
-13. A terminal plugin edited on disk and applied (decision 10): the screen shows the new code, the selection kept, the
+ 2. `n` on the terminal creates a session: the owner client's list has it.
+ 3. `q` ends the client with 0; the output ends with Chord's reset of the terminal's modes; the server runs on.
+ 4. A terminal plugin edited on disk and applied (decision 10): the screen shows the new code, the selection kept, the
     same sandbox (its pid), no new base.
-14. A server restart with the same code: the client reconnects and shows the list again, the same sandbox; a restart
+ 5. A server restart with the same code: the client reconnects and shows the list again, the same sandbox; a restart
     with a changed `terminal.ts`: a new sandbox with the new base.
-15. **The token after a stop** (the reproduction of slice 26's round 4 for the launcher): the server stops, a program
+ 6. **The token after a stop** (the reproduction of slice 26's round 4 for the launcher): the server stops, a program
     of the test's own takes its port and answers the identity route with the old run id and a wrong proof; the
     launcher's reconnects never send it the token (the program records every header it gets), and once the real
     server is back the client reconnects to it.
-16. A server that answers the proof and then swaps the port (as slice 26's case): the token never reaches the program.
-17. The sandbox's own checks stay Chord's (`packages/chord/test/node/tui/`); one p3 case: a terminal plugin that tries
+ 7. A server that answers the proof and then swaps the port (as slice 26's case): the token never reaches the program.
+ 8. The sandbox's own checks stay Chord's (`packages/chord/test/node/tui/`); one p3 case: a terminal plugin that tries
     `require("node:fs")`, `fetch` and `process.env` gets refusals and empty values, and the launcher keeps running.
 
 **Command cases** (launched, `test/launched.ts`; a pseudo-terminal from `script -qfec` on Linux, or tmux as
 `.nycode/skills/interactive-testing.md` does):
 
-18. Plain `p3` on a terminal: the screen shows the sessions; `q` exits 0; `p3 status` says running.
-19. Plain `p3` with stdout piped (every existing case of slice 26): the link is printed as today.
-20. Plain `p3` on a terminal under a Node the sandbox refuses: what decision 1 says (with `test/old-node.ts`'s
+ 1. Plain `p3` on a terminal: the screen shows the sessions; `q` exits 0; `p3 status` says running.
+ 2. Plain `p3` with stdout piped (every existing case of slice 26): the link is printed as today.
+ 3. Plain `p3` on a terminal under a Node the sandbox refuses: what decision 1 says (with `test/old-node.ts`'s
     preload).
-21. Three Ctrl-C within a second end the client with 130, the terminal reset.
+ 4. Three Ctrl-C within a second end the client with 130, the terminal reset.
 
 **Release tests** (`test/release/release.test.ts`, run by `release:p3:local`):
 
-22. The install has `dist/terminal.js` and no TypeScript is loaded for the terminal; the server builds the terminal's
+ 1. The install has `dist/terminal.js` and no TypeScript is loaded for the terminal; the server builds the terminal's
     base from it at start.
-23. Cases 10, 12 and 18 from the install.
-24. The lean check of `dist/terminal.js`: none of the server's code, no esbuild, no `ws`, no Node HTTP (as
+ 2. Cases 10, 12 and 18 from the install.
+ 3. The lean check of `dist/terminal.js`: none of the server's code, no esbuild, no `ws`, no Node HTTP (as
     `checkLean` for the worker).
 
 **Mutation check** (`chord-practices.md`, in a copy under `/tmp` with its own package links): the terminal check of

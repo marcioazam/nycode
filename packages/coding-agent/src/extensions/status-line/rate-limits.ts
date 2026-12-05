@@ -11,10 +11,13 @@ export interface RateLimitSnapshot {
 /** Lowercase every header name (HTTP names are case-insensitive) and drop null
  * values, so a single lookup shape works regardless of how the provider cased
  * them. ProviderHeaders values are string | null. */
+const BLOCKED_HEADER_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 export function normalizeHeaders(raw: Record<string, string | null> | undefined): Record<string, string> {
 	const out: Record<string, string> = {};
 	for (const [key, value] of Object.entries(raw ?? {})) {
-		if (typeof value === "string") out[key.toLowerCase()] = value;
+		const lower = key.toLowerCase();
+		if (typeof value === "string" && !BLOCKED_HEADER_KEYS.has(lower)) out[lower] = value;
 	}
 	return out;
 }

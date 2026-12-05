@@ -4,8 +4,8 @@ import { DurableObjectSqliteDatabase } from "@nycode/chord/sqlite/cloudflare";
 import { registerStorageConformance } from "@nycode/durable/testing";
 import { describe, expect, it } from "vitest";
 import { openDurableObjectSqliteStorage } from "../src/storage/sqlite/cloudflare.ts";
-import { applySqliteMigrationsForSchema, createSqliteMigrations } from "../src/storage/sqlite/migrations.ts";
-import { createSqliteSchema } from "../src/storage/sqlite/schema.ts";
+import { applySqliteMigrationsForSchema, createSqliteMigrations } from "../src/storage/sqlite/schema/migrations.ts";
+import { createSqliteSchema } from "../src/storage/sqlite/schema/schema.ts";
 
 const fresh = () => env.SESSIONS.get(env.SESSIONS.newUniqueId());
 

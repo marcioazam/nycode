@@ -22,7 +22,7 @@
 
 import { Key } from "@nycode/tui";
 import { PLAN_MODE_CHANNEL } from "../../extensions/_shared/events/plan-mode-state.ts";
-import { ascii } from "../../extensions/ui-visual/icons.ts";
+import { ascii } from "../../extensions/transcript-rendering/icons.ts";
 import type { ExtensionAPI, ExtensionContext } from "../extensions/types.ts";
 import { isBypassDisabledByPolicy, isBypassOn, setBypassState } from "./bypass-state.ts";
 

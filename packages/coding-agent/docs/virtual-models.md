@@ -8,7 +8,7 @@ Register virtual models from an [extension](extensions.md). They appear in `/mod
 
 A virtual model selects a model and a thinking level. A router maps that pair to a physical pair for each request:
 
-```
+```text
 selected (virtual model, virtual level)  ->  dispatched (physical model, physical level)
 jev/auto:low                             ->  anthropic/claude-sonnet-4-5:high
 ```
@@ -111,4 +111,4 @@ The transcript already records the selection and every dispatched model, and `ct
 
 Routers can call other models through `ctx.modelRegistry`, for example `ctx.modelRegistry.classify()` with a classifier model from `ctx.modelRegistry.findOfType("classifier", provider, id)`. The call adds latency before the first token of the turn.
 
-See [`jev-router.ts`](../examples/extensions/jev-router.ts) for a complete router. It plans on a strong OpenAI Codex model chosen by the Jev classifier, lets that model make the first edit, and then switches once to a cheaper model, accepting a single prompt-cache miss. It keeps the phase as router state.
+See [`jev-router.ts`](../examples/extensions/providers/jev-router.ts) for a complete router. It plans on a strong OpenAI Codex model chosen by the Jev classifier, lets that model make the first edit, and then switches once to a cheaper model, accepting a single prompt-cache miss. It keeps the phase as router state.

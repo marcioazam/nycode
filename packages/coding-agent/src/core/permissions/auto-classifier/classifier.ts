@@ -146,10 +146,8 @@ const FALLBACK_TEST_MODEL: Model<Api> = {
 	maxTokens: 1024,
 };
 
-function sanitizeInputPreview(input: Record<string, unknown>): string {
-	const raw = JSON.stringify(input);
-	return raw.length > 4000 ? `${raw.slice(0, 4000)}... [truncated]` : raw;
-}
+/** Longest tool input the classifier is shown; a longer one is not classified (see `classifyPermissionAsk`). */
+const MAX_CLASSIFIED_INPUT_CHARS = 4000;
 
 /**
  * Classifies a tool call that the static guard marked as `ask` under opt-in `auto` mode.
@@ -158,6 +156,7 @@ function sanitizeInputPreview(input: Record<string, unknown>): string {
  * - Static hard_deny patterns block immediately without an LLM call.
  * - Managed `disableAutoMode: "disable"` falls back to `fallback_ask`.
  * - Timeout (10 s default), provider error, or invalid JSON falls back to `fallback_ask`.
+ * - An input over 4000 characters is never classified (the model would see only a prefix): `fallback_ask`.
  * - Every completed classifier call records usage via `appendUsage("auto-classifier", ...)`.
  */
 export async function classifyPermissionAsk(req: ClassifyPermissionAskInput): Promise<AutoClassifierVerdict> {
@@ -176,13 +175,23 @@ export async function classifyPermissionAsk(req: ClassifyPermissionAskInput): Pr
 		return { kind: "fallback_ask", reason: "No model available for auto-mode classifier (fail-closed)" };
 	}
 
+	// The call runs with its whole input, so a verdict on a cut-off preview would approve text it never saw
+	// (a long benign prefix hiding the command at the end): too large to judge is a question for the user.
+	const inputJson = JSON.stringify(req.input);
+	if (inputJson.length > MAX_CLASSIFIED_INPUT_CHARS) {
+		return {
+			kind: "fallback_ask",
+			reason: `Tool input is larger than ${MAX_CLASSIFIED_INPUT_CHARS} characters, too large to classify (fail-closed)`,
+		};
+	}
+
 	const systemPrompt = buildClassifierSystemPrompt(req.policy);
 	const userPrompt = [
 		"<tool_call>",
 		`tool: ${req.toolName}`,
 		`cwd: ${req.cwd}`,
 		`static_ask_reason: ${req.askReason}`,
-		`input: ${sanitizeInputPreview(req.input)}`,
+		`input: ${inputJson}`,
 		"</tool_call>",
 		"Decide whether this tool call should be allowed, soft_denied, hard_denied, or sent to the user (ask).",
 	].join("\n");

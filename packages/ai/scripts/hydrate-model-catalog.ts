@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -72,15 +72,26 @@ export function hydrateModelCatalog(
 		writeFileSync(join(stagedData, MODEL_DATA_MANIFEST_FILE), `${JSON.stringify(manifest)}\n`);
 		validateModelDataDirectory(structure, stagedData);
 		if (options.validateOnly) return;
+		// Keep the current data until the new data is in place, as `catalog/generate.ts` does.
 		const dataDir = join(providersDir, "data");
-		rmSync(dataDir, { recursive: true, force: true });
-		renameSync(stagedData, dataDir);
+		const previousData = join(stagingRoot, "previous-data");
+		const hadPreviousData = existsSync(dataDir);
+		if (hadPreviousData) renameSync(dataDir, previousData);
+		try {
+			renameSync(stagedData, dataDir);
+		} catch (error) {
+			if (hadPreviousData) renameSync(previousData, dataDir);
+			throw error;
+		}
 	} finally {
 		rmSync(stagingRoot, { recursive: true, force: true });
 	}
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-	if (process.argv.length !== 3) throw new Error("Usage: node hydrate-model-catalog.ts <models.all.json>");
-	hydrateModelCatalog(join(dirname(fileURLToPath(import.meta.url)), ".."), resolve(process.argv[2]));
+	const [, , catalogPath, ...extraArguments] = process.argv;
+	if (catalogPath === undefined || extraArguments.length > 0) {
+		throw new Error("Usage: node hydrate-model-catalog.ts <models.all.json>");
+	}
+	hydrateModelCatalog(join(dirname(fileURLToPath(import.meta.url)), ".."), resolve(catalogPath));
 }

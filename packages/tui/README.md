@@ -29,7 +29,12 @@ const tui: TUI = new TuiMainScreen(terminal);
 // Add components
 tui.addChild(new Text("Welcome to my app!"));
 
-import { defaultEditorTheme as editorTheme } from './test/test-themes.ts';
+// Plain themes; pass chalk functions instead for color
+const plain = (text: string) => text;
+const editorTheme = {
+  borderColor: plain,
+  selectList: { selectedPrefix: plain, selectedText: plain, description: plain, scrollInfo: plain, noMatch: plain },
+};
 const editor = new Editor(tui, editorTheme);
 editor.onSubmit = (text) => {
   console.log("Submitted:", text);
@@ -419,13 +424,18 @@ const truncated = new TruncatedText(
 Single-line text input with horizontal scrolling.
 
 ```typescript
-const input = new Input();
+const input = new Input({ prompt: "> ", placeholder: "Type here" }); // both optional
 input.onSubmit = (value) => console.log(value);
+input.onEscape = () => console.log("Cancelled");
 input.setValue("initial");
 input.getValue();
 ```
 
 Clicking positions the cursor and gives the input keyboard focus in alternate-screen mode.
+
+For a secret, set `input.mask` (for example `"*"`): the input renders one mask per character and never the value. `input.clear()` empties the value and drops the undo history and kill ring, so a cleared secret cannot come back by undo or yank. The undo history keeps at most 1000 steps and the kill ring at most 120 entries.
+
+Pasted text is single-line: line breaks are dropped, tabs become four spaces, and terminal escape sequences and control characters are removed. `setValue()` accepts any string, and `render()` shows its control characters as visible placeholders, so a value never sends a terminal sequence.
 
 **Key Bindings:**
 - `Enter` - Submit
@@ -435,6 +445,10 @@ Clicking positions the cursor and gives the input keyboard focus in alternate-sc
 - `Ctrl+K` - Delete to end of line
 - `Ctrl+Left` / `Ctrl+Right` - Word navigation
 - `Alt+Left` / `Alt+Right` - Word navigation
+- `Alt+D` or `Alt+Delete` - Delete word forwards
+- `Ctrl+Y` / `Alt+Y` - Yank the last kill / cycle older kills
+- `Ctrl+-` - Undo
+- `Escape` or `Ctrl+C` - Calls `onEscape`
 - Arrow keys, Backspace, Delete work as expected
 
 ### Editor
@@ -525,9 +539,26 @@ const md = new Markdown(
 md.setText("Updated markdown");
 ```
 
+An optional sixth argument takes `MarkdownOptions`:
+
+```typescript
+interface MarkdownOptions {
+  preserveOrderedListMarkers?: boolean; // keep source list markers
+  preserveBackslashEscapes?: boolean;   // keep source backslash escapes
+  transform?: (markdown: string, availableWidth: number) => string; // rewrite the source before parsing
+  renderLatex?: boolean;                // render LaTeX math as Unicode (default: true)
+}
+```
+
+`MarkdownTheme` also takes an optional `codeBlockIndent` (default: two spaces).
+
+The source is untrusted text. `Markdown` removes terminal control sequences and control characters from it (tab, newline and carriage return stay), so text cannot send an escape sequence through a rendered line. Only `transform` may add terminal sequences, such as an inline image. Nesting too deep for the stack renders the source as plain wrapped text instead of throwing, and `paddingX` shrinks when the width cannot hold it, so a line never exceeds `width`.
+
 **Features:**
-- Headings, bold, italic, code blocks, lists, links, blockquotes
-- HTML tags rendered as plain text
+- Headings, bold, italic, code blocks, lists, links, blockquotes, tables
+- LaTeX math (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) as Unicode text; display math is recognized up to 8192 characters, and a longer block stays plain text. `renderLatex(source, { display })` renders one expression and returns `undefined` for syntax it does not support
+- Links are OSC 8 hyperlinks on terminals that support them when the target is http, https, file or mailto; any other target, and every link on other terminals, shows `text (target)`
+- HTML tags rendered as plain text; HTML comments hidden
 - Optional syntax highlighting via `highlightCode`
 - Padding support
 - Render caching for performance
@@ -672,6 +703,7 @@ interface ImageOptions {
   maxWidthCells?: number;
   maxHeightCells?: number;
   filename?: string;
+  imageId?: number;     // Kitty image ID; reuses it for animations and updates
 }
 
 const image = new Image(
@@ -762,15 +794,21 @@ The TUI works with any object implementing the `Terminal` interface:
 interface Terminal {
   start(onInput: (data: string) => void, onResize: () => void): void;
   stop(): void;
+  restoreOnExit?(before: string, after: string): void;
+  drainInput(maxMs?: number, idleMs?: number): Promise<void>;
   write(data: string): void;
   get columns(): number;
   get rows(): number;
+  get kittyProtocolActive(): boolean;
   moveBy(lines: number): void;
   hideCursor(): void;
   showCursor(): void;
   clearLine(): void;
   clearFromCursor(): void;
   clearScreen(): void;
+  setTitle(title: string): void;
+  setProgress(active: boolean): void;
+  setProgramStatus(status: ProgramStatus): void;
 }
 ```
 
@@ -918,7 +956,7 @@ class CachedComponent implements Component {
 
 ## Example
 
-See `test/chat-simple.ts` for a complete chat interface example with:
+See `test/manual/chat-simple.ts` for a complete chat interface example with:
 - Markdown messages with custom background colors
 - Loading spinner during responses
 - Editor with autocomplete and slash commands
@@ -927,7 +965,7 @@ See `test/chat-simple.ts` for a complete chat interface example with:
 Run it:
 
 ```bash
-node test/chat-simple.ts
+node test/manual/chat-simple.ts
 ```
 
 ## Development
@@ -940,7 +978,7 @@ npm install
 npm run check
 
 # Run the demo
-node test/chat-simple.ts
+node test/manual/chat-simple.ts
 ```
 
 ### Debug logging
@@ -948,5 +986,5 @@ node test/chat-simple.ts
 Set `NYCODE_TUI_WRITE_LOG` to capture the raw ANSI stream written to stdout.
 
 ```bash
-NYCODE_TUI_WRITE_LOG=/tmp/tui-ansi.log node test/chat-simple.ts
+NYCODE_TUI_WRITE_LOG=/tmp/tui-ansi.log node test/manual/chat-simple.ts
 ```

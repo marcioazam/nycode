@@ -33,12 +33,13 @@ import type {
 	ToolNamespace,
 	ToolRenderers,
 } from "../../core/extensions/types.ts";
-import { READ_MCP_RESOURCE_TOOL } from "../../core/mcp-servers.ts";
-import { formatToolCallWithArgs, getTextOutput, replaceTabs } from "../../core/tools/render-utils.ts";
-import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
-import { VisualLinePreview } from "../../modes/interactive/components/visual-truncate.ts";
-import { writeOutputFile } from "../../utils/output-files.ts";
-import { neutralizeSystemReminderTags } from "../../utils/sanitize-invisible.ts";
+import { READ_MCP_RESOURCE_TOOL } from "../../core/mcp/mcp-servers.ts";
+import { formatToolCallWithArgs, getTextOutput, replaceTabs } from "../../core/tools/renderers/format.ts";
+import { writeOutputFile } from "../../fs/output-files.ts";
+import { VisualLinePreview } from "../../modes/interactive/components/tool-output/visual-truncate.ts";
+import { keyHint } from "../../modes/interactive/components/widgets/keybinding-hints.ts";
+import { neutralizeSystemReminderTags } from "../../text/sanitize-invisible.ts";
+import { errorMessage, isRecord } from "../_shared/util/values.ts";
 import { sharedRegistry } from "../run/registry.ts";
 import type { McpExposure } from "./config.ts";
 import { diskSafeText } from "./log.ts";
@@ -155,8 +156,7 @@ export async function convertMcpResult(
 		const safe = neutralizeSystemReminderTags(text);
 		return redactError ? redactError(safe) : safe;
 	};
-	for (let i = 0; i < converted.length; i++) {
-		const block = converted[i]!;
+	for (const [i, block] of converted.entries()) {
 		if (block.type === "text") converted[i] = { ...block, text: clean(block.text) };
 	}
 	if (result.isError && textOf(converted) === "") {
@@ -189,10 +189,6 @@ function toToolAnnotations(tool: McpTool): ToolAnnotations | undefined {
 /** Upper bound on combined registered MCP tool names, shortened with a 12-char SHA-256 suffix. */
 export const MAX_MCP_TOOL_NAME_LENGTH = 128;
 const MCP_TOOL_NAME_HASH_LENGTH = 12;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /**
  * Whether an MCP tool should be exposed to the model: tools whose `_meta.ui.visibility` array omits
@@ -259,7 +255,7 @@ export function createMcpToolDefinition(options: {
 			const maxResultSizeChars = readMaxResultSizeChars(tool);
 			const retryOnTransportDrop = Boolean(tool.annotations?.readOnlyHint || tool.annotations?.idempotentHint);
 			const callPromise = client.callTool(tool.name, (params ?? {}) as Record<string, unknown>, {
-				signal,
+				...(signal !== undefined ? { signal } : {}),
 				timeoutMs: options.timeoutMs,
 				retryOnTransportDrop,
 				onProgress: (progress) => {
@@ -269,33 +265,38 @@ export function createMcpToolDefinition(options: {
 				},
 			});
 
-			const redactError = client.redactErrorText ? (text: string) => client.redactErrorText!(text) : undefined;
+			const redactFn = client.redactErrorText;
+			const redactError = redactFn ? (text: string) => redactFn.call(client, text) : undefined;
+			const buildConvertOptions = (): ConvertMcpResultOptions => {
+				const readable = options.readableResources?.();
+				return {
+					...(readable !== undefined ? { readableResources: readable } : {}),
+					...(maxResultSizeChars !== undefined ? { maxResultSizeChars } : {}),
+					...(redactError !== undefined ? { redactError } : {}),
+				};
+			};
 			const autoBgMs = ctx?.hasUI === true ? resolveMcpAutoBackgroundMs() : 0;
 			if (autoBgMs <= 0) {
 				const result = await callPromise;
-				return convertMcpResult(server, tool.name, result, {
-					readableResources: options.readableResources?.(),
-					maxResultSizeChars,
-					redactError,
-				});
+				return convertMcpResult(server, tool.name, result, buildConvertOptions());
 			}
 
 			let timer: ReturnType<typeof setTimeout> | undefined;
-			const raced = await Promise.race([
-				callPromise.then((result) => ({ kind: "done" as const, result })),
-				new Promise<{ kind: "background" }>((resolve) => {
-					timer = setTimeout(() => resolve({ kind: "background" }), autoBgMs);
-					timer.unref?.();
-				}),
-			]);
-			if (timer !== undefined) clearTimeout(timer);
+			let raced: { kind: "done"; result: CallToolResult } | { kind: "background" };
+			try {
+				raced = await Promise.race([
+					callPromise.then((result) => ({ kind: "done" as const, result })),
+					new Promise<{ kind: "background" }>((resolve) => {
+						timer = setTimeout(() => resolve({ kind: "background" }), autoBgMs);
+						timer.unref?.();
+					}),
+				]);
+			} finally {
+				if (timer !== undefined) clearTimeout(timer);
+			}
 
 			if (raced.kind === "done") {
-				return convertMcpResult(server, tool.name, raced.result, {
-					readableResources: options.readableResources?.(),
-					maxResultSizeChars,
-					redactError,
-				});
+				return convertMcpResult(server, tool.name, raced.result, buildConvertOptions());
 			}
 
 			const reg = sharedRegistry();
@@ -306,21 +307,18 @@ export function createMcpToolDefinition(options: {
 				awaited: false,
 				repeatable: false,
 			});
-			void callPromise.then(
-				async (result) => {
-					const converted = await convertMcpResult(server, tool.name, result, {
-						readableResources: options.readableResources?.(),
-						maxResultSizeChars,
-						redactError,
-					});
+			void (async () => {
+				try {
+					const result = await callPromise;
+					const converted = await convertMcpResult(server, tool.name, result, buildConvertOptions());
 					reg.push(rec, `${textOf(converted.content)}\n`);
 					reg.finish(rec, { exitCode: result.isError ? 1 : 0 });
-				},
-				(err: unknown) => {
-					reg.push(rec, `${err instanceof Error ? err.message : String(err)}\n`);
+				} catch (err: unknown) {
+					const safeMessage = diskSafeText(errorMessage(err), redactError);
+					reg.push(rec, `${safeMessage}\n`);
 					reg.finish(rec, { exitCode: 1 });
-				},
-			);
+				}
+			})();
 			return {
 				content: [
 					{

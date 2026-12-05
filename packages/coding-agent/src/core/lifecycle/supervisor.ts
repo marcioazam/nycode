@@ -3,17 +3,7 @@
 // wrapper supervisor.sh: headless runs are never supervised, Ctrl+C reaches only the child, a SIGTERM or SIGHUP to the
 // supervisor is forwarded and ends it with 143 or 129, and the number of restarts is bounded.
 import { type ChildProcess, spawn } from "node:child_process";
-import {
-	closeSync,
-	lstatSync,
-	mkdtempSync,
-	openSync,
-	readFileSync,
-	readSync,
-	rmdirSync,
-	rmSync,
-	statSync,
-} from "node:fs";
+import { closeSync, lstatSync, mkdtempSync, openSync, read, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isatty } from "node:tty";
@@ -145,29 +135,29 @@ function askOnTerminal(): Promise<boolean> {
 			resolve(false);
 			return;
 		}
-		const timer = setTimeout(() => {
-			closeSync(fd);
-			resolve(false);
-		}, CONFIRM_TIMEOUT_MS);
-		const buffer = Buffer.alloc(64);
-		setImmediate(() => {
-			let answer = "";
-			try {
-				answer = buffer
-					.subarray(0, readSync(fd, buffer, 0, buffer.length, null))
-					.toString("utf8")
-					.trim();
-			} catch {
-				// unreadable terminal: deny
-			}
+		let settled = false;
+		const finish = (confirmed: boolean) => {
+			if (settled) return;
+			settled = true;
 			clearTimeout(timer);
 			try {
 				closeSync(fd);
 			} catch {
-				// already closed by the timer
+				// already closed
 			}
 			process.stderr.write("\n");
-			resolve(["s", "sim"].includes(answer.toLowerCase()));
+			resolve(confirmed);
+		};
+		const timer = setTimeout(() => finish(false), CONFIRM_TIMEOUT_MS);
+		timer.unref?.();
+		const buffer = Buffer.alloc(64);
+		read(fd, buffer, 0, buffer.length, null, (err, bytesRead) => {
+			if (err || bytesRead <= 0) {
+				finish(false);
+				return;
+			}
+			const answer = buffer.subarray(0, bytesRead).toString("utf8").trim();
+			finish(["s", "sim"].includes(answer.toLowerCase()));
 		});
 	});
 }
@@ -226,13 +216,24 @@ function waitForChild(child: ChildProcess, signalGot: { code: number | undefined
 		process.on("SIGTERM", onTerm);
 		process.on("SIGHUP", onHup);
 		process.on("SIGINT", onInt);
-		child.once("close", (code, signal) => {
+		let settled = false;
+		const cleanup = () => {
 			process.off("SIGTERM", onTerm);
 			process.off("SIGHUP", onHup);
 			process.off("SIGINT", onInt);
+		};
+		child.once("close", (code, signal) => {
+			if (settled) return;
+			settled = true;
+			cleanup();
 			resolve(code ?? (signal ? 128 + (signalNumber(signal) ?? 0) : 1));
 		});
-		child.once("error", () => resolve(127));
+		child.once("error", () => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			resolve(127);
+		});
 	});
 }
 

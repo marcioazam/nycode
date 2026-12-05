@@ -21,30 +21,40 @@ export function parsePrRef(raw: string): PrRef | undefined {
 	if (!trimmed) return undefined;
 	const gh = GITHUB_PR_URL.exec(trimmed);
 	if (gh) {
-		const num = Number(gh[3]);
-		return {
-			provider: "github",
-			owner: gh[1],
-			repo: gh[2],
-			number: num,
-			url: `https://github.com/${gh[1]}/${gh[2]}/pull/${num}`,
-		};
+		const owner = gh[1];
+		const repo = gh[2];
+		const rawNum = gh[3];
+		if (owner !== undefined && repo !== undefined && rawNum !== undefined) {
+			const num = Number(rawNum);
+			return {
+				provider: "github",
+				owner,
+				repo,
+				number: num,
+				url: `https://github.com/${owner}/${repo}/pull/${num}`,
+			};
+		}
 	}
 	const gl = parseGitlabMr(trimmed);
 	if (gl) return gl;
 	const bb = BITBUCKET_PR_URL.exec(trimmed);
 	if (bb) {
-		const num = Number(bb[3]);
-		return {
-			provider: "bitbucket",
-			owner: bb[1],
-			repo: bb[2],
-			number: num,
-			url: `https://bitbucket.org/${bb[1]}/${bb[2]}/pull-requests/${num}`,
-		};
+		const owner = bb[1];
+		const repo = bb[2];
+		const rawNum = bb[3];
+		if (owner !== undefined && repo !== undefined && rawNum !== undefined) {
+			const num = Number(rawNum);
+			return {
+				provider: "bitbucket",
+				owner,
+				repo,
+				number: num,
+				url: `https://bitbucket.org/${owner}/${repo}/pull-requests/${num}`,
+			};
+		}
 	}
 	const bare = BARE_PR_NUMBER.exec(trimmed);
-	if (bare) {
+	if (bare?.[1] !== undefined) {
 		return { provider: "github", number: Number(bare[1]), url: `#${bare[1]}` };
 	}
 	return undefined;
@@ -66,13 +76,15 @@ function parseGitlabMr(raw: string): PrRef | undefined {
 	const project = url.pathname.slice(1, at);
 	const rest = url.pathname.slice(at + GITLAB_MR_MARKER.length);
 	const digits = /^(\d+)(?:\/|$)/.exec(rest);
-	if (!digits) return undefined;
+	if (digits?.[1] === undefined) return undefined;
 	const num = Number(digits[1]);
 	const parts = project.split("/");
+	const owner = parts.slice(0, -1).join("/");
+	const repo = parts.at(-1);
 	return {
 		provider: "gitlab",
-		owner: parts.slice(0, -1).join("/") || undefined,
-		repo: parts.at(-1),
+		...(owner.length > 0 ? { owner } : {}),
+		...(repo !== undefined && repo.length > 0 ? { repo } : {}),
 		number: num,
 		url: `https://${url.host}/${project}/-/merge_requests/${num}`,
 	};
@@ -83,8 +95,25 @@ export function matchesPrRef(candidate: PrRef | undefined, query: string): boole
 	if (!candidate) return false;
 	const parsed = parsePrRef(query);
 	if (parsed) {
-		if (parsed.url && !parsed.url.startsWith("#") && candidate.url.toLowerCase() === parsed.url.toLowerCase()) {
-			return true;
+		if (parsed.url && !parsed.url.startsWith("#")) {
+			if (candidate.url.toLowerCase() === parsed.url.toLowerCase()) return true;
+			if (parsed.owner !== undefined || parsed.repo !== undefined) {
+				const sameOwner =
+					parsed.owner !== undefined &&
+					candidate.owner !== undefined &&
+					candidate.owner.toLowerCase() === parsed.owner.toLowerCase();
+				const sameRepo =
+					parsed.repo !== undefined &&
+					candidate.repo !== undefined &&
+					candidate.repo.toLowerCase() === parsed.repo.toLowerCase();
+				return (
+					candidate.provider === parsed.provider &&
+					parsed.number !== undefined &&
+					candidate.number === parsed.number &&
+					sameOwner &&
+					sameRepo
+				);
+			}
 		}
 		if (parsed.number !== undefined && candidate.number === parsed.number) {
 			if (parsed.url.startsWith("#")) return true;

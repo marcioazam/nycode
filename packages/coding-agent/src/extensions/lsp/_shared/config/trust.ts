@@ -3,6 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { getAgentDir } from "../../../../config.ts";
 import type { ExtensionContext } from "../../../../core/extensions/types.ts";
+import { atomicWriteFile } from "../../../../fs/atomic-write.ts";
+import { sanitizarTextoPlano } from "../../../_shared/ui/a11y.ts";
 import type { ConfigKind } from "../types.ts";
 
 export interface TrustStore {
@@ -24,18 +26,39 @@ export function getTrustStorePath(kind: ConfigKind, agentDir = getAgentDir()): s
 	return path.join(agentDir, "trust", `${kind}.json`);
 }
 
+function errorCode(error: unknown): string | undefined {
+	return error && typeof error === "object" && "code" in error && typeof error.code === "string"
+		? error.code
+		: undefined;
+}
+
+/** A trust store reached through a symlink is refused on read and write: it could point at any file. */
+async function refuseSymlinkedStore(storePath: string): Promise<void> {
+	try {
+		const st = await fs.lstat(storePath);
+		if (st.isSymbolicLink()) {
+			throw new Error(`Refusing to use trust store through symlink: ${storePath}`);
+		}
+	} catch (error) {
+		if (errorCode(error) !== "ENOENT") throw error;
+	}
+}
+
 async function readTrustStore(storePath: string): Promise<TrustStore> {
+	await refuseSymlinkedStore(storePath);
 	try {
 		const raw = await fs.readFile(storePath, "utf8");
-		const parsed = JSON.parse(raw) as Partial<TrustStore>;
+		const parsed: unknown = JSON.parse(raw);
+		const trustedHashes =
+			parsed && typeof parsed === "object" && "trustedHashes" in parsed && Array.isArray(parsed.trustedHashes)
+				? parsed.trustedHashes.filter((item): item is string => typeof item === "string")
+				: [];
 		return {
 			version: 1,
-			trustedHashes: Array.isArray(parsed.trustedHashes)
-				? parsed.trustedHashes.filter((item): item is string => typeof item === "string")
-				: [],
+			trustedHashes,
 		};
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+		if (errorCode(error) === "ENOENT") {
 			return { version: 1, trustedHashes: [] };
 		}
 		throw error;
@@ -43,8 +66,13 @@ async function readTrustStore(storePath: string): Promise<TrustStore> {
 }
 
 async function writeTrustStore(storePath: string, store: TrustStore): Promise<void> {
-	await fs.mkdir(path.dirname(storePath), { recursive: true });
-	await fs.writeFile(storePath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+	await fs.mkdir(path.dirname(storePath), { recursive: true, mode: 0o700 });
+	await refuseSymlinkedStore(storePath);
+	await atomicWriteFile(storePath, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 });
+}
+
+function sanitizePromptLine(value: string): string {
+	return sanitizarTextoPlano(value).replace(/[\r\n\t]+/g, " ");
 }
 
 export async function isHashTrusted(kind: ConfigKind, hash: string): Promise<boolean> {
@@ -62,7 +90,7 @@ export async function rememberTrustedHash(kind: ConfigKind, hash: string): Promi
 }
 
 function formatBinaryList(binaries: string[]): string {
-	const unique = [...new Set(binaries.filter(Boolean))];
+	const unique = [...new Set(binaries.filter(Boolean).map(sanitizePromptLine))];
 	if (unique.length === 0) return "  (no binaries declared)";
 	return unique.map((bin) => `  - ${bin}`).join("\n");
 }
@@ -85,8 +113,8 @@ export async function askProjectConfigTrust(options: {
 	const title = [
 		`Project-local ${options.kind} config wants to auto-run binaries.`,
 		"",
-		`Config: ${options.configPath}`,
-		`Hash: ${options.hash}`,
+		`Config: ${sanitizePromptLine(options.configPath)}`,
+		`Hash: ${sanitizePromptLine(options.hash)}`,
 		"",
 		"Binaries:",
 		formatBinaryList(options.binaries),

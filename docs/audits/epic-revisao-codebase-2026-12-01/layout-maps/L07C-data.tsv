@@ -1,0 +1,4 @@
+packages/chord/src/data/errors.ts	packages/chord/src/data/errors/chord-error.ts
+packages/chord/test/data/errors.test.ts	packages/chord/test/data/errors/chord-error.test.ts
+packages/chord/src/data/failure.ts	packages/chord/src/data/errors/failure.ts
+packages/chord/test/data/failure.test.ts	packages/chord/test/data/errors/failure.test.ts

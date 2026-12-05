@@ -1,0 +1,13 @@
+packages/durable/src/tools/edit-diff.ts	packages/durable/src/tools/file-operations/edit-diff.ts
+packages/durable/src/tools/file-mutation-queue.ts	packages/durable/src/tools/file-operations/file-mutation-queue.ts
+packages/durable/src/tools/path-utils.ts	packages/durable/src/tools/file-operations/path-utils.ts
+packages/durable/src/tools/image.ts	packages/durable/src/tools/image-input/image-format.ts
+packages/durable/src/tools/image-processor.ts	packages/durable/src/tools/image-input/image-processor.ts
+packages/durable/src/storage/sqlite/schema.ts	packages/durable/src/storage/sqlite/schema/schema.ts
+packages/durable/src/storage/sqlite/migrations.ts	packages/durable/src/storage/sqlite/schema/migrations.ts
+packages/durable/src/storage/sqlite/rows.ts	packages/durable/src/storage/sqlite/schema/rows.ts
+packages/durable/src/storage/sqlite/commit.ts	packages/durable/src/storage/sqlite/commit/commit.ts
+packages/durable/src/storage/sqlite/statements.ts	packages/durable/src/storage/sqlite/commit/statements.ts
+packages/durable/src/testing/commit-writes.ts	packages/durable/src/testing/storage/commit-writes.ts
+packages/durable/src/testing/storage-benchmark.ts	packages/durable/src/testing/storage/storage-benchmark.ts
+packages/durable/src/testing/storage-conformance.ts	packages/durable/src/testing/storage/storage-conformance.ts

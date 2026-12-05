@@ -4,7 +4,9 @@
  */
 
 import { Text } from "@nycode/tui";
+import { sanitizeMultiline } from "../../../core/tools/renderers/format.ts";
 import { getMarkdownTheme, type Theme } from "../../../modes/interactive/theme/theme.ts";
+import { isRecord } from "../../_shared/util/values.ts";
 import type { SingleResult, SubagentDetails } from "../core/types.ts";
 import { noColor } from "../fleet-ui/style/palette.ts";
 import { getFinalOutput } from "../render/render.ts";
@@ -17,6 +19,14 @@ export { renderSubagentCall };
 interface ResultLike {
 	content: Array<{ type: string; text?: string }>;
 	details?: unknown;
+}
+
+type TranscriptDetails = Pick<SubagentDetails, "mode" | "results">;
+
+function isTranscriptDetails(value: unknown): value is TranscriptDetails {
+	if (!isRecord(value)) return false;
+	const { mode, results } = value;
+	return (mode === "single" || mode === "chain" || mode === "parallel") && Array.isArray(results);
 }
 
 /** A child that has not reported yet, drawn from the call args so the block is never empty. */
@@ -38,7 +48,7 @@ function placeholder(item: CallItem, step?: number): SingleResult {
  * whatever exitCode says; a parallel child is running until it has output. Mid-run, children that have
  * not reported yet come from the call args (chain steps use the template task, not the substituted text).
  */
-function entriesOf(details: SubagentDetails, args: CallArgs, isPartial: boolean): Entry[] {
+function entriesOf(details: TranscriptDetails, args: CallArgs, isPartial: boolean): Entry[] {
 	const { mode, results } = details;
 	const templates = mode === "chain" ? args.chain : mode === "parallel" ? args.tasks : undefined;
 	const live = (r: SingleResult, i: number): boolean =>
@@ -51,7 +61,7 @@ function entriesOf(details: SubagentDetails, args: CallArgs, isPartial: boolean)
 			r.agent,
 			TITLE_MAX,
 		),
-		step: r.step,
+		...(r.step === undefined ? {} : { step: r.step }),
 	}));
 	if (!isPartial) return entries;
 	const pending =
@@ -66,7 +76,7 @@ function entriesOf(details: SubagentDetails, args: CallArgs, isPartial: boolean)
 			r: placeholder(item, step),
 			state: "running",
 			title: taskTitle(item.task, item.agent, TITLE_MAX),
-			step,
+			...(step === undefined ? {} : { step }),
 		});
 	});
 	return entries;
@@ -102,13 +112,18 @@ export function renderSubagentResult(
 	mdTheme = getMarkdownTheme(),
 ) {
 	const text = result.content[0];
-	const fallback = new Text(text?.type === "text" ? (text.text ?? "(no output)") : "(no output)", 0, 0);
-	const details = result.details as SubagentDetails | undefined;
-	if (!details) return fallback;
+	const fallback = new Text(
+		sanitizeMultiline(text?.type === "text" ? (text.text ?? "(no output)") : "(no output)"),
+		0,
+		0,
+	);
+	if (!isTranscriptDetails(result.details)) return fallback;
+	const details = result.details;
 	const entries = entriesOf(details, args ?? {}, options.isPartial);
 	if (noColor()) mdTheme = plainMarkdown(mdTheme);
-	if (details.mode === "single" && entries.length === 1)
-		return renderSingle(entries[0], options.expanded, theme, mdTheme);
+	const first = entries[0];
+	if (details.mode === "single" && entries.length === 1 && first)
+		return renderSingle(first, options.expanded, theme, mdTheme);
 	if ((details.mode === "chain" || details.mode === "parallel") && entries.length > 0)
 		return renderTree(details.mode, entries, options.expanded, theme, mdTheme);
 	return fallback;

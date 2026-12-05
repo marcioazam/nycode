@@ -1,0 +1,3 @@
+packages/chord/src/sync/files.ts	packages/chord/src/sync/directory-backed/files.ts
+packages/chord/src/sync/filesystem.ts	packages/chord/src/sync/directory-backed/filesystem.ts
+packages/chord/src/sync/state.ts	packages/chord/src/sync/directory-backed/state.ts

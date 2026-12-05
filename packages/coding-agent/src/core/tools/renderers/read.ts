@@ -10,14 +10,16 @@ import { basename, dirname, isAbsolute, relative, resolve as resolvePath, sep } 
 import type { ImageContent, TextContent } from "@nycode/ai";
 import { Text } from "@nycode/tui";
 import { getReadmePath } from "../../../config.ts";
-import { keyHint, keyText } from "../../../modes/interactive/components/keybinding-hints.ts";
-import { getLanguageFromPath, highlightCode, type Theme } from "../../../modes/interactive/theme/theme.ts";
-import { formatPathRelativeToCwdOrAbsolute } from "../../../utils/paths.ts";
+import { formatPathRelativeToCwdOrAbsolute } from "../../../fs/paths.ts";
+import { keyHint, keyText } from "../../../modes/interactive/components/widgets/keybinding-hints.ts";
+import { highlightCode } from "../../../modes/interactive/theme/highlight/code-highlight.ts";
+import { getLanguageFromPath } from "../../../modes/interactive/theme/highlight/language-from-path.ts";
+import type { Theme } from "../../../modes/interactive/theme/theme.ts";
 import type { ToolDefinition, ToolRenderResultOptions } from "../../extensions/types.ts";
-import { resolveToCwd } from "../path-utils.ts";
-import type { ReadToolDetails } from "../read.ts";
-import { formatReadLineRange, getTextOutput, renderToolPath, replaceTabs, str } from "../render-utils.ts";
+import { resolveToCwd } from "../path-resolution.ts";
+import type { ReadToolDetails } from "../read/read.ts";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize } from "../truncate.ts";
+import { formatReadLineRange, getTextOutput, renderToolPath, replaceTabs, sanitizeInline, str } from "./format.ts";
 
 interface CompactReadClassification {
 	kind: "docs" | "resource" | "skill";
@@ -92,7 +94,7 @@ function formatCompactReadCall(
 	if (classification.kind === "skill") {
 		return (
 			theme.fg("customMessageLabel", `\x1b[1m[skill]\x1b[22m `) +
-			theme.fg("customMessageText", classification.label) +
+			theme.fg("customMessageText", sanitizeInline(classification.label)) +
 			styledReadLineRange(args, theme) +
 			expandHint
 		);
@@ -101,14 +103,14 @@ function formatCompactReadCall(
 	return (
 		theme.fg("toolTitle", theme.bold(`read ${classification.kind}`)) +
 		" " +
-		theme.fg("accent", classification.label) +
+		theme.fg("accent", sanitizeInline(classification.label)) +
 		styledReadLineRange(args, theme) +
 		expandHint
 	);
 }
 function formatReadResult(
 	args: ReadRenderArgs | undefined,
-	result: { content: (TextContent | ImageContent)[]; details?: ReadToolDetails },
+	result: { content: (TextContent | ImageContent)[]; details?: ReadToolDetails | undefined },
 	options: ToolRenderResultOptions,
 	theme: Theme,
 	showImages: boolean,
@@ -133,7 +135,7 @@ function formatReadResult(
 		const match = /^(\s*\d+)\t(.*)$/.exec(line);
 		if (match) {
 			gutters.push(match[1]);
-			bodies.push(match[2]);
+			bodies.push(match[2] ?? "");
 		} else {
 			gutters.push(undefined);
 			bodies.push(line);
@@ -169,6 +171,7 @@ function formatReadResult(
 	return text + imageWarning;
 }
 
+// `any` params: the renderers are spread into the read definition, whose schema type this module must not import.
 export const readRenderers: Pick<ToolDefinition<any, ReadToolDetails | undefined>, "renderCall" | "renderResult"> = {
 	renderCall(rawArgs, theme, context) {
 		const args = rawArgs as ReadRenderArgs | undefined;

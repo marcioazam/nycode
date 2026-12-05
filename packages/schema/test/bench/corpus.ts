@@ -39,7 +39,11 @@ const PATTERNS: readonly (readonly [string, string])[] = [
 export function corpus(count: number, seed = 42): CorpusItem[] {
 	const random = mulberry32(seed);
 	const int = (lo: number, hi: number) => lo + Math.floor(random() * (hi - lo + 1));
-	const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)];
+	const pick = <T>(list: readonly T[]): T => {
+		const item = list[Math.floor(random() * list.length)];
+		if (item === undefined) throw new Error("pick from an empty list");
+		return item;
+	};
 	const word = () => Array.from({ length: int(2, 4) }, () => pick(SYLLABLES)).join("");
 	const sentence = () => `${Array.from({ length: int(4, 12) }, word).join(" ")}.`;
 
@@ -98,7 +102,7 @@ export function corpus(count: number, seed = 42): CorpusItem[] {
 		const properties = schema.properties as Record<string, Record<string, unknown>>;
 		if (random() < 0.2) {
 			// Move one nested object into $defs and reference it, as MCP servers built with zod often do.
-			const key = Object.keys(properties).find((k) => properties[k].type === "object");
+			const key = Object.keys(properties).find((k) => properties[k]?.type === "object");
 			if (key !== undefined) {
 				const name = `${word()}Def`;
 				schema.$defs = { [name]: properties[key] };

@@ -4,7 +4,8 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { readOnlyGitEnv } from "../../../utils/git.ts";
+import { readOnlyGitEnv } from "../../../git/hardened-git.ts";
+import { gitCommand } from "../../../management-http/tools-manager.ts";
 
 export type GrepPatternCheck = { kind: "valid" } | { kind: "rejected_wildcard"; message: string };
 
@@ -62,20 +63,19 @@ export function decodeSearchCursor(cursor: string, hash: string): DecodedCursor 
 		return { kind: "invalid", reason: "malformed" };
 	}
 	if (typeof raw !== "object" || raw === null) return { kind: "invalid", reason: "malformed" };
-	const p = raw as Record<string, unknown>;
+	const { v, queryHash: cursorHash, offset, limit } = Object.fromEntries(Object.entries(raw));
 	if (
-		p.v !== 1 ||
-		typeof p.queryHash !== "string" ||
-		!Number.isSafeInteger(p.offset) ||
-		!Number.isSafeInteger(p.limit)
+		v !== 1 ||
+		typeof cursorHash !== "string" ||
+		typeof offset !== "number" ||
+		!Number.isSafeInteger(offset) ||
+		typeof limit !== "number" ||
+		!Number.isSafeInteger(limit)
 	)
 		return { kind: "invalid", reason: "malformed" };
-	if ((p.offset as number) < 0 || (p.limit as number) < 1) return { kind: "invalid", reason: "malformed" };
-	if (p.queryHash !== hash) return { kind: "invalid", reason: "query_mismatch" };
-	return {
-		kind: "valid",
-		payload: { v: 1, queryHash: p.queryHash, offset: p.offset as number, limit: p.limit as number },
-	};
+	if (offset < 0 || limit < 1) return { kind: "invalid", reason: "malformed" };
+	if (cursorHash !== hash) return { kind: "invalid", reason: "query_mismatch" };
+	return { kind: "valid", payload: { v: 1, queryHash: cursorHash, offset, limit } };
 }
 
 const GIT_CACHE_MS = 2000;
@@ -91,19 +91,21 @@ export function gitModifiedFiles(cwd: string, now: number = Date.now()): Set<str
 	if (hit && now - hit.at < GIT_CACHE_MS) return hit.files;
 	let files = new Set<string>();
 	try {
-		const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+		const root = execFileSync(gitCommand(), ["rev-parse", "--show-toplevel"], {
 			cwd,
 			env: readOnlyGitEnv(process.env),
 			timeout: GIT_TIMEOUT_MS,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "ignore"],
+			windowsHide: true,
 		}).trim();
-		const out = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=all"], {
+		const out = execFileSync(gitCommand(), ["status", "--porcelain", "-z", "--untracked-files=all"], {
 			cwd,
 			env: readOnlyGitEnv(process.env),
 			timeout: GIT_TIMEOUT_MS,
 			encoding: "utf8",
 			stdio: ["ignore", "pipe", "ignore"],
+			windowsHide: true,
 		});
 		// each record is "XY path", a rename adds the old path as its own record
 		files = new Set(

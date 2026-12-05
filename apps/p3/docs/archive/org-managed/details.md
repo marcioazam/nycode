@@ -6,8 +6,7 @@ lock-down (signed install, service user, sandboxes, execution control, device ke
 what the base needs when. Where it differs from `book.md` (it still puts the org gate, the profile cache and the
 sharing switches in the base, and calls the preset lock `default`), `book.md` wins.
 
-
-# Before we begin {.preface}
+## Before we begin {.preface}
 
 p3 gives one Nycode to each person. Colin's plan has two dates. On December 1, Nycode Roam: a person runs their own Nycode,
 reaches it through Radius, backs it up there. On December 18, Org Devices: an org has a machine, and each member
@@ -28,7 +27,7 @@ Dana's own values. For each setting it names, the layer either provides a defaul
 beside Acme's) or locks it (only Acme's value counts). "Start with our MCP servers" and "no MCP servers except ours" are
 the same data with a different lock.
 
-## Ten things to know
+### Ten things to know
 
 :::findings
 1. **An org profile is a list of setting values,** each with a lock: `default` or `locked`. Plugins to install, MCP
@@ -60,7 +59,7 @@ the same data with a different lock.
    can no longer touch the Nycode's files at all. Restriction plugins, picked in Radius, narrow it further.
 :::
 
-## Words used throughout
+### Words used throughout
 
 A **member** is a person in an org, and the owner of one Nycode. A **setting** is a named, typed piece of configuration a
 plugin declares with **`defineSetting`**. Its **merge** kind is **value** (one value) or **entries** (a record of named
@@ -82,14 +81,14 @@ them, such as an MCP server in `mcp.servers`. The research note `authz-research.
 is not pursued.
 :::
 
-# What Acme Sets {#profile lede="The two files behind an org-managed Nycode: the admin's enrollment and Acme's signed profile."}
+## What Acme Sets {#profile lede="The two files behind an org-managed Nycode: the admin's enrollment and Acme's signed profile."}
 
 Two documents make Dana's Nycode Acme's. The first sits on the machine and never changes: it says which org the machine's
 Pis belong to. The second lives in Radius, changes whenever Acme's admin edits it, and says what Acme wants. The split
 matters. The machine admin decides once that a machine is Acme's. Acme's admin then edits one profile in Radius, and
 every member's Nycode follows it live, with no agent on the machine keeping files in sync.
 
-## The enrollment file
+### The enrollment file
 
 On an Org Device, the Device's own setup (running as root, with the org's service token) writes this file once. On a
 member's laptop, the org's device management (MDM: the tool an IT department uses to push files and settings to
@@ -115,7 +114,7 @@ The Nycode's own credential is not in the file. "Create my Nycode here" in Radiu
 gives her Nycode its own token, kept in the Nycode's data directory. A shared token in a machine-wide file would be wrong: the
 profile is per member.
 
-## The profile
+### The profile
 
 Radius resolves Acme's groups to one profile per member and Nycode. Here is Dana's:
 
@@ -182,7 +181,7 @@ If Radius's profile editor signs with a per-org key it stores, the signature sti
 machine, but a compromised Radius can push code to every member's Nycode. Decision needed (Open Questions).
 :::
 
-# Everything Is a Setting {#settings lede="One declaration per setting, two merge kinds, two locks, one write path: what plugin authors write, and what they do not."}
+## Everything Is a Setting {#settings lede="One declaration per setting, two merge kinds, two locks, one write path: what plugin authors write, and what they do not."}
 
 Without a shared mechanism, every plugin keeps its configuration its own way. p2's MCP plugin reads `mcp.json`, the
 models plugin reads `models.json`. An org that wants to lock MCP servers would need a hook in each of them, and a
@@ -190,7 +189,7 @@ plugin that keeps a private config file would escape any lock. So the base owns 
 setting once, the base stores the member's values, combines them with the org's, and every write goes through one
 method that knows about locks.
 
-## Declaring a setting
+### Declaring a setting
 
 A setting is a token in the contract file of the plugin that owns it, like a `defineState` token: a name, a schema, a
 merge kind and an initial value. The plugin contributes it to the registry `SettingKinds`, from which the settings page
@@ -204,7 +203,7 @@ export const McpServers = defineSetting("mcp.servers", map(McpServerConfig), { m
 `defineSetting`, `SettingKinds`, `Settings` and `setting()` are in `apps/p3/app/v1/settings.ts`, shown in full in
 chapter IV.
 
-## Two merge kinds, two locks
+### Two merge kinds, two locks
 
 **Value** settings hold one value: a boolean, a string, an object. `p3.sharing.audience` is a value setting.
 **Entries** settings hold a record of named entries: MCP servers by name, providers by name, plugins by name. The
@@ -224,7 +223,7 @@ A locked setting does not delete the member's values. They are kept and ignored,
 `mcp.servers`, or Dana's Nycode leaves Acme, her own servers come back. While the gate is closed (`pending`, `stale`,
 `revoked`), every setting reads its initial value; nothing from Dana's own configuration acts before Acme has spoken.
 
-## The one write path
+### The one write path
 
 `Settings` is a local object with empty params on the server: one per Nycode, persisted, the only writer of the user
 layer. Its one method, `set`, takes either a whole value or one entry of an entries setting, and refuses in this order:
@@ -246,7 +245,7 @@ follows it through a server view, as other per-session server data is followed t
 copy.
 :::
 
-## What a plugin author writes
+### What a plugin author writes
 
 The MCP plugin declares its servers as a setting, contributes it, and reconciles its connections with the effective
 value. It never names an org, a lock, a gate or a principal.
@@ -254,12 +253,12 @@ value. It never names an org, a lock, a gate or a principal.
 ```ts
 // PROPOSED · apps/p3/plugins/mcp/server.ts, shortened (full file in chapter IV)
 export default defineFacet<P3Principal>((host, facet) => {
-	facet.contribute(SettingKinds, [McpServers]);
-	host.serve(McpConnections, (_params, self) => {
-		const servers = setting(self, McpServers);                     // Acme's entries, plus Dana's unless locked
-		self.on(servers, async ({ value }) => reconcile(value));       // a server an update locks out disconnects now
-		return { status, tools, call };
-	});
+ facet.contribute(SettingKinds, [McpServers]);
+ host.serve(McpConnections, (_params, self) => {
+  const servers = setting(self, McpServers);                     // Acme's entries, plus Dana's unless locked
+  self.on(servers, async ({ value }) => reconcile(value));       // a server an update locks out disconnects now
+  return { status, tools, call };
+ });
 });
 ```
 
@@ -271,20 +270,20 @@ The plugin review rule is one sentence: **all configuration goes through setting
 config file escapes the locks. The remedy is not a check in the base but the plugin list: Acme admits only plugins it
 reviewed.
 
-## Provisioning and deny lists are the same data
+### Provisioning and deny lists are the same data
 
 Acme's first draft gave every member Jira and Linear and let them add more: `mcp.servers` with lock `default`. A month
 later security asks for "no MCP servers except ours". The admin changes one word, `default` to `locked`. Dana's
 personal servers disconnect within a second, stay stored, and come back if the lock is ever lifted. There is no
 second mechanism for restrictions.
 
-# Enrolled, Locked, Ready {#gate lede="How a Nycode waits for its org, unlocks, starts from its cache and follows updates, and the one kit change it needs."}
+## Enrolled, Locked, Ready {#gate lede="How a Nycode waits for its org, unlocks, starts from its cache and follows updates, and the one kit change it needs."}
 
 The enrollment file says "do nothing before you have synced". The Nycode needs a single place that knows whether it has
 synced, which every part consults: the start of a session, a worker's authorization, plugin loading, `Settings.set`.
 That place is the **gate**, a derived value of one base object, `OrgGate`.
 
-## Five states
+### Five states
 
 ```text
 // PROPOSED · OrgGate.gate
@@ -318,7 +317,7 @@ Locked means four things, all through hooks Chord already has or the one kit cha
 - Every setting reads its initial value, and `Settings.set` refuses with "Waiting for Acme".
 - The base's own paths (share a session, connect to a peer) refuse.
 
-## First start
+### First start
 
 :::sequence animate | Dana's Nycode on its first start. Nothing outside the app root runs before the accent step.
 actor start "start script" "base code"
@@ -347,7 +346,7 @@ gate -> start: gate ready: Apply (admit follows the profile)
 6. The gate turns `ready`. The base runs Apply: `admit` now follows the profile, so Acme's plugins and Dana's admitted
    ones load, and workers may start.
 
-## Later starts
+### Later starts
 
 The start script reads the cache with the enrollment file, before `startServer`, and checks the signature and, if
 Acme set `maxOffline`, the age of `issuedAt`. If both hold, the gate is `ready` from the first moment, with no network
@@ -362,7 +361,7 @@ moves with the machine, not with a backup: restoring a backup onto another machi
 Acme's profile along.
 :::
 
-## Updates
+### Updates
 
 A profile with a higher revision arrives live. Its settings and its plugins apply in a fixed order:
 
@@ -383,28 +382,28 @@ other consultations point out that this lets one broken plugin publish keep a re
 alive. Settings first, plugins when installed, keeps every tightening immediate; additions wait for their install.
 :::
 
-## The one kit change
+### The one kit change
 
 Today `startServer` fixes the plugin roots to two (`packages/chord/src/node/app/app.ts`, line 348: the app root,
 required, and `layout.plugins`) and loads everything discovered. Discovery already lets the first root win a name and
 reports the duplicate (`discover.ts`, `discoverPlugins`), so a plugin in a later root cannot shadow an org plugin.
 
 ```ts
-// PROPOSED · kit change in packages/chord/src/node/app/app.ts. `Plugin` and `PluginRoot` exist in node/plugins/discover.ts.
+// PROPOSED · kit change in packages/chord/src/node/app/app.ts. `Plugin` and `PluginRoot` exist in node/plugins/sources/discover.ts.
 export type AppOptions<P extends Principal> = {
-	// … as today …
-	readonly plugins?: {
-		/** Roots after the app's own, in order; the first root wins a plugin name. Default: the user's root. */
-		readonly roots?: readonly PluginRoot[];
-		/** Read at every discovery: whether a discovered plugin loads. Default: every plugin. */
-		readonly admit?: (plugin: Plugin) => boolean;
-	};
+ // … as today …
+ readonly plugins?: {
+  /** Roots after the app's own, in order; the first root wins a plugin name. Default: the user's root. */
+  readonly roots?: readonly PluginRoot[];
+  /** Read at every discovery: whether a discovered plugin loads. Default: every plugin. */
+  readonly admit?: (plugin: Plugin) => boolean;
+ };
 };
 
 export type AppPlugins = {
-	// … as today …
-	/** Marks that `admit` may answer differently now: the next `applyChanges` discovers again. */
-	readmit(): void;
+ // … as today …
+ /** Marks that `admit` may answer differently now: the next `applyChanges` discovers again. */
+ readmit(): void;
 };
 ```
 
@@ -422,14 +421,14 @@ const gate = () => held?.gate.value ?? start.gate;      // the start read until 
 const admitState = () => ({ gate: gate(), verified: plugins?.verified.value ?? start.verified, ownPlugins: own() });
 
 const app = await startServer<P3Principal>({
-	name: "p3",
-	dataDir,
-	// … api, kinds, principal, web …
-	workers: [{ ...sessionKind, authorize: (principal, address) => isOpen(gate()) && mayUse(principal, address) }],
-	plugins: {
-		roots: [orgRoot(dataDir), memberRoot(dataDir)],
-		admit: (plugin) => admits(admitState(), plugin, roots),
-	},
+ name: "p3",
+ dataDir,
+ // … api, kinds, principal, web …
+ workers: [{ ...sessionKind, authorize: (principal, address) => isOpen(gate()) && mayUse(principal, address) }],
+ plugins: {
+  roots: [orgRoot(dataDir), memberRoot(dataDir)],
+  admit: (plugin) => admits(admitState(), plugin, roots),
+ },
 }, context);
 held = await app.host.get(OrgGate, {}, context);
 plugins = await app.host.get(Plugins, {}, context);
@@ -445,7 +444,7 @@ check can know, but by loading only approved builds. An org plugin edited in pla
 checks the org root's hashes at start and before each Apply, and an edited plugin stays out until it is installed
 again.
 
-## The gate object
+### The gate object
 
 `OrgGate` owns the connection to the org server as a native, follows it, and runs installs and Apply in a routine.
 
@@ -454,25 +453,25 @@ again.
 // self.on. `OrgClient` (base code) reads the enrollment file and the cache, follows the server with backoff, checks
 // profiles, and writes the cache by atomic rename; `Plugins` is the plugin service of chapter IV.
 host.serve(OrgGate, (_params, self) => {
-	const client = self.open((ctx) => openOrgClient(ctx), (c) => c.close());
-	// { enrollment, cached, offered, revoked, live, now }: the client's observer, attached once it opened.
-	const org = self.follow((observer, ctx) => client.value.attach(observer, ctx));
-	const plugins = self.get(Plugins, {});
-	const offered = self.derive([org], ([o]) => o.offered);   // a checked profile newer than the cache, or null
-	self.on(offered, async ({ value }, ctx) => {
-		if (value === null) return;
-		const first = org.value.cached === null;
-		// First sync: required plugins install before anything opens; a throw leaves the gate pending.
-		if (first) {
-			const failed = await plugins.reconcile(orgPlugins(value), ctx);
-			if (failed.length > 0) throw new PluginError("required_failed", failed.map((f) => `${f.name}: ${f.error}`).join("; "));
-		}
-		await client.value.commit(value, ctx);                  // the cache is the managed layer: settings apply now
-		// Updates: settings first, plugins when installed; failures are reported and retried, never thrown.
-		if (!first) await plugins.reconcile(orgPlugins(value), ctx);
-		await plugins.apply(null, ctx);                         // recheck hashes, readmit, the kit's applyChanges
-	});
-	return { gate: self.derive([org], ([o]) => gateOf(o)) };
+ const client = self.open((ctx) => openOrgClient(ctx), (c) => c.close());
+ // { enrollment, cached, offered, revoked, live, now }: the client's observer, attached once it opened.
+ const org = self.follow((observer, ctx) => client.value.attach(observer, ctx));
+ const plugins = self.get(Plugins, {});
+ const offered = self.derive([org], ([o]) => o.offered);   // a checked profile newer than the cache, or null
+ self.on(offered, async ({ value }, ctx) => {
+  if (value === null) return;
+  const first = org.value.cached === null;
+  // First sync: required plugins install before anything opens; a throw leaves the gate pending.
+  if (first) {
+   const failed = await plugins.reconcile(orgPlugins(value), ctx);
+   if (failed.length > 0) throw new PluginError("required_failed", failed.map((f) => `${f.name}: ${f.error}`).join("; "));
+  }
+  await client.value.commit(value, ctx);                  // the cache is the managed layer: settings apply now
+  // Updates: settings first, plugins when installed; failures are reported and retried, never thrown.
+  if (!first) await plugins.reconcile(orgPlugins(value), ctx);
+  await plugins.apply(null, ctx);                         // recheck hashes, readmit, the kit's applyChanges
+ });
+ return { gate: self.derive([org], ([o]) => gateOf(o)) };
 });
 ```
 
@@ -480,7 +479,7 @@ host.serve(OrgGate, (_params, self) => {
 is the first profile, and the cache is written only after `reconcile` installed the required plugins. When the
 routine throws, the client offers the profile again after its backoff.
 
-# Acme End to End {#e2e lede="What Acme's admin types into Radius, the files that come out of it, the code they pass through, and eight traces from a click or a tool call to what Dana and her agent see."}
+## Acme End to End {#e2e lede="What Acme's admin types into Radius, the files that come out of it, the code they pass through, and eight traces from a click or a tool call to what Dana and her agent see."}
 
 The chapters so far describe the mechanism. This one shows all of it at once, for one org: what the admin fills in,
 the two documents that result, every file of p3 that takes part, and what happens, line by line, in the eight cases
@@ -493,7 +492,7 @@ exists on origin/main (checked again for this edition: `local`, `remote`, `hostK
 `ToolExecutionResult`, nycode-mcp's `McpClient`, `StreamableHttpTransport`, `createMcpToolName`, `toLlmContent`,
 nycode-schema's `compile`.
 
-## What the admin fills in
+### What the admin fills in
 
 Acme's admin opens the org's page in Radius. Each field becomes one place in the profile:
 
@@ -520,7 +519,7 @@ list of switches. Radius learns the names and schemas from the Pis: after each s
 its loaded plugins (name, merge kind, JSON schema), and the form for `deploy.targets` is generated from that schema and
 checked against it on save.
 
-## The profile Radius signs
+### The profile Radius signs
 
 This is Dana's profile, complete. Hashes and the key are shortened; nothing else is left out.
 
@@ -598,7 +597,7 @@ The signature covers the canonical JSON of `payload` (keys sorted, no whitespace
 the key Dana's Nycode made at enrollment (chapter VI); Radius serves the profile, and every org resource, only to a Nycode that
 proves it holds the private half.
 
-## The enrollment file
+### The enrollment file
 
 The same as in chapter I, complete:
 
@@ -613,7 +612,7 @@ The same as in chapter I, complete:
 }
 ```
 
-## The files that take part
+### The files that take part
 
 | Path | What it holds |
 | --- | --- |
@@ -633,7 +632,7 @@ The same as in chapter I, complete:
 | `apps/p3/plugins/sharing/contract.ts`, `server.ts` | sharing |
 | `github.com/acme/p3-deploy`: `contract.ts`, `server.ts` | Acme's own deploy plugin |
 
-## Settings: the contract
+### Settings: the contract
 
 ```ts
 // PROPOSED · apps/p3/app/v1/settings.ts
@@ -641,8 +640,8 @@ The same as in chapter I, complete:
 // the server's store, the view pages and session agents use, and `setting()` for server objects.
 
 import {
-	arr, defineRegistry, lit, local, map, method, obj, oneOf, PluginError, remote, type Schema, type Self, type Static,
-	str, type TableItem, union, unknown, type Watchable,
+ arr, defineRegistry, lit, local, map, method, obj, oneOf, PluginError, remote, type Schema, type Self, type Static,
+ str, type TableItem, union, unknown, type Watchable,
 } from "@nycode/chord";
 import type { JsonValue } from "@nycode/chord/json";
 import { compile, type Validator } from "@nycode/schema";
@@ -650,13 +649,13 @@ import { Server } from "./hosts.ts";
 
 /** A declared setting as the registry and the store see it. */
 export type SettingKind = {
-	readonly name: string;
-	readonly merge: "value" | "entries";
-	readonly initial: JsonValue;
-	/** Reported to the org server, which renders its form from it. */
-	readonly schema: Schema;
-	/** Checks a whole value (an entries setting: the whole record); compiled once, at declaration. */
-	readonly validator: Validator;
+ readonly name: string;
+ readonly merge: "value" | "entries";
+ readonly initial: JsonValue;
+ /** Reported to the org server, which renders its form from it. */
+ readonly schema: Schema;
+ /** Checks a whole value (an entries setting: the whole record); compiled once, at declaration. */
+ readonly validator: Validator;
 };
 
 /** A declared setting with its value type. */
@@ -664,17 +663,17 @@ export type Setting<T extends JsonValue> = SettingKind & { readonly initial: T }
 
 /** Declares a setting; its plugin contributes it to `SettingKinds` and reads it with `setting(self, token)`. */
 export function defineSetting<S extends Schema>(
-	name: string,
-	schema: S,
-	options: { readonly merge: "value" | "entries"; readonly initial: Static<S> & JsonValue },
+ name: string,
+ schema: S,
+ options: { readonly merge: "value" | "entries"; readonly initial: Static<S> & JsonValue },
 ): Setting<Static<S> & JsonValue> {
-	return { name, merge: options.merge, initial: options.initial, schema, validator: compile(schema) };
+ return { name, merge: options.merge, initial: options.initial, schema, validator: compile(schema) };
 }
 
 /** Every declared setting by name, with its plugin; a name declared twice is reported, the first by plugin name kept. */
 export const SettingKinds = defineRegistry<readonly SettingKind[], ReadonlyMap<string, TableItem<SettingKind>>>(
-	"p3.setting-kinds",
-	{ version: 1 },
+ "p3.setting-kinds",
+ { version: 1 },
 );
 
 /** How the org manages one setting: what pages draw and the agent is told. */
@@ -682,48 +681,48 @@ export const ManagedMark = obj({ orgName: str(), lock: oneOf("default", "locked"
 
 /** One write: a value setting's whole value, or one entry of an entries setting (`null` removes it). */
 export const SettingWrite = union([
-	obj({ kind: lit("value"), name: str(), value: unknown() }),
-	obj({ kind: lit("entry"), name: str(), entry: str(), value: unknown() }),
+ obj({ kind: lit("value"), name: str(), value: unknown() }),
+ obj({ kind: lit("entry"), name: str(), entry: str(), value: unknown() }),
 ]);
 
 export type SettingWrite = Static<typeof SettingWrite>;
 
 /** The settings store, on the server: the only writer of the member's values (server objects only). */
 export const Settings = local("p3.settings", {
-	version: 1,
-	params: {},
-	members: {
-		/** Effective values by setting name. */
-		effective: map(unknown()),
-		/** The settings the org manages. */
-		managed: map(ManagedMark),
-		set: method(SettingWrite),
-	},
+ version: 1,
+ params: {},
+ members: {
+  /** Effective values by setting name. */
+  effective: map(unknown()),
+  /** The settings the org manages. */
+  managed: map(ManagedMark),
+  set: method(SettingWrite),
+ },
 });
 
 /** The store for the owner's page and terminal and the owner's session agents. */
 export const SettingsView = remote("p3.settings-view", {
-	version: 1,
-	params: {},
-	hostAddress: () => Server(),
-	variants: {
-		main: {
-			state: { effective: map(unknown()), managed: map(ManagedMark) },
-			methods: { set: method(SettingWrite) },
-		},
-	},
+ version: 1,
+ params: {},
+ hostAddress: () => Server(),
+ variants: {
+  main: {
+   state: { effective: map(unknown()), managed: map(ManagedMark) },
+   methods: { set: method(SettingWrite) },
+  },
+ },
 });
 
 /** A setting's effective value, for any server object. */
 export function setting<T extends JsonValue>(self: Self, token: Setting<T>): Watchable<T> {
-	const all = self.get(Settings, {}).effective;
-	// Cast: `set` and the profile check validated the value against this token's schema.
-	return self.derive([all], ([values]) => (values[token.name] ?? token.initial) as T);
+ const all = self.get(Settings, {}).effective;
+ // Cast: `set` and the profile check validated the value against this token's schema.
+ return self.derive([all], ([values]) => (values[token.name] ?? token.initial) as T);
 }
 
 /** The error a plugin throws when an effective setting forbids an action; pages and the harness say who manages it. */
 export function refusedBy(token: SettingKind, message: string): PluginError {
-	return new PluginError("refused_by_setting", message, { setting: token.name });
+ return new PluginError("refused_by_setting", message, { setting: token.name });
 }
 ```
 
@@ -731,7 +730,7 @@ export function refusedBy(token: SettingKind, message: string): PluginError {
 setting that forbade the action. Whether that setting is Dana's own choice or Acme's lock is for the page and the
 harness to say, from `managed`.
 
-## Settings: the store
+### Settings: the store
 
 ```ts
 // PROPOSED · apps/p3/plugins/settings/server.ts (app root)
@@ -744,94 +743,94 @@ import { type Gate, type ManagedSetting, OrgGate } from "@p3/app/v1/org";
 import { type SettingKind, SettingKinds, Settings, SettingsView, type SettingWrite } from "@p3/app/v1/settings";
 
 const UserLayer = defineState("p3.settings.user", {
-	schema: obj({ values: map(unknown()) }),
-	version: 1,
-	initial: () => ({ values: {} }),
-	persist: true,
-	checkpointWhen: () => true,
+ schema: obj({ values: map(unknown()) }),
+ version: 1,
+ initial: () => ({ values: {} }),
+ persist: true,
+ checkpointWhen: () => true,
 });
 
 export default defineFacet<P3Principal>((host) => {
-	host.serve(SettingKinds, {
-		compose: (table, context) =>
-			keyedEntries(table, (kinds) => Object.fromEntries(kinds.map((kind) => [kind.name, kind])), context.report),
-	});
+ host.serve(SettingKinds, {
+  compose: (table, context) =>
+   keyedEntries(table, (kinds) => Object.fromEntries(kinds.map((kind) => [kind.name, kind])), context.report),
+ });
 
-	host.serve(Settings, (_params, self) => {
-		const user = self.state(UserLayer);
-		const kinds = self.registry(SettingKinds);
-		const gate = self.get(OrgGate, {}).gate;
-		return {
-			effective: self.derive([user, kinds, gate], ([mine, declared, now]) => effectiveAll(mine.values, declared, now)),
-			managed: self.derive([gate], ([now]) => managedMarks(now)),
-			set: async (write, ctx) => {
-				// Followed state, read per call: a profile that arrived since the page rendered counts.
-				const kind = writable(write, kinds.value.get(write.name)?.value, gate.value);
-				const next = write.kind === "value" ? write.value : withEntry(user.value.values[write.name], write.entry, write.value);
-				// Trust boundary: the page's and the agent's input, checked against the declaring plugin's schema.
-				const checked = kind.validator.validate(next);
-				if (!checked.ok) throw new PluginError("invalid_value", `Invalid value for ${write.name}`, { errors: checked.errors });
-				await user.change((draft) => {
-					draft.values[write.name] = next;
-				}, ctx);
-			},
-		};
-	});
+ host.serve(Settings, (_params, self) => {
+  const user = self.state(UserLayer);
+  const kinds = self.registry(SettingKinds);
+  const gate = self.get(OrgGate, {}).gate;
+  return {
+   effective: self.derive([user, kinds, gate], ([mine, declared, now]) => effectiveAll(mine.values, declared, now)),
+   managed: self.derive([gate], ([now]) => managedMarks(now)),
+   set: async (write, ctx) => {
+    // Followed state, read per call: a profile that arrived since the page rendered counts.
+    const kind = writable(write, kinds.value.get(write.name)?.value, gate.value);
+    const next = write.kind === "value" ? write.value : withEntry(user.value.values[write.name], write.entry, write.value);
+    // Trust boundary: the page's and the agent's input, checked against the declaring plugin's schema.
+    const checked = kind.validator.validate(next);
+    if (!checked.ok) throw new PluginError("invalid_value", `Invalid value for ${write.name}`, { errors: checked.errors });
+    await user.change((draft) => {
+     draft.values[write.name] = next;
+    }, ctx);
+   },
+  };
+ });
 
-	host.serve(SettingsView, (_params, principal, self) => {
-		// The owner (page, terminal) and the owner's session workers; a guest never writes settings.
-		if (principal.kind !== "user" && principal.kind !== "worker") throw forbidden("Settings are the owner's");
-		const settings = self.get(Settings, {});
-		return {
-			variant: "main",
-			members: { effective: settings.effective, managed: settings.managed, set: (write, ctx) => settings.set(write, ctx) },
-		};
-	});
+ host.serve(SettingsView, (_params, principal, self) => {
+  // The owner (page, terminal) and the owner's session workers; a guest never writes settings.
+  if (principal.kind !== "user" && principal.kind !== "worker") throw forbidden("Settings are the owner's");
+  const settings = self.get(Settings, {});
+  return {
+   variant: "main",
+   members: { effective: settings.effective, managed: settings.managed, set: (write, ctx) => settings.set(write, ctx) },
+  };
+ });
 });
 
 /** The declared setting `write` may change, or the refusal. */
 function writable(write: SettingWrite, kind: SettingKind | undefined, gate: Gate): SettingKind {
-	if (gate.kind !== "unmanaged" && gate.kind !== "ready")
-		throw new PluginError("gated", `Waiting for ${gate.orgName}`, { setting: write.name });
-	if (kind === undefined) throw new PluginError("unknown_setting", `No setting ${write.name}`);
-	const managed = gate.kind === "ready" ? gate.profile.settings[write.name] : undefined;
-	if (managed === undefined) return kind;
-	const orgName = gate.profile.orgName;
-	if (managed.lock === "locked")
-		throw new PluginError("managed", `Managed by ${orgName}: ${write.name} is locked`, { setting: write.name });
-	if (write.kind === "entry" && kind.merge === "entries" && Object.hasOwn(managedEntries(managed), write.entry))
-		throw new PluginError("managed", `Managed by ${orgName}: the entry ${write.entry} of ${write.name}`, {
-			setting: write.name,
-			entry: write.entry,
-		});
-	return kind;
+ if (gate.kind !== "unmanaged" && gate.kind !== "ready")
+  throw new PluginError("gated", `Waiting for ${gate.orgName}`, { setting: write.name });
+ if (kind === undefined) throw new PluginError("unknown_setting", `No setting ${write.name}`);
+ const managed = gate.kind === "ready" ? gate.profile.settings[write.name] : undefined;
+ if (managed === undefined) return kind;
+ const orgName = gate.profile.orgName;
+ if (managed.lock === "locked")
+  throw new PluginError("managed", `Managed by ${orgName}: ${write.name} is locked`, { setting: write.name });
+ if (write.kind === "entry" && kind.merge === "entries" && Object.hasOwn(managedEntries(managed), write.entry))
+  throw new PluginError("managed", `Managed by ${orgName}: the entry ${write.entry} of ${write.name}`, {
+   setting: write.name,
+   entry: write.entry,
+  });
+ return kind;
 }
 
 /** Every declared setting's effective value: the table in chapter II. */
 function effectiveAll(
-	mine: Readonly<Record<string, JsonValue>>,
-	declared: ReadonlyMap<string, { readonly value: SettingKind }>,
-	gate: Gate,
+ mine: Readonly<Record<string, JsonValue>>,
+ declared: ReadonlyMap<string, { readonly value: SettingKind }>,
+ gate: Gate,
 ): Record<string, JsonValue> {
-	const open = gate.kind === "unmanaged" || gate.kind === "ready";
-	const layer = gate.kind === "ready" ? gate.profile.settings : {};
-	const out: Record<string, JsonValue> = {};
-	for (const [name, { value: kind }] of declared) {
-		out[name] = open ? effectiveOf(kind, layer[name], mine[name]) : kind.initial;
-	}
-	return out;
+ const open = gate.kind === "unmanaged" || gate.kind === "ready";
+ const layer = gate.kind === "ready" ? gate.profile.settings : {};
+ const out: Record<string, JsonValue> = {};
+ for (const [name, { value: kind }] of declared) {
+  out[name] = open ? effectiveOf(kind, layer[name], mine[name]) : kind.initial;
+ }
+ return out;
 }
 
 /** One setting's effective value from the org's entry (if any) and the member's value (if any). */
 function effectiveOf(kind: SettingKind, managed: ManagedSetting | undefined, mine: JsonValue | undefined): JsonValue {
-	if (managed === undefined) return mine ?? kind.initial;
-	// An org value that fails the plugin's schema: a lock reads as the initial value, a default as absent (reported at sync).
-	const valid = kind.validator.check(managed.value);
-	if (managed.lock === "locked") return valid ? managed.value : kind.initial;
-	if (!valid) return mine ?? kind.initial;
-	if (kind.merge === "value") return mine ?? managed.value;
-	// Cast: an entries setting's values are records (its schema is a `map`).
-	return { ...((mine ?? {}) as Record<string, JsonValue>), ...(managed.value as Record<string, JsonValue>) };
+ if (managed === undefined) return mine ?? kind.initial;
+ // An org value that fails the plugin's schema: a lock reads as the initial value, a default as absent (reported at sync).
+ const valid = kind.validator.check(managed.value);
+ if (managed.lock === "locked") return valid ? managed.value : kind.initial;
+ if (!valid) return mine ?? kind.initial;
+ if (kind.merge === "value") return mine ?? managed.value;
+ // Cast: an entries setting's values are records (its schema is a `map`).
+ return { ...((mine ?? {}) as Record<string, JsonValue>), ...(managed.value as Record<string, JsonValue>) };
 }
 ```
 
@@ -840,7 +839,7 @@ Object.keys(value) }` per managed setting, and `withEntry` copies the member's r
 The member's own entry named like an org entry stays stored and is hidden by the spread, so it comes back if Acme ever
 drops its entry.
 
-## The org contract
+### The org contract
 
 ```ts
 // PROPOSED · apps/p3/app/v1/org.ts
@@ -854,24 +853,24 @@ export const ManagedSetting = obj({ lock: oneOf("default", "locked"), value: unk
 
 /** A profile's payload, after the signature, the member, the Nycode and the plugin sources were checked. */
 export const Profile = obj({
-	org: str(),
-	orgName: str(),
-	member: str(),
-	nycode: str(),
-	deviceKey: str(),
-	revision: num(),
-	issuedAt: str(),
-	maxOffline: union([num(), nul()]),
-	settings: map(ManagedSetting),
+ org: str(),
+ orgName: str(),
+ member: str(),
+ nycode: str(),
+ deviceKey: str(),
+ revision: num(),
+ issuedAt: str(),
+ maxOffline: union([num(), nul()]),
+ settings: map(ManagedSetting),
 });
 
 /** The Nycode's org state. */
 export const Gate = union([
-	obj({ kind: lit("unmanaged") }),
-	obj({ kind: lit("pending"), org: str(), orgName: str(), why: str() }),
-	obj({ kind: lit("ready"), orgName: str(), profile: Profile, live: bool() }),
-	obj({ kind: lit("stale"), orgName: str(), profile: Profile }),
-	obj({ kind: lit("revoked"), org: str(), orgName: str() }),
+ obj({ kind: lit("unmanaged") }),
+ obj({ kind: lit("pending"), org: str(), orgName: str(), why: str() }),
+ obj({ kind: lit("ready"), orgName: str(), profile: Profile, live: bool() }),
+ obj({ kind: lit("stale"), orgName: str(), profile: Profile }),
+ obj({ kind: lit("revoked"), org: str(), orgName: str() }),
 ]);
 
 export type Gate = Static<typeof Gate>;
@@ -881,7 +880,7 @@ export type ManagedSetting = Static<typeof ManagedSetting>;
 export const OrgGate = local("p3.org-gate", { version: 1, params: {}, members: { gate: Gate } });
 ```
 
-## Plugins: the only install path
+### Plugins: the only install path
 
 ```ts
 // PROPOSED · apps/p3/app/v1/plugins.ts
@@ -892,8 +891,8 @@ import { Server } from "./hosts.ts";
 import { defineSetting } from "./settings.ts";
 
 export const PluginSource = union([
-	obj({ git: str(), ref: str() }),
-	obj({ npm: str(), version: str() }),
+ obj({ git: str(), ref: str() }),
+ obj({ npm: str(), version: str() }),
 ]);
 
 /** An installed plugin's source, its tree hash (`null`: not pinned, member installs only) and whether it is required. */
@@ -908,46 +907,46 @@ export const PluginEntries = defineSetting("p3.plugins", map(PluginEntry), { mer
 export const OwnPlugins = defineSetting("p3.plugins.own", bool(), { merge: "value", initial: true });
 
 export const CatalogItem = obj({
-	name: str(),
-	from: oneOf("app", "org", "member"),
-	required: bool(),
-	state: oneOf("loaded", "available", "left-out", "failed"),
-	why: union([str(), nul()]),
+ name: str(),
+ from: oneOf("app", "org", "member"),
+ required: bool(),
+ state: oneOf("loaded", "available", "left-out", "failed"),
+ why: union([str(), nul()]),
 });
 
 export const InstallRequest = union([
-	obj({ kind: lit("catalog"), name: str() }),
-	obj({ kind: lit("source"), source: PluginSource }),
+ obj({ kind: lit("catalog"), name: str() }),
+ obj({ kind: lit("source"), source: PluginSource }),
 ]);
 
 export const PluginFile = obj({ plugin: str(), path: str(), content: str() });
 
 /** The plugin service on the server. */
 export const Plugins = local("p3.plugins", {
-	version: 1,
-	params: {},
-	members: {
-		catalog: arr(CatalogItem),
-		/** Names and tree hashes of the org root's plugins that matched their profile entry. */
-		verified: map(str()),
-		install: method(InstallRequest),
-		write: method(PluginFile),
-		reconcile: method(map(PluginEntry), arr(obj({ name: str(), error: str() }))),
-		apply: method(),
-	},
+ version: 1,
+ params: {},
+ members: {
+  catalog: arr(CatalogItem),
+  /** Names and tree hashes of the org root's plugins that matched their profile entry. */
+  verified: map(str()),
+  install: method(InstallRequest),
+  write: method(PluginFile),
+  reconcile: method(map(PluginEntry), arr(obj({ name: str(), error: str() }))),
+  apply: method(),
+ },
 });
 
 /** The same for the owner's page and terminal and the owner's session agents (the plugin tools). */
 export const PluginsView = remote("p3.plugins-view", {
-	version: 1,
-	params: {},
-	hostAddress: () => Server(),
-	variants: {
-		main: {
-			state: { catalog: arr(CatalogItem) },
-			methods: { install: method(InstallRequest), write: method(PluginFile), apply: method() },
-		},
-	},
+ version: 1,
+ params: {},
+ hostAddress: () => Server(),
+ variants: {
+  main: {
+   state: { catalog: arr(CatalogItem) },
+   methods: { install: method(InstallRequest), write: method(PluginFile), apply: method() },
+  },
+ },
 });
 ```
 
@@ -968,85 +967,85 @@ import { MEMBER_ROOT, ORG_ROOT, readVerified, writeVerified } from "../../src/or
 import { treeHash } from "../../src/org/tree-hash.ts";
 
 export default defineFacet<P3Principal>((host) => {
-	host.serve(Plugins, (_params, self) => {
-		const kit = self.get(PluginManager, {});
-		const settings = self.get(Settings, {});
-		const entries = setting(self, PluginEntries);
-		const own = setting(self, OwnPlugins);
-		const gate = self.get(OrgGate, {}).gate;
-		const stored = self.open(() => readVerified(ORG_ROOT), () => {});
-		const verified = self.writable<Readonly<Record<string, string>>>({});
-		// The start script read the same file for its first discovery; this copy serves the catalog and later Applies.
-		self.onLive(() => verified.set(stored.value));
+ host.serve(Plugins, (_params, self) => {
+  const kit = self.get(PluginManager, {});
+  const settings = self.get(Settings, {});
+  const entries = setting(self, PluginEntries);
+  const own = setting(self, OwnPlugins);
+  const gate = self.get(OrgGate, {}).gate;
+  const stored = self.open(() => readVerified(ORG_ROOT), () => {});
+  const verified = self.writable<Readonly<Record<string, string>>>({});
+  // The start script read the same file for its first discovery; this copy serves the catalog and later Applies.
+  self.onLive(() => verified.set(stored.value));
 
-		/** Installs an org entry into the org root and keeps it only if its tree matches the entry's hash. */
-		const installOrg = async (name: string, entry: PluginEntry, ctx: Context) => {
-			await kit.install({ source: entry.source, root: ORG_ROOT }, ctx);
-			const actual = await treeHash(join(ORG_ROOT, name));
-			if (actual !== entry.hash) {
-				await rm(join(ORG_ROOT, name), { recursive: true, force: true });
-				throw new PluginError("hash_mismatch", `${name}: the installed tree is not the approved build`);
-			}
-			const next = { ...verified.value, [name]: actual };
-			await writeVerified(ORG_ROOT, next);                  // read by the start script at the next start
-			verified.set(next);
-		};
+  /** Installs an org entry into the org root and keeps it only if its tree matches the entry's hash. */
+  const installOrg = async (name: string, entry: PluginEntry, ctx: Context) => {
+   await kit.install({ source: entry.source, root: ORG_ROOT }, ctx);
+   const actual = await treeHash(join(ORG_ROOT, name));
+   if (actual !== entry.hash) {
+    await rm(join(ORG_ROOT, name), { recursive: true, force: true });
+    throw new PluginError("hash_mismatch", `${name}: the installed tree is not the approved build`);
+   }
+   const next = { ...verified.value, [name]: actual };
+   await writeVerified(ORG_ROOT, next);                  // read by the start script at the next start
+   verified.set(next);
+  };
 
-		return {
-			catalog: self.derive([kit.discovered, entries, settings.managed, gate, verified], (values) => catalogOf(...values)),
-			verified: self.derive([verified], ([v]) => v),
-			install: async (request, ctx) => {
-				const mark = settings.managed.value[PluginEntries.name];
-				if (request.kind === "catalog") {
-					// Only the org's entries are in the catalog to install from by name.
-					if (!mark?.entries.includes(request.name)) throw new PluginError("unknown_plugin", `${request.name} is not in the catalog`);
-					await installOrg(request.name, entries.value[request.name]!, ctx);
-				} else {
-					if (!own.value) throw refusedBy(OwnPlugins, "Plugins from other sources do not load on this Nycode");
-					if (mark?.lock === "locked") throw refusedBy(PluginEntries, "Only the catalog's plugins can be installed");
-					const [name] = await kit.install({ source: request.source, root: MEMBER_ROOT }, ctx);
-					await settings.set({ kind: "entry", name: PluginEntries.name, entry: name!, value: { source: request.source, hash: null, required: false } }, ctx);
-				}
-				await kit.readmit(ctx);
-				await kit.apply(ctx);
-			},
-			write: async ({ plugin, path, content }, ctx) => {
-				if (!own.value) throw refusedBy(OwnPlugins, "Plugins written on this Nycode do not load");
-				await writePluginFile(MEMBER_ROOT, plugin, path, content, ctx);   // stays inside the member root
-			},
-			reconcile: async (wanted, ctx) => {
-				const failures: { name: string; error: string }[] = [];
-				// `wanted` comes from the offered profile: at the first sync it is not the effective value yet.
-				for (const [name, entry] of Object.entries(wanted)) {
-					const installed = Object.hasOwn(verified.value, name);
-					if (verified.value[name] === entry.hash || (!entry.required && !installed)) continue;
-					await installOrg(name, entry, ctx).catch((error: Error) => failures.push({ name, error: error.message }));
-				}
-				await removeUnlisted(ORG_ROOT, wanted, ctx);          // dropped by the org: gone at the next Apply
-				return failures;
-			},
-			apply: async (_args, ctx) => {
-				// An org plugin edited in place no longer matches its hash: it is dropped from `verified` and left out.
-				verified.set(await recheck(ORG_ROOT, verified.value));
-				await kit.readmit(ctx);
-				await kit.apply(ctx);
-			},
-		};
-	});
+  return {
+   catalog: self.derive([kit.discovered, entries, settings.managed, gate, verified], (values) => catalogOf(...values)),
+   verified: self.derive([verified], ([v]) => v),
+   install: async (request, ctx) => {
+    const mark = settings.managed.value[PluginEntries.name];
+    if (request.kind === "catalog") {
+     // Only the org's entries are in the catalog to install from by name.
+     if (!mark?.entries.includes(request.name)) throw new PluginError("unknown_plugin", `${request.name} is not in the catalog`);
+     await installOrg(request.name, entries.value[request.name]!, ctx);
+    } else {
+     if (!own.value) throw refusedBy(OwnPlugins, "Plugins from other sources do not load on this Nycode");
+     if (mark?.lock === "locked") throw refusedBy(PluginEntries, "Only the catalog's plugins can be installed");
+     const [name] = await kit.install({ source: request.source, root: MEMBER_ROOT }, ctx);
+     await settings.set({ kind: "entry", name: PluginEntries.name, entry: name!, value: { source: request.source, hash: null, required: false } }, ctx);
+    }
+    await kit.readmit(ctx);
+    await kit.apply(ctx);
+   },
+   write: async ({ plugin, path, content }, ctx) => {
+    if (!own.value) throw refusedBy(OwnPlugins, "Plugins written on this Nycode do not load");
+    await writePluginFile(MEMBER_ROOT, plugin, path, content, ctx);   // stays inside the member root
+   },
+   reconcile: async (wanted, ctx) => {
+    const failures: { name: string; error: string }[] = [];
+    // `wanted` comes from the offered profile: at the first sync it is not the effective value yet.
+    for (const [name, entry] of Object.entries(wanted)) {
+     const installed = Object.hasOwn(verified.value, name);
+     if (verified.value[name] === entry.hash || (!entry.required && !installed)) continue;
+     await installOrg(name, entry, ctx).catch((error: Error) => failures.push({ name, error: error.message }));
+    }
+    await removeUnlisted(ORG_ROOT, wanted, ctx);          // dropped by the org: gone at the next Apply
+    return failures;
+   },
+   apply: async (_args, ctx) => {
+    // An org plugin edited in place no longer matches its hash: it is dropped from `verified` and left out.
+    verified.set(await recheck(ORG_ROOT, verified.value));
+    await kit.readmit(ctx);
+    await kit.apply(ctx);
+   },
+  };
+ });
 
-	host.serve(PluginsView, (_params, principal, self) => {
-		if (principal.kind !== "user" && principal.kind !== "worker") throw forbidden("Plugins are the owner's");
-		const plugins = self.get(Plugins, {});
-		return {
-			variant: "main",
-			members: {
-				catalog: plugins.catalog,
-				install: (request, ctx) => plugins.install(request, ctx),
-				write: (file, ctx) => plugins.write(file, ctx),
-				apply: (_args, ctx) => plugins.apply(null, ctx),
-			},
-		};
-	});
+ host.serve(PluginsView, (_params, principal, self) => {
+  if (principal.kind !== "user" && principal.kind !== "worker") throw forbidden("Plugins are the owner's");
+  const plugins = self.get(Plugins, {});
+  return {
+   variant: "main",
+   members: {
+    catalog: plugins.catalog,
+    install: (request, ctx) => plugins.install(request, ctx),
+    write: (file, ctx) => plugins.write(file, ctx),
+    apply: (_args, ctx) => plugins.apply(null, ctx),
+   },
+  };
+ });
 });
 ```
 
@@ -1063,25 +1062,25 @@ import type { Gate } from "../app/v1/org.ts";
 
 /** What admission depends on: the gate, the org root's verified hashes, and the effective `p3.plugins.own`. */
 export type AdmitState = {
-	readonly gate: Gate;
-	readonly verified: Readonly<Record<string, string>>;
-	readonly ownPlugins: boolean;
+ readonly gate: Gate;
+ readonly verified: Readonly<Record<string, string>>;
+ readonly ownPlugins: boolean;
 };
 
 export type Roots = { readonly app: string; readonly org: string; readonly member: string };
 
 /** Whether `plugin` loads now. */
 export function admits(state: AdmitState, plugin: Plugin, roots: Roots): boolean {
-	if (plugin.root === roots.app) return true;
-	const { gate } = state;
-	if (gate.kind === "unmanaged") return true;
-	if (gate.kind !== "ready") return false;
-	if (plugin.root === roots.org) {
-		// Cast: `p3.plugins` passed its schema when the profile was checked.
-		const entry = (gate.profile.settings["p3.plugins"]?.value as Record<string, { hash: string }> | undefined)?.[plugin.name];
-		return entry !== undefined && state.verified[plugin.name] === entry.hash;
-	}
-	return state.ownPlugins;
+ if (plugin.root === roots.app) return true;
+ const { gate } = state;
+ if (gate.kind === "unmanaged") return true;
+ if (gate.kind !== "ready") return false;
+ if (plugin.root === roots.org) {
+  // Cast: `p3.plugins` passed its schema when the profile was checked.
+  const entry = (gate.profile.settings["p3.plugins"]?.value as Record<string, { hash: string }> | undefined)?.[plugin.name];
+  return entry !== undefined && state.verified[plugin.name] === entry.hash;
+ }
+ return state.ownPlugins;
 }
 ```
 
@@ -1094,18 +1093,18 @@ import { join, relative, sep } from "node:path";
 
 /** sha256 over a plugin's files: sorted relative paths, each with its length and bytes; `.git` and `node_modules` left out. */
 export async function treeHash(dir: string): Promise<string> {
-	const files = (await readdir(dir, { recursive: true, withFileTypes: true }))
-		.filter((entry) => entry.isFile())
-		.map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join("/"))
-		.filter((path) => !path.startsWith(".git/") && !path.includes("node_modules/"))
-		.sort();
-	const hash = createHash("sha256");
-	for (const path of files) {
-		const bytes = await readFile(join(dir, path));
-		hash.update(`${path}\0${bytes.length}\0`);
-		hash.update(bytes);
-	}
-	return `sha256-${hash.digest("hex")}`;
+ const files = (await readdir(dir, { recursive: true, withFileTypes: true }))
+  .filter((entry) => entry.isFile())
+  .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join("/"))
+  .filter((path) => !path.startsWith(".git/") && !path.includes("node_modules/"))
+  .sort();
+ const hash = createHash("sha256");
+ for (const path of files) {
+  const bytes = await readFile(join(dir, path));
+  hash.update(`${path}\0${bytes.length}\0`);
+  hash.update(bytes);
+ }
+ return `sha256-${hash.digest("hex")}`;
 }
 ```
 
@@ -1113,7 +1112,7 @@ The hash covers the plugin's own files, including its `package-lock.json`; `npm 
 `--ignore-scripts`) checks every dependency against the integrity hashes in that lockfile. A plugin without a lockfile
 cannot be pinned, and Radius refuses to save it as an org plugin.
 
-## How a refusal reaches the model
+### How a refusal reaches the model
 
 ```ts
 // PROPOSED · apps/p3/plugins/harness/refusals.ts (app root, worker side)
@@ -1126,27 +1125,27 @@ import type { ManagedMark } from "@p3/app/v1/settings";
 
 /** The tool result for `error`, with `managed` (the view's marks) to say who manages the setting it names. */
 export function toolError(error: unknown, managed: Readonly<Record<string, ManagedMark>>): ToolExecutionResult {
-	if (!(error instanceof PluginError)) return text(error instanceof Error ? error.message : String(error));
-	// Wire input: `details` came over a link.
-	const setting = typeof error.details === "object" && error.details !== null && "setting" in error.details ? String(error.details.setting) : undefined;
-	const mark = setting === undefined ? undefined : managed[setting];
-	if (mark === undefined) return text(error.message);
-	return text(
-		`${error.message}. The setting ${setting} is managed by ${mark.orgName}` +
-			(mark.lock === "locked" ? " and locked" : "") +
-			`. Do not retry or look for another way; tell the user to ask ${mark.orgName}'s admin.`,
-	);
+ if (!(error instanceof PluginError)) return text(error instanceof Error ? error.message : String(error));
+ // Wire input: `details` came over a link.
+ const setting = typeof error.details === "object" && error.details !== null && "setting" in error.details ? String(error.details.setting) : undefined;
+ const mark = setting === undefined ? undefined : managed[setting];
+ if (mark === undefined) return text(error.message);
+ return text(
+  `${error.message}. The setting ${setting} is managed by ${mark.orgName}` +
+   (mark.lock === "locked" ? " and locked" : "") +
+   `. Do not retry or look for another way; tell the user to ask ${mark.orgName}'s admin.`,
+ );
 }
 
 function text(message: string): ToolExecutionResult {
-	return { output: [{ type: "text", text: message }], isError: true };
+ return { output: [{ type: "text", text: message }], isError: true };
 }
 ```
 
 The last sentence matters. Without it, a model told "refused" tries the next way: edit a config file, write a plugin,
 run a command. With it, the model stops and tells Dana.
 
-## The MCP plugin
+### The MCP plugin
 
 ```ts
 // PROPOSED · apps/p3/plugins/mcp/contract.ts
@@ -1158,8 +1157,8 @@ import { defineSetting } from "@p3/app/v1/settings";
 
 /** One server: its URL and how it signs in (a Radius connection, a secret by name, or nothing). Never a credential. */
 export const McpServerConfig = obj({
-	url: str(),
-	auth: union([nul(), obj({ radius: str() }), obj({ secret: str() })]),
+ url: str(),
+ auth: union([nul(), obj({ radius: str() }), obj({ secret: str() })]),
 });
 
 export const McpServers = defineSetting("mcp.servers", map(McpServerConfig), { merge: "entries", initial: {} });
@@ -1170,21 +1169,21 @@ export const McpCall = obj({ server: str(), tool: str(), args: unknown() });
 
 /** The connections, on the server. */
 export const McpConnections = local("mcp.connections", {
-	version: 1,
-	params: {},
-	members: {
-		status: map(obj({ state: oneOf("connected", "failed"), error: opt(str()) })),
-		tools: arr(McpTool),
-		call: method(McpCall, unknown()),
-	},
+ version: 1,
+ params: {},
+ members: {
+  status: map(obj({ state: oneOf("connected", "failed"), error: opt(str()) })),
+  tools: arr(McpTool),
+  call: method(McpCall, unknown()),
+ },
 });
 
 /** The tools for the owner's session workers. */
 export const McpToolsView = remote("mcp.tools", {
-	version: 1,
-	params: {},
-	hostAddress: () => Server(),
-	variants: { main: { state: { tools: arr(McpTool) }, methods: { call: method(McpCall, unknown()) } } },
+ version: 1,
+ params: {},
+ hostAddress: () => Server(),
+ variants: { main: { state: { tools: arr(McpTool) }, methods: { call: method(McpCall, unknown()) } } },
 });
 ```
 
@@ -1201,79 +1200,79 @@ import { SettingKinds, setting } from "@p3/app/v1/settings";
 import { McpConnections, type McpServerConfig, McpServers, McpToolsView } from "./contract.ts";
 
 type Live =
-	| { readonly kind: "connected"; readonly config: McpServerConfig; readonly client: McpClient; readonly tools: readonly Tool[] }
-	| { readonly kind: "failed"; readonly config: McpServerConfig; readonly error: string };
+ | { readonly kind: "connected"; readonly config: McpServerConfig; readonly client: McpClient; readonly tools: readonly Tool[] }
+ | { readonly kind: "failed"; readonly config: McpServerConfig; readonly error: string };
 
 export default defineFacet<P3Principal>((host, facet) => {
-	facet.contribute(SettingKinds, [McpServers]);
+ facet.contribute(SettingKinds, [McpServers]);
 
-	host.serve(McpConnections, (_params, self) => {
-		const servers = setting(self, McpServers);              // Acme's entries, plus Dana's unless locked
-		const radius = self.get(RadiusAuth, {});
-		const pool = self.open(
-			async () => new Map<string, Live>(),
-			async (live) => { for (const each of live.values()) if (each.kind === "connected") await each.client.close(); },
-		);
-		const snapshot = self.writable<ReadonlyMap<string, Live>>(new Map());
+ host.serve(McpConnections, (_params, self) => {
+  const servers = setting(self, McpServers);              // Acme's entries, plus Dana's unless locked
+  const radius = self.get(RadiusAuth, {});
+  const pool = self.open(
+   async () => new Map<string, Live>(),
+   async (live) => { for (const each of live.values()) if (each.kind === "connected") await each.client.close(); },
+  );
+  const snapshot = self.writable<ReadonlyMap<string, Live>>(new Map());
 
-		// The same routine serves Dana's edits, Acme's updates and the first start.
-		self.on(servers, async ({ value: wanted }) => {
-			const live = pool.value;
-			for (const [name, each] of live) {
-				if (JSON.stringify(wanted[name]) === JSON.stringify(each.config)) continue;
-				live.delete(name);
-				// Removed or changed: calls in flight fail with McpConnectionClosedError.
-				if (each.kind === "connected") await each.client.close();
-			}
-			for (const [name, config] of Object.entries(wanted)) {
-				if (!live.has(name)) live.set(name, await connect(config, radius));
-			}
-			snapshot.set(new Map(live));
-		});
+  // The same routine serves Dana's edits, Acme's updates and the first start.
+  self.on(servers, async ({ value: wanted }) => {
+   const live = pool.value;
+   for (const [name, each] of live) {
+    if (JSON.stringify(wanted[name]) === JSON.stringify(each.config)) continue;
+    live.delete(name);
+    // Removed or changed: calls in flight fail with McpConnectionClosedError.
+    if (each.kind === "connected") await each.client.close();
+   }
+   for (const [name, config] of Object.entries(wanted)) {
+    if (!live.has(name)) live.set(name, await connect(config, radius));
+   }
+   snapshot.set(new Map(live));
+  });
 
-		return {
-			status: self.derive([snapshot], ([live]) =>
-				Object.fromEntries([...live].map(([name, each]) => [name, each.kind === "connected" ? { state: "connected" } : { state: "failed", error: each.error }])),
-			),
-			tools: self.derive([snapshot], ([live]) =>
-				[...live].flatMap(([server, each]) =>
-					each.kind === "connected"
-						? each.tools.map((tool) => ({ server, name: tool.name, description: tool.description ?? "", inputSchema: tool.inputSchema }))
-						: [],
-				),
-			),
-			call: async ({ server, tool, args }, ctx) => {
-				const each = pool.value.get(server);
-				if (each?.kind !== "connected") throw new PluginError("mcp_unavailable", `MCP server ${server} is not connected`);
-				// Cast: MCP arguments are a JSON object; the tool's input schema was checked by the harness.
-				return each.client.callTool(tool, args as Record<string, unknown>, { signal: ctx.abortSignal });
-			},
-		};
-	});
+  return {
+   status: self.derive([snapshot], ([live]) =>
+    Object.fromEntries([...live].map(([name, each]) => [name, each.kind === "connected" ? { state: "connected" } : { state: "failed", error: each.error }])),
+   ),
+   tools: self.derive([snapshot], ([live]) =>
+    [...live].flatMap(([server, each]) =>
+     each.kind === "connected"
+      ? each.tools.map((tool) => ({ server, name: tool.name, description: tool.description ?? "", inputSchema: tool.inputSchema }))
+      : [],
+    ),
+   ),
+   call: async ({ server, tool, args }, ctx) => {
+    const each = pool.value.get(server);
+    if (each?.kind !== "connected") throw new PluginError("mcp_unavailable", `MCP server ${server} is not connected`);
+    // Cast: MCP arguments are a JSON object; the tool's input schema was checked by the harness.
+    return each.client.callTool(tool, args as Record<string, unknown>, { signal: ctx.abortSignal });
+   },
+  };
+ });
 
-	host.serve(McpToolsView, (_params, principal, self) => {
-		if (principal.kind !== "worker" && principal.kind !== "user") throw forbidden("MCP tools are for the owner's sessions");
-		const connections = self.get(McpConnections, {});
-		return { variant: "main", members: { tools: connections.tools, call: (args, ctx) => connections.call(args, ctx) } };
-	});
+ host.serve(McpToolsView, (_params, principal, self) => {
+  if (principal.kind !== "worker" && principal.kind !== "user") throw forbidden("MCP tools are for the owner's sessions");
+  const connections = self.get(McpConnections, {});
+  return { variant: "main", members: { tools: connections.tools, call: (args, ctx) => connections.call(args, ctx) } };
+ });
 });
 
 /** A connected client, or the reason it is not; never throws, so one bad server does not stop the others. */
 async function connect(config: McpServerConfig, radius: Reference<typeof RadiusAuth>): Promise<Live> {
-	const client = new McpClient({ name: "p3", version: "1" });
-	const auth = config.auth;
-	try {
-		await client.connect(
-			new StreamableHttpTransport({
-				url: config.url,
-				// Host lifetime: the provider is asked before every request, long after this routine call ended.
-				authProvider: auth === null ? undefined : { token: () => tokenFor(auth, radius, BACKGROUND_CONTEXT) },
-			}),
-		);
-		return { kind: "connected", config, client, tools: await client.listTools() };
-	} catch (error) {
-		return { kind: "failed", config, error: error instanceof Error ? error.message : String(error) };
-	}
+ const client = new McpClient({ name: "p3", version: "1" });
+ const auth = config.auth;
+ try {
+  await client.connect(
+   new StreamableHttpTransport({
+    url: config.url,
+    // Host lifetime: the provider is asked before every request, long after this routine call ended.
+    authProvider: auth === null ? undefined : { token: () => tokenFor(auth, radius, BACKGROUND_CONTEXT) },
+   }),
+  );
+  return { kind: "connected", config, client, tools: await client.listTools() };
+ } catch (error) {
+  return { kind: "failed", config, error: error instanceof Error ? error.message : String(error) };
+ }
 }
 ```
 
@@ -1297,49 +1296,49 @@ import { McpServers, type McpTool, McpToolsView } from "./contract.ts";
 const McpAgent = local("mcp.agent", { version: 1, params: {}, members: {} });
 
 export default defineFacet<P3Principal>((host) => {
-	host.serve(McpAgent, (_params, self) => {
-		const view = self.get(McpToolsView, {});
-		const settings = self.get(SettingsView, {});
-		const tools = self.writable<readonly ToolRegistration[]>([addServer(settings)]);
-		// Follows the server's tool list: a server Acme removes takes its tools out of the next model request.
-		self.on(view.tools, ({ value }) => tools.set([addServer(settings), ...value.map((tool) => mcpTool(tool, view, settings))]));
-		self.contribute(HarnessTools, tools);
-		return {};
-	});
+ host.serve(McpAgent, (_params, self) => {
+  const view = self.get(McpToolsView, {});
+  const settings = self.get(SettingsView, {});
+  const tools = self.writable<readonly ToolRegistration[]>([addServer(settings)]);
+  // Follows the server's tool list: a server Acme removes takes its tools out of the next model request.
+  self.on(view.tools, ({ value }) => tools.set([addServer(settings), ...value.map((tool) => mcpTool(tool, view, settings))]));
+  self.contribute(HarnessTools, tools);
+  return {};
+ });
 });
 
 /** The agent's way to add a server: the same `set` the settings page calls. */
 function addServer(settings: Reference<typeof SettingsView>): ToolRegistration {
-	return defineTool({
-		name: "mcp_add_server",
-		description: "Add a remote MCP server to this Nycode. Its tools are available from the next turn.",
-		parameters: obj({ name: str(), url: str() }),
-		async execute({ name, url }, _api, context) {
-			try {
-				await settings.set({ kind: "entry", name: McpServers.name, entry: name, value: { url, auth: null } }, context);
-				return { output: [{ type: "text", text: `Added MCP server ${name}. Its tools are available from the next turn.` }] };
-			} catch (error) {
-				return toolError(error, settings.managed.value);
-			}
-		},
-	});
+ return defineTool({
+  name: "mcp_add_server",
+  description: "Add a remote MCP server to this Nycode. Its tools are available from the next turn.",
+  parameters: obj({ name: str(), url: str() }),
+  async execute({ name, url }, _api, context) {
+   try {
+    await settings.set({ kind: "entry", name: McpServers.name, entry: name, value: { url, auth: null } }, context);
+    return { output: [{ type: "text", text: `Added MCP server ${name}. Its tools are available from the next turn.` }] };
+   } catch (error) {
+    return toolError(error, settings.managed.value);
+   }
+  },
+ });
 }
 
 /** One server tool, called on the server, where the connection lives. */
 function mcpTool(tool: McpTool, view: Reference<typeof McpToolsView>, settings: Reference<typeof SettingsView>): ToolRegistration {
-	return defineTool({
-		name: createMcpToolName(tool.server, tool.name),
-		description: tool.description,
-		// Cast: an MCP input schema is a JSON schema object.
-		parameters: tool.inputSchema as object,
-		async execute(args, _api, context) {
-			try {
-				return { output: toLlmContent(await view.call({ server: tool.server, tool: tool.name, args }, context)) };
-			} catch (error) {
-				return toolError(error, settings.managed.value);
-			}
-		},
-	});
+ return defineTool({
+  name: createMcpToolName(tool.server, tool.name),
+  description: tool.description,
+  // Cast: an MCP input schema is a JSON schema object.
+  parameters: tool.inputSchema as object,
+  async execute(args, _api, context) {
+   try {
+    return { output: toLlmContent(await view.call({ server: tool.server, tool: tool.name, args }, context)) };
+   } catch (error) {
+    return toolError(error, settings.managed.value);
+   }
+  },
+ });
 }
 ```
 
@@ -1358,45 +1357,45 @@ import { SettingsView } from "@p3/app/v1/settings";
 import { McpServers, type McpServerConfig } from "./contract.ts";
 
 export function McpSettings() {
-	const view = useHold(SettingsView, {});
-	const effective = useWatch(view?.effective);
-	const managed = useWatch(view?.managed);
-	const [error, setError] = useState<string | undefined>(undefined);
-	// Cast: the effective value passed the setting's schema.
-	const servers = (effective?.[McpServers.name] ?? {}) as Record<string, McpServerConfig>;
-	const mark = managed?.[McpServers.name];
-	const locked = mark?.lock === "locked";
+ const view = useHold(SettingsView, {});
+ const effective = useWatch(view?.effective);
+ const managed = useWatch(view?.managed);
+ const [error, setError] = useState<string | undefined>(undefined);
+ // Cast: the effective value passed the setting's schema.
+ const servers = (effective?.[McpServers.name] ?? {}) as Record<string, McpServerConfig>;
+ const mark = managed?.[McpServers.name];
+ const locked = mark?.lock === "locked";
 
-	const add = async (name: string, url: string) => {
-		setError(undefined);
-		try {
-			await view?.set({ kind: "entry", name: McpServers.name, entry: name, value: { url, auth: null } }, BACKGROUND_CONTEXT);
-		} catch (failure) {
-			if (failure instanceof PluginError) setError(failure.message);
-			else throw failure;
-		}
-	};
+ const add = async (name: string, url: string) => {
+  setError(undefined);
+  try {
+   await view?.set({ kind: "entry", name: McpServers.name, entry: name, value: { url, auth: null } }, BACKGROUND_CONTEXT);
+  } catch (failure) {
+   if (failure instanceof PluginError) setError(failure.message);
+   else throw failure;
+  }
+ };
 
-	return (
-		<section>
-			<h2>MCP servers</h2>
-			{mark && <p className="managed">Managed by {mark.orgName}{locked ? ". Only its servers are used." : ""}</p>}
-			<ul>
-				{Object.entries(servers).map(([name, server]) => (
-					<li key={name}>
-						<span>{name}</span> <code>{server.url}</code>
-						{mark?.entries.includes(name) ? <span className="lock" title={`Managed by ${mark.orgName}`} /> : <EditButtons name={name} />}
-					</li>
-				))}
-			</ul>
-			<AddServerForm disabled={locked} title={locked ? `Managed by ${mark?.orgName}` : undefined} onAdd={add} />
-			{error && <p role="alert">{error}</p>}
-		</section>
-	);
+ return (
+  <section>
+   <h2>MCP servers</h2>
+   {mark && <p className="managed">Managed by {mark.orgName}{locked ? ". Only its servers are used." : ""}</p>}
+   <ul>
+    {Object.entries(servers).map(([name, server]) => (
+     <li key={name}>
+      <span>{name}</span> <code>{server.url}</code>
+      {mark?.entries.includes(name) ? <span className="lock" title={`Managed by ${mark.orgName}`} /> : <EditButtons name={name} />}
+     </li>
+    ))}
+   </ul>
+   <AddServerForm disabled={locked} title={locked ? `Managed by ${mark?.orgName}` : undefined} onAdd={add} />
+   {error && <p role="alert">{error}</p>}
+  </section>
+ );
 }
 ```
 
-## Sharing
+### Sharing
 
 ```ts
 // PROPOSED · apps/p3/plugins/sharing/contract.ts
@@ -1412,17 +1411,17 @@ export const Share = obj({ id: str(), session: str(), invitee: str(), mode: oneO
 export const ShareRequest = obj({ session: str(), invitee: str(), mode: oneOf("read", "send") });
 
 export const Shares = local("p3.shares", {
-	version: 1,
-	params: {},
-	members: { shares: arr(Share), share: method(ShareRequest, Share), revoke: method(str()) },
+ version: 1,
+ params: {},
+ members: { shares: arr(Share), share: method(ShareRequest, Share), revoke: method(str()) },
 });
 
 /** The owner's sharing controls. */
 export const Sharing = remote("p3.sharing", {
-	version: 1,
-	params: {},
-	hostAddress: () => Server(),
-	variants: { owner: { state: { shares: arr(Share) }, methods: { share: method(ShareRequest, Share), revoke: method(str()) } } },
+ version: 1,
+ params: {},
+ hostAddress: () => Server(),
+ variants: { owner: { state: { shares: arr(Share) }, methods: { share: method(ShareRequest, Share), revoke: method(str()) } } },
 });
 ```
 
@@ -1437,87 +1436,87 @@ import { refusedBy, SettingKinds, setting } from "@p3/app/v1/settings";
 import { Share, Shares, Sharing, SharingAudience } from "./contract.ts";
 
 const ShareList = defineState("p3.shares.list", {
-	schema: obj({ shares: arr(Share) }),
-	version: 1,
-	initial: () => ({ shares: [] }),
-	persist: true,
-	checkpointWhen: () => true,
+ schema: obj({ shares: arr(Share) }),
+ version: 1,
+ initial: () => ({ shares: [] }),
+ persist: true,
+ checkpointWhen: () => true,
 });
 
 export default defineFacet<P3Principal>((host, facet) => {
-	facet.contribute(SettingKinds, [SharingAudience]);
+ facet.contribute(SettingKinds, [SharingAudience]);
 
-	host.serve(Shares, (_params, self) => {
-		const audience = setting(self, SharingAudience);
-		const radius = self.get(RadiusOrg, {});
-		const list = self.state(ShareList);
+ host.serve(Shares, (_params, self) => {
+  const audience = setting(self, SharingAudience);
+  const radius = self.get(RadiusOrg, {});
+  const list = self.state(ShareList);
 
-		// A tightened audience ends every share that no longer conforms, here and at Radius.
-		self.on(audience, async ({ value }, ctx) => {
-			for (const share of list.value.shares) {
-				if (value === "anyone") break;
-				if (value === "org" && (await radius.isMember({ email: share.invitee }, ctx))) continue;
-				await radius.revokeShare(share.id, ctx);
-				await list.change((draft) => {
-					draft.shares = draft.shares.filter((each) => each.id !== share.id);
-				}, ctx);
-			}
-		});
+  // A tightened audience ends every share that no longer conforms, here and at Radius.
+  self.on(audience, async ({ value }, ctx) => {
+   for (const share of list.value.shares) {
+    if (value === "anyone") break;
+    if (value === "org" && (await radius.isMember({ email: share.invitee }, ctx))) continue;
+    await radius.revokeShare(share.id, ctx);
+    await list.change((draft) => {
+     draft.shares = draft.shares.filter((each) => each.id !== share.id);
+    }, ctx);
+   }
+  });
 
-		return {
-			shares: self.derive([list], ([doc]) => doc.shares),
-			share: async (request, ctx) => {
-				const now = audience.value;
-				if (now === "nobody") throw refusedBy(SharingAudience, "Sessions on this Nycode cannot be shared");
-				if (now === "org" && !(await radius.isMember({ email: request.invitee }, ctx)))
-					throw refusedBy(SharingAudience, `${request.invitee} is not a member of the org; sessions can be shared with members only`);
-				// Radius checks again from the profile it signed: a modified Nycode gets the same answer.
-				const share = await radius.share(request, ctx);
-				await list.change((draft) => {
-					draft.shares.push(share);
-				}, ctx);
-				return share;
-			},
-			revoke: async (id, ctx) => {
-				await radius.revokeShare(id, ctx);
-				await list.change((draft) => {
-					draft.shares = draft.shares.filter((each) => each.id !== id);
-				}, ctx);
-			},
-		};
-	});
+  return {
+   shares: self.derive([list], ([doc]) => doc.shares),
+   share: async (request, ctx) => {
+    const now = audience.value;
+    if (now === "nobody") throw refusedBy(SharingAudience, "Sessions on this Nycode cannot be shared");
+    if (now === "org" && !(await radius.isMember({ email: request.invitee }, ctx)))
+     throw refusedBy(SharingAudience, `${request.invitee} is not a member of the org; sessions can be shared with members only`);
+    // Radius checks again from the profile it signed: a modified Nycode gets the same answer.
+    const share = await radius.share(request, ctx);
+    await list.change((draft) => {
+     draft.shares.push(share);
+    }, ctx);
+    return share;
+   },
+   revoke: async (id, ctx) => {
+    await radius.revokeShare(id, ctx);
+    await list.change((draft) => {
+     draft.shares = draft.shares.filter((each) => each.id !== id);
+    }, ctx);
+   },
+  };
+ });
 
-	host.serve(Sharing, (_params, principal, self) => {
-		if (principal.kind !== "user") throw forbidden("Only the owner shares sessions");
-		const shares = self.get(Shares, {});
-		return {
-			variant: "owner",
-			members: {
-				shares: shares.shares,
-				share: (request, ctx) => shares.share(request, ctx),
-				revoke: (id, ctx) => shares.revoke(id, ctx),
-			},
-		};
-	});
+ host.serve(Sharing, (_params, principal, self) => {
+  if (principal.kind !== "user") throw forbidden("Only the owner shares sessions");
+  const shares = self.get(Shares, {});
+  return {
+   variant: "owner",
+   members: {
+    shares: shares.shares,
+    share: (request, ctx) => shares.share(request, ctx),
+    revoke: (id, ctx) => shares.revoke(id, ctx),
+   },
+  };
+ });
 });
 ```
 
 ```ts
 // PROPOSED · Radius: POST /orgs/:org/pis/:nycode/shares (the invite endpoint behind RadiusOrg.share)
 async function createShare(request: Request): Promise<Response> {
-	const nycode = await authenticateNycode(request);                 // a short-lived token minted against the device key
-	const profile = await profiles.current(nycode.org, nycode.member, nycode.id);
-	const audience = profile.settings["p3.sharing.audience"]?.value ?? "anyone";
-	const { session, invitee, mode } = await request.json();
-	if (audience === "nobody") return refuse(403, "sharing_disabled");
-	if (audience === "org" && !(await orgs.isMember(nycode.org, invitee))) return refuse(403, "outside_org");
-	// Org-only shares need a Radius sign-in to redeem: no anonymous link, and membership is checked again at sign-in.
-	const grant = await grants.create({ nycode: nycode.id, session, invitee, mode, requireMember: audience === "org" ? nycode.org : null });
-	return Response.json(grant);
+ const nycode = await authenticateNycode(request);                 // a short-lived token minted against the device key
+ const profile = await profiles.current(nycode.org, nycode.member, nycode.id);
+ const audience = profile.settings["p3.sharing.audience"]?.value ?? "anyone";
+ const { session, invitee, mode } = await request.json();
+ if (audience === "nobody") return refuse(403, "sharing_disabled");
+ if (audience === "org" && !(await orgs.isMember(nycode.org, invitee))) return refuse(403, "outside_org");
+ // Org-only shares need a Radius sign-in to redeem: no anonymous link, and membership is checked again at sign-in.
+ const grant = await grants.create({ nycode: nycode.id, session, invitee, mode, requireMember: audience === "org" ? nycode.org : null });
+ return Response.json(grant);
 }
 ```
 
-## Acme's own plugin
+### Acme's own plugin
 
 ```ts
 // PROPOSED · github.com/acme/p3-deploy, contract.ts. Written by Acme's developers; nothing in it knows about orgs.
@@ -1530,9 +1529,9 @@ export const DeployTarget = obj({ host: str(), branch: str(), approval: oneOf("n
 export const DeployTargets = defineSetting("deploy.targets", map(DeployTarget), { merge: "entries", initial: {} });
 
 export const Deployer = local("acme.deployer", {
-	version: 1,
-	params: {},
-	members: { targets: map(DeployTarget), deploy: method(obj({ target: str(), ref: str() }), str()) },
+ version: 1,
+ params: {},
+ members: { targets: map(DeployTarget), deploy: method(obj({ target: str(), ref: str() }), str()) },
 });
 ```
 
@@ -1545,26 +1544,26 @@ import { SettingKinds, setting } from "@p3/app/v1/settings";
 import { Deployer, DeployTargets } from "./contract.ts";
 
 export default defineFacet<P3Principal>((host, facet) => {
-	facet.contribute(SettingKinds, [DeployTargets]);
-	host.serve(Deployer, (_params, self) => {
-		const targets = setting(self, DeployTargets);
-		return {
-			targets,
-			deploy: async ({ target, ref }, ctx) => {
-				const chosen = targets.value[target];
-				if (chosen === undefined) throw new PluginError("unknown_target", `No deploy target ${target}`);
-				return startDeploy(chosen, ref, ctx);   // asks for a review first when chosen.approval is "review"
-			},
-		};
-	});
+ facet.contribute(SettingKinds, [DeployTargets]);
+ host.serve(Deployer, (_params, self) => {
+  const targets = setting(self, DeployTargets);
+  return {
+   targets,
+   deploy: async ({ target, ref }, ctx) => {
+    const chosen = targets.value[target];
+    if (chosen === undefined) throw new PluginError("unknown_target", `No deploy target ${target}`);
+    return startDeploy(chosen, ref, ctx);   // asks for a review first when chosen.approval is "review"
+   },
+  };
+ });
 });
 ```
 
-## Eight traces
+### Eight traces
 
 Each trace starts with what Dana or her agent does and ends with what they see. The line that decides is named.
 
-### (i) Dana clicks "Add MCP server"
+#### (i) Dana clicks "Add MCP server"
 
 :::sequence animate | The settings page draws the lock from the managed marks; `set` refuses even when the page is behind.
 actor page "settings page" "Dana's browser"
@@ -1596,7 +1595,7 @@ page -> page: show the alert
 4. The error crosses the link as code, message and details (Chord sends nothing else), and the page rethrows it as a
    `PluginError`. `add` shows the message under the form: **Managed by Acme: mcp.servers is locked.**
 
-### (ii) The agent calls `mcp_add_server`
+#### (ii) The agent calls `mcp_add_server`
 
 Dana asks: "connect the GitHub MCP server". The model calls `mcp_add_server({ name: "github", url: "…" })`.
 
@@ -1614,7 +1613,7 @@ The model answers Dana that Acme manages the MCP servers. If it tries `bash` ins
 none (MCP servers are a setting, not a file), and with the lock-down of chapter VI its shell runs in a sandbox that sees
 only Acme's allowed folders, not the Nycode's data directory.
 
-### (iii) Acme's Jira entry appears, connects, and cannot be edited
+#### (iii) Acme's Jira entry appears, connects, and cannot be edited
 
 1. At the first sync `OrgGate` writes revision 42 as the cache; `gate` turns `ready`.
 2. `Settings.effective` recomputes: `effectiveOf` for `mcp.servers` with `lock: "locked"` returns Acme's record, `{
@@ -1629,7 +1628,7 @@ only Acme's allowed folders, not the Nycode's data directory.
    same write: `Object.hasOwn(managedEntries(managed), "jira")`, with "Managed by Acme: the entry jira of
    mcp.servers". Dana could still add `github` beside it.
 
-### (iv) Dana installs plugins
+#### (iv) Dana installs plugins
 
 **An allowed optional plugin.** The plugins page lists the catalog from `PluginsView.catalog`: `acme-reviews`,
 "available", from Acme. Dana clicks Install.
@@ -1655,7 +1654,7 @@ only Acme's allowed folders, not the Nycode's data directory.
 3. And if someone put it into the org root under a catalog name? Its hash does not match: `recheck` drops it from
    `verified`, and `admits` refuses it.
 
-### (v) The agent writes a plugin
+#### (v) The agent writes a plugin
 
 Dana asks for "a small plugin that shows the weather in the sidebar". The agent calls the plugin tool `plugin_write({
 plugin: "weather", path: "web.tsx", content: "…" })`.
@@ -1669,7 +1668,7 @@ plugin: "weather", path: "web.tsx", content: "…" })`.
    result lists `weather: left out: plugins written on this Nycode do not load (managed by Acme)`. With the lock-down, the
    write itself fails: the member root belongs to the Nycode's service user and is in no sandbox's folders.
 
-### (vi) Dana shares a session with an outside email
+#### (vi) Dana shares a session with an outside email
 
 Dana opens the share sheet of a session and types `sam@partner.example`.
 
@@ -1682,7 +1681,7 @@ Dana opens the share sheet of a session and types `sam@partner.example`.
    `radius.revokeShare` for every invitee who is not a member. Radius also ends such grants itself when the profile
    changes, so a Nycode that is offline at that moment does not keep them alive.
 
-### (vii) Acme removes Linear, live
+#### (vii) Acme removes Linear, live
 
 Acme's admin deletes the Linear row and saves. Radius signs revision 43.
 
@@ -1699,7 +1698,7 @@ Acme's admin deletes the Linear row and saves. Radius signs revision 43.
 
 The page's MCP section loses its Linear row in the same second, because it watches the same `effective` value.
 
-### (viii) Acme locks its own plugin's setting
+#### (viii) Acme locks its own plugin's setting
 
 `acme-deploy` declares `deploy.targets` and reads it with `setting(self, DeployTargets)`. Its authors wrote the
 settings page form for it, as for any setting; they never mention orgs.
@@ -1717,12 +1716,12 @@ The plugin did one thing: it kept its configuration as a setting. That is the wh
 and orgs. A plugin that keeps its targets in a private file instead would escape the lock; Acme's answer is not to
 admit it.
 
-# Guardrails and Walls {#trust lede="Who this stops, who it does not, and what Radius enforces whatever the Nycode does."}
+## Guardrails and Walls {#trust lede="Who this stops, who it does not, and what Radius enforces whatever the Nycode does."}
 
 Every check in the Nycode runs in the Nycode's process, as the Nycode's Unix user. That decides what it can stop. The design is
 honest about it: in the Nycode, managed settings are a guardrail; where Radius sits in the path, they are a wall.
 
-## Three adversaries
+### Three adversaries
 
 **Dana's agent** is the main target: prompt injection or plain sloppiness. Its ordinary means are the settings tool,
 the plugin tools, the share tool and file edits. `Settings.set` refuses locked settings. The base's install path
@@ -1741,7 +1740,7 @@ without knowing it.
 enroll. On an Org Device she is held as far as her agent is. Anything that must hold against a determined member is
 enforced at Radius.
 
-## What is real
+### What is real
 
 | Acme wants | Nycode-side check | Real at Radius |
 | --- | --- | --- |
@@ -1763,7 +1762,7 @@ profile, and an offline Nycode can be given an older signed profile it was once 
 at the price of a Nycode that locks itself after that long without the server.
 :::
 
-# Locking Down the Machine {#lockdown lede="How a managed Nycode holds against a member or an agent with a shell: a signed install, a service user, tools only in sandboxes, execution control, a key Radius checks, and restriction plugins the org picks."}
+## Locking Down the Machine {#lockdown lede="How a managed Nycode holds against a member or an agent with a shell: a signed install, a service user, tools only in sandboxes, execution control, a key Radius checks, and restriction plugins the org picks."}
 
 Chapter V ends at one line: `bash` under the Nycode's Unix user defeats every check in the Nycode. On a personal Nycode that line
 is fine, it is the decided trust boundary. On an Org Device it is the first thing a curious agent finds. Dana's agent
@@ -1775,7 +1774,7 @@ own, from files nobody else can write, and the agent's tools run in sandboxes th
 never as the Nycode's user and never as Dana's. Five pieces do that, and a sixth lets Acme narrow what members can do
 further. Each stops some adversaries and not others; the table at the end says which.
 
-## "Can't I just patch out the check?"
+### "Can't I just patch out the check?"
 
 Armin asked it on 2026-11-13: "in practice surely the only way to enforce a lock down status is after user signs in
 with their org? otherwise i just patch out that check". The owner's answer: "not if nycode runs as a different provisioned
@@ -1808,7 +1807,7 @@ That is why Org Devices give members no root, and why laptops in the MDM's care 
 Measured boot (a TPM attesting the system's state) could let Radius notice a modified machine; it is not part of this
 design.
 
-## (a) One signed executable in a system location
+### (a) One signed executable in a system location
 
 The Nycode is installed by the machine's admin (on a laptop: the MDM, the tool an IT department uses to push software and
 settings to company machines) into a directory only an administrator can write: `/opt/p3` on Linux,
@@ -1830,8 +1829,8 @@ read and run it, not change it.
 **What p3 needs is different.** p3's server is a Chord app, and the kit depends on Node in ways the coding agent does
 not: the store uses `node:sqlite`; session workers are separate Node processes started with `child_process.fork` and
 advanced serialization (`packages/chord/src/node/workers/process.ts`); plugin builds call esbuild, which is a native
-executable of its own (`packages/chord/src/node/plugins/build.ts`); installs run `git`, `tar` and `npm`
-(`packages/chord/src/node/plugins/install.ts`). So p3's executable is a Node single executable application (Node's
+executable of its own (`packages/chord/src/node/plugins/scripts/build.ts`); installs run `git`, `tar` and `npm`
+(`packages/chord/src/node/plugins/sources/install.ts`). So p3's executable is a Node single executable application (Node's
 own mechanism: one Node binary with the bundled server injected into it), and it does not travel alone either:
 
 | File in `/opt/p3/bin` | Why it is separate | Signed |
@@ -1851,7 +1850,7 @@ directory, where the service user could replace it.
 On macOS the four files are signed with a Developer ID and the package is notarized; on Windows they carry
 Authenticode signatures. Signing is what lets (d) tell this Nycode from a patched copy.
 
-## (b) The Nycode runs as a service under its own user
+### (b) The Nycode runs as a service under its own user
 
 Each member's Nycode is a system service with a Unix user (a Windows service account) of its own, created by the root
 setup when Dana's Nycode is created:
@@ -1867,7 +1866,7 @@ The profile cache, the Radius token and both plugin roots now belong to `p3-dana
 them, and neither can anything running as Dana: her shell, her editor.
 
 **How Dana's clients sign in.** The kit already has the pieces: device sign-ins, the owner token file (a device
-sign-in of the owner, mode 0600, `ownerTokenFile` in `packages/chord/src/node/app/owner.ts`), and one-time owner links
+sign-in of the owner, mode 0600, `ownerTokenFile` in `packages/chord/src/node/app/auth/owner.ts`), and one-time owner links
 for the browser. Only where the token lives changes:
 
 - When the root setup creates the Nycode, it writes `~dana/.p3/nycode.json`, owner `dana`, mode 0600: `{ "url":
@@ -1888,7 +1887,7 @@ credentials (`SO_PEERCRED`, `LOCAL_PEERCRED`), and the kit listens on TCP only (
 The token file gives the same guarantee through the file system: only Dana can read it. Her agent can read it too,
 and that is fine: it then talks to the Nycode as the owner, and the owner is held by the locks.
 
-## (c) The agent's tools run only in sandboxes
+### (c) The agent's tools run only in sandboxes
 
 A Nycode running as `p3-dana` that runs `bash` in its own process would hand `p3-dana`'s rights to the agent, and the
 service user would protect nothing. Running the tools as Dana instead (a sudo rule that lets `p3-dana` start `nycode-env`
@@ -1927,14 +1926,14 @@ import { defineSetting } from "@p3/app/v1/settings";
 
 /** Which kinds of environment sessions may use. `local` is the Nycode's own process user. */
 export const EnvironmentKinds = defineSetting("environments.kinds", arr(oneOf("local", "ssh", "sandbox")), {
-	merge: "value",
-	initial: ["local", "ssh", "sandbox"],
+ merge: "value",
+ initial: ["local", "ssh", "sandbox"],
 });
 
 /** The host folders a sandbox may mount, and whether writable; a mount must be inside one of them. */
 export const SandboxFolders = defineSetting("sandbox.folders", arr(obj({ path: str(), writable: bool() })), {
-	merge: "value",
-	initial: [{ path: "~", writable: true }],
+ merge: "value",
+ initial: [{ path: "~", writable: true }],
 });
 
 /** The hosts sandboxes may reach over HTTP(S) (`*` wildcards), passed to Gondolin's `createHttpHooks`. */
@@ -1961,37 +1960,37 @@ starts:
 ```ts
 // PROPOSED · @earendil/p3-environments, server.ts (excerpt). Chord API: host.serve, self.on, setting(), refusedBy.
 host.serve(Environments, (_params, self) => {
-	const kinds = setting(self, EnvironmentKinds);
-	const folders = setting(self, SandboxFolders);
-	const hosts = setting(self, SandboxHosts);
-	const list = self.state(EnvironmentList);
+ const kinds = setting(self, EnvironmentKinds);
+ const folders = setting(self, SandboxFolders);
+ const hosts = setting(self, SandboxHosts);
+ const list = self.state(EnvironmentList);
 
-	// A tightened profile stops every running sandbox whose kind or folders no longer conform.
-	self.on(self.derive([kinds, folders], (values) => values), async ({ value: [allowedKinds, allowed] }, ctx) => {
-		for (const env of list.value.envs) {
-			if (allowedKinds.includes(env.kind) && (env.kind !== "sandbox" || mountsAllowed(env.mounts, allowed))) continue;
-			await stopEnvironment(env.name, ctx);   // calls in flight end like a disconnect
-		}
-	});
+ // A tightened profile stops every running sandbox whose kind or folders no longer conform.
+ self.on(self.derive([kinds, folders], (values) => values), async ({ value: [allowedKinds, allowed] }, ctx) => {
+  for (const env of list.value.envs) {
+   if (allowedKinds.includes(env.kind) && (env.kind !== "sandbox" || mountsAllowed(env.mounts, allowed))) continue;
+   await stopEnvironment(env.name, ctx);   // calls in flight end like a disconnect
+  }
+ });
 
-	return {
-		envs: self.derive([list, kinds], ([doc, allowedKinds]) => doc.envs.filter((env) => allowedKinds.includes(env.kind))),
-		create: async (config, ctx) => {
-			if (!kinds.value.includes(config.kind)) throw refusedBy(EnvironmentKinds, `Environments of kind ${config.kind} are not allowed`);
-			if (config.kind === "sandbox") {
-				// Real paths: a symlink inside an allowed folder must not lead out of it.
-				for (const mount of config.mounts) {
-					const where = await realHostPath(mount.host);
-					const rule = folders.value.find((folder) => isInside(where, expand(folder.path)));
-					if (rule === undefined) throw refusedBy(SandboxFolders, `${mount.host} may not be mounted into a sandbox`);
-					if (!mount.readonly && !rule.writable) throw refusedBy(SandboxFolders, `${mount.host} may only be mounted read-only`);
-				}
-			}
-			await list.change((draft) => { draft.envs.push(config); }, ctx);
-		},
-		// Starting a sandbox passes the effective hosts, never the config's own list: Acme's list wins.
-		start: (name, ctx) => startSandbox(name, { allowHosts: hosts.value }, ctx),
-	};
+ return {
+  envs: self.derive([list, kinds], ([doc, allowedKinds]) => doc.envs.filter((env) => allowedKinds.includes(env.kind))),
+  create: async (config, ctx) => {
+   if (!kinds.value.includes(config.kind)) throw refusedBy(EnvironmentKinds, `Environments of kind ${config.kind} are not allowed`);
+   if (config.kind === "sandbox") {
+    // Real paths: a symlink inside an allowed folder must not lead out of it.
+    for (const mount of config.mounts) {
+     const where = await realHostPath(mount.host);
+     const rule = folders.value.find((folder) => isInside(where, expand(folder.path)));
+     if (rule === undefined) throw refusedBy(SandboxFolders, `${mount.host} may not be mounted into a sandbox`);
+     if (!mount.readonly && !rule.writable) throw refusedBy(SandboxFolders, `${mount.host} may only be mounted read-only`);
+    }
+   }
+   await list.change((draft) => { draft.envs.push(config); }, ctx);
+  },
+  // Starting a sandbox passes the effective hosts, never the config's own list: Acme's list wins.
+  start: (name, ctx) => startSandbox(name, { allowHosts: hosts.value }, ctx),
+ };
 });
 ```
 
@@ -2025,7 +2024,7 @@ virtualization must be available (on a cloud Org Device that means nested virtua
 `/dev/kvm`), every sandbox is a VM with its own memory, and a Mac developer's local toolchain is not inside the VM.
 Dana's own terminal work is unaffected: only the agent's tools are sandboxed.
 
-## (d) Execution control
+### (d) Execution control
 
 (a) to (c) protect the managed Nycode. They do not stop Dana from running a different Nycode: a patched copy of the binary,
 or nycode from source, as her own user, with her own provider keys. Execution control is the MDM's job, not the Nycode's:
@@ -2040,7 +2039,7 @@ Execution control has a hard limit on developer machines: it stops a patched `p3
 an interpreter Dana needs for her work (`node`, `python`). That is why (e) matters more: a copy that runs gets nothing
 from Acme.
 
-## (e) A device-bound key
+### (e) A device-bound key
 
 At enrollment the Nycode asks `p3-devkey` to create a key that cannot leave the machine: in the Secure Enclave on macOS
 (P-256, the only curve it offers), in the TPM 2.0 on Linux and Windows (`/dev/tpmrm0`, the Windows Platform Crypto
@@ -2067,7 +2066,7 @@ Linux the TPM device is opened by the service, in the `tss` group; Dana is not).
 For Dec 18 a simpler form is enough: a key file in the data directory, mode 0600, owner `p3-dana`. It stops Dana and
 her agent (they cannot read it) but not root, which could copy it; the TPM form stops the copy too.
 
-## Restriction plugins
+### Restriction plugins
 
 Some limits are not about configuration but about what the agent may do: never call a tool that deletes Linear
 issues, never export a session, require a review before a deploy. These are plugins too, and Acme picks them in Radius
@@ -2096,17 +2095,17 @@ import { defineExtension, hook, ToolTask } from "@nycode/durable";
 
 /** Blocks every tool whose name matches the effective `toolRules.blocked`, in every session. */
 export function toolRules(blocked: () => readonly string[]) {
-	return defineExtension({
-		name: "tool-rules",
-		hooks: [
-			hook(ToolTask, {
-				beforeTool: (call) => {
-					const rule = blocked().find((pattern) => matches(pattern, call.name));
-					return rule === undefined ? {} : { block: `Blocked by the setting toolRules.blocked (${rule})` };
-				},
-			}),
-		],
-	});
+ return defineExtension({
+  name: "tool-rules",
+  hooks: [
+   hook(ToolTask, {
+    beforeTool: (call) => {
+     const rule = blocked().find((pattern) => matches(pattern, call.name));
+     return rule === undefined ? {} : { block: `Blocked by the setting toolRules.blocked (${rule})` };
+    },
+   }),
+  ],
+ });
 }
 ```
 
@@ -2115,7 +2114,7 @@ start and cannot be edited (`admit` and the hash). And its extension must apply 
 session's own selection says, which the base has to provide: a harness registry of **required extensions**, filled
 only by plugins from the org root. Without that, a session that does not select the extension would escape it.
 
-## Which piece stops whom
+### Which piece stops whom
 
 | Piece | Dana's agent | Dana with a shell | Dana with admin rights | A third-party plugin |
 | --- | --- | --- | --- | --- |
@@ -2133,7 +2132,7 @@ is held by (a), (b), (d) for binaries, and (e). A member with admin rights is he
 not even by (e), which then only stops copies to other machines. A third-party plugin is held only by the plugin list
 and Radius.
 
-## What Dec 18 needs, and what waits for laptops
+### What Dec 18 needs, and what waits for laptops
 
 **Dec 18, Linux Org Devices:**
 
@@ -2155,7 +2154,7 @@ Windows, where Gondolin lists no support, has no sandbox-only mode yet; the Secu
 key; installs from complete, hashed plugin artifacts without `npm` and `git`; and execution control, which is the
 MDM's, configured by the org.
 
-# When Things Fail {#failures lede="Every failure the consultations found, and what the Nycode does."}
+## When Things Fail {#failures lede="Every failure the consultations found, and what the Nycode does."}
 
 The rule behind every row: a failure never makes an enrolled Nycode unmanaged, and never opens what the last good profile
 closed.
@@ -2183,13 +2182,13 @@ closed.
 | A copy of the Nycode's data and token on another machine | gets no Radius token: it cannot prove the device key | Org models, MCP credentials, relay and peers stay closed to it (chapter VI, (e)). |
 | Root, or an admitted plugin | ignores everything | Root is the admin; admitting a plugin is the trust decision. |
 
-# What the Base Needs Now {#now lede="What p3 must build before any org exists, and what waits for December 18."}
+## What the Base Needs Now {#now lede="What p3 must build before any org exists, and what waits for December 18."}
 
 The org machinery itself is small and late: an enrollment reader, a client, a gate page. What is expensive to add later
 is the shape it relies on: that every piece of configuration is a declared setting with one write path, and that every
 place that starts a session or loads a plugin asks one gate. With no org, all of it is one store and a constant.
 
-## Now, for December 1
+### Now, for December 1
 
 1. **One settings mechanism.** `defineSetting`, `SettingKinds`, the `Settings` store with `set` as the only write path,
    and `setting(self, token)` for readers. No plugin JSON files like p2's `mcp.json` and `models.json`: MCP servers,
@@ -2207,7 +2206,7 @@ place that starts a session or loads a plugin asks one gate. With no org, all of
 6. **Credentials by reference.** Setting values name credentials (`auth: { radius: "jira" }`) and never contain them
    (base inventory #13).
 
-## For December 18
+### For December 18
 
 - The enrollment reader and its fixed path; `readStart` in the start script.
 - `OrgGate`, `OrgClient`, the profile cache and the gate page ("Connect to Acme", the reason, sign-in).
@@ -2221,7 +2220,7 @@ place that starts a session or loads a plugin asks one gate. With no org, all of
   required-extensions registry, the client token file in the member's home, and the key-file form of the device key.
   The single signed executable, launchd and Windows services, hardware keys and execution control wait for laptops.
 
-# What It Cannot Do {.epilogue lede="The limits of managed settings, and the decisions still open."}
+## What It Cannot Do {.epilogue lede="The limits of managed settings, and the decisions still open."}
 
 Managed settings lock configuration. That covers what Acme asked for: provisioning, closed lists, audiences, approved
 plugins. It does not cover everything, and the limits are deliberate.
@@ -2238,7 +2237,7 @@ plugins. It does not cover everything, and the limits are deliberate.
 - **Running without the org server.** A new enrolled Nycode does nothing before its first sync, by design.
 - **One Nycode in two orgs.** The enrollment file names one.
 
-## Decisions needed
+### Decisions needed
 
 1. **Who holds the org key.** The admin in the browser (Radius cannot forge profiles; key loss and rotation are the
    org's problem), or Radius per org (simpler; a compromised Radius can push code). Recommended: Radius for December 18,

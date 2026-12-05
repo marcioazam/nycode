@@ -44,7 +44,7 @@ import {
 	unsafe,
 } from "@nycode/schema";
 import { Type } from "typebox";
-import { MCP_EXPOSURE_ALIASES, MCP_EXPOSURES, type McpExposure } from "./mcp-servers.ts";
+import { MCP_EXPOSURE_ALIASES, MCP_EXPOSURES, type McpExposure } from "./mcp/mcp-servers.ts";
 
 // A record over McpExposure, so a new exposure does not compile without its description.
 const EXPOSURE_DESCRIPTIONS: Readonly<Record<McpExposure, string>> = {

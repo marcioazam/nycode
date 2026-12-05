@@ -1,0 +1,16 @@
+packages/ai/test/lazy-module-load.test.ts	packages/ai/test/entry-points/lazy-module-load.test.ts
+packages/ai/test/models-entry.test.ts	packages/ai/test/entry-points/models-entry.test.ts
+packages/ai/test/compat-env.test.ts	packages/ai/test/entry-points/compat-env.test.ts
+packages/ai/test/models-runtime.test.ts	packages/ai/test/models/models-runtime.test.ts
+packages/ai/test/model-types.test.ts	packages/ai/test/models/model-types.test.ts
+packages/ai/test/images-models.test.ts	packages/ai/test/models/images-models.test.ts
+packages/ai/test/classifier-models.test.ts	packages/ai/test/models/classifier-models.test.ts
+packages/ai/test/model-catalog-types.test.ts	packages/ai/test/models/model-catalog-types.test.ts
+packages/ai/test/bounded-body-and-models-identity.test.ts	packages/ai/test/models/bounded-body-and-models-identity.test.ts
+packages/ai/test/supports-xhigh.test.ts	packages/ai/test/models/thinking-levels/supports-xhigh.test.ts
+packages/ai/test/max-thinking.test.ts	packages/ai/test/models/thinking-levels/max-thinking.test.ts
+packages/ai/test/telemetry.test.ts	packages/ai/test/telemetry/telemetry.test.ts
+packages/ai/test/telemetry-options.test.ts	packages/ai/test/telemetry/telemetry-options.test.ts
+packages/ai/test/sanitize-error.test.ts	packages/ai/test/telemetry/sanitize-error.test.ts
+packages/ai/test/images.test.ts	packages/ai/test/images/images.test.ts
+packages/ai/test/provider-error-body-passthrough.test.ts	packages/ai/test/images/provider-error-body-passthrough.test.ts

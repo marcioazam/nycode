@@ -8,14 +8,14 @@
  */
 import { isImageLine } from "@nycode/tui";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { BashExecutionComponent } from "../../modes/interactive/components/bash-execution.ts";
-import { BranchSummaryMessageComponent } from "../../modes/interactive/components/branch-summary-message.ts";
-import { CompactionSummaryMessageComponent } from "../../modes/interactive/components/compaction-summary-message.ts";
-import { CustomMessageComponent } from "../../modes/interactive/components/custom-message.ts";
-import { DynamicBorder } from "../../modes/interactive/components/dynamic-border.ts";
-import { SkillInvocationMessageComponent } from "../../modes/interactive/components/skill-invocation-message.ts";
-import { ToolExecutionComponent } from "../../modes/interactive/components/tool-execution.ts";
-import { UserMessageComponent } from "../../modes/interactive/components/user-message.ts";
+import { BranchSummaryMessageComponent } from "../../modes/interactive/components/messages/branch-summary-message.ts";
+import { CompactionSummaryMessageComponent } from "../../modes/interactive/components/messages/compaction-summary-message.ts";
+import { CustomMessageComponent } from "../../modes/interactive/components/messages/custom-message.ts";
+import { SkillInvocationMessageComponent } from "../../modes/interactive/components/messages/skill-invocation-message.ts";
+import { UserMessageComponent } from "../../modes/interactive/components/messages/user-message.ts";
+import { BashExecutionComponent } from "../../modes/interactive/components/tool-output/bash-execution.ts";
+import { ToolExecutionComponent } from "../../modes/interactive/components/tool-output/tool-execution.ts";
+import { DynamicBorder } from "../../modes/interactive/components/widgets/dynamic-border.ts";
 import {
 	type ContainerLike,
 	type Embrulhavel,

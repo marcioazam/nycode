@@ -95,15 +95,17 @@ export interface QuestionSpec {
 /** Normalize either accepted shape into the list of questions to ask. */
 export function questionList(params: Partial<QuestionSpec> & { questions?: QuestionSpec[] }): QuestionSpec[] {
 	if (params.questions && params.questions.length > 0) return params.questions;
-	if (typeof params.question === "string")
+	if (typeof params.question === "string") {
+		const header = shortHeader(params.header);
 		return [
 			{
 				question: params.question,
-				header: shortHeader(params.header),
+				...(header !== undefined ? { header } : {}),
 				options: params.options ?? [],
-				multiSelect: params.multiSelect,
+				...(params.multiSelect !== undefined ? { multiSelect: params.multiSelect } : {}),
 			},
 		];
+	}
 	return [];
 }
 
@@ -131,10 +133,15 @@ export function readSelectedIndices(answer: QuestionAnswer | undefined): readonl
 /** Fallback matcher for legacy comma-joined multi-select answers when `selectedIndices` is absent. */
 export function matchMultiSelectIndices(labels: readonly string[], rawAnswer: string): Set<number> {
 	if (rawAnswer === "") return new Set();
+	const failed = new Set<string>();
 	const search = (start: number, pos: number, chosen: number[]): number[] | undefined => {
-		if (pos === rawAnswer.length) return chosen;
+		if (pos === rawAnswer.length && chosen.length > 0) return chosen;
+		const key = `${start}:${pos}:${chosen.length === 0 ? 0 : 1}`;
+		if (failed.has(key)) return undefined;
 		for (let i = start; i < labels.length; i++) {
-			const piece = pos === 0 ? labels[i]! : `, ${labels[i]!}`;
+			const label = labels[i];
+			if (label === undefined) continue;
+			const piece = chosen.length === 0 ? label : `, ${label}`;
 			if (rawAnswer.startsWith(piece, pos)) {
 				chosen.push(i);
 				const found = search(i + 1, pos + piece.length, chosen);
@@ -142,6 +149,7 @@ export function matchMultiSelectIndices(labels: readonly string[], rawAnswer: st
 				chosen.pop();
 			}
 		}
+		failed.add(key);
 		return undefined;
 	};
 	const exact = search(0, 0, []);

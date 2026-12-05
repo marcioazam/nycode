@@ -83,7 +83,7 @@ export function forcedPluginStyle(styles: OutputStyle[]): OutputStyle | undefine
 
 /** The last line of Nycode's default coding instructions. Everything after it (append
  * text, project context, skills, cwd, other extensions' additions) survives a style
- * replacement. Tracks Nycode's dist/core/system-prompt.js; a canary test pins it. */
+ * replacement. Tracks Nycode's dist/core/prompts/system-prompt.js; a canary test pins it. */
 export const CODING_BASE_MARKER =
 	"- Before implementing harness changes, read the relevant docs and examples in full, following related cross-references.";
 /** The same line on hosts before upstream 1.5, which peerDependencies still admit. */

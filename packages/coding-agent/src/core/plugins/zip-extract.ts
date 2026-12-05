@@ -50,8 +50,10 @@ const CRC32_TABLE = (() => {
 
 export function crc32(data: Buffer): number {
 	let crc = 0xffffffff;
-	for (let i = 0; i < data.length; i++) {
-		crc = CRC32_TABLE[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
+	for (const byte of data) {
+		const entry = CRC32_TABLE[(crc ^ byte) & 0xff];
+		if (entry === undefined) continue;
+		crc = entry ^ (crc >>> 8);
 	}
 	return (crc ^ 0xffffffff) >>> 0;
 }
@@ -111,11 +113,9 @@ function assertSafeEntryPath(rawName: string, destRoot: string): string {
 function assertNoSymlinkAncestors(destRoot: string, targetPath: string): void {
 	let current = targetPath;
 	while (current !== destRoot && current.length > destRoot.length) {
-		if (fs.existsSync(current)) {
-			const stat = fs.lstatSync(current);
-			if (stat.isSymbolicLink()) {
-				throw new Error(`Refusing to extract through symlink: "${current}"`);
-			}
+		const stat = fs.lstatSync(current, { throwIfNoEntry: false });
+		if (stat?.isSymbolicLink()) {
+			throw new Error(`Refusing to extract through symlink: "${current}"`);
 		}
 		const parent = path.dirname(current);
 		if (parent === current) break;
@@ -144,11 +144,12 @@ export function extractZipSafe(zipBuffer: Buffer, destDir: string, options: ZipE
 	}
 
 	const extractedFiles: string[] = [];
+	const cdEnd = cdOffset + cdSize;
 	let totalBytes = 0;
 	let cursor = cdOffset;
 
 	for (let i = 0; i < totalEntries; i++) {
-		if (cursor + 46 > zipBuffer.length || zipBuffer.readUInt32LE(cursor) !== SIG_CENTRAL) {
+		if (cursor + 46 > cdEnd || zipBuffer.readUInt32LE(cursor) !== SIG_CENTRAL) {
 			throw new Error("Invalid ZIP archive: corrupt central directory header");
 		}
 		const method = zipBuffer.readUInt16LE(cursor + 10);
@@ -161,8 +162,12 @@ export function extractZipSafe(zipBuffer: Buffer, destDir: string, options: ZipE
 		const externalAttr = zipBuffer.readUInt32LE(cursor + 38);
 		const localHeaderOffset = zipBuffer.readUInt32LE(cursor + 42);
 
+		const entryEnd = cursor + 46 + nameLength + extraLength + commentLength;
+		if (entryEnd > cdEnd) {
+			throw new Error("Invalid ZIP archive: central directory entry extends past central directory");
+		}
 		const rawName = zipBuffer.subarray(cursor + 46, cursor + 46 + nameLength).toString("utf-8");
-		cursor += 46 + nameLength + extraLength + commentLength;
+		cursor = entryEnd;
 
 		// Reject symlink entries
 		const unixMode = (externalAttr >>> 16) & UNIX_IFMT;
@@ -179,10 +184,13 @@ export function extractZipSafe(zipBuffer: Buffer, destDir: string, options: ZipE
 		}
 
 		const targetPath = assertSafeEntryPath(rawName, destRoot);
-		if (rawName.endsWith("/")) {
+		if (rawName.endsWith("/") || rawName.endsWith("\\")) {
 			assertNoSymlinkAncestors(destRoot, targetPath);
 			fs.mkdirSync(targetPath, { recursive: true });
 			continue;
+		}
+		if (targetPath === destRoot) {
+			throw new Error(`Unsafe ZIP entry resolves to archive root: "${rawName}"`);
 		}
 
 		if (localHeaderOffset + 30 > zipBuffer.length || zipBuffer.readUInt32LE(localHeaderOffset) !== SIG_LOCAL) {

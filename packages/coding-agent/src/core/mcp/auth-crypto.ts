@@ -3,7 +3,7 @@
 // fails closed. A plaintext file is still read, and the next write encrypts it. Without the key nothing changes.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import type { AuthOperationOptions } from "@nycode/ai";
-import type { AuthStorageBackend, LockResult } from "../auth-storage.ts";
+import type { AuthStorageBackend, LockResult } from "../auth/auth-storage.ts";
 
 /** The stored form of the encrypted store. */
 export interface EncryptedAuthStore {
@@ -78,14 +78,15 @@ export function sealAuthStore(plaintext: string, key: Buffer, aad: Buffer): stri
 export function openAuthStore(stored: string, key: Buffer, aad: Buffer): string {
 	const envelope = parseEnvelope(stored);
 	if (envelope === undefined) return stored;
-	const tag = Buffer.from(envelope.tagBase64, "base64");
-	// A short tag would let a forged ciphertext pass: only the full 16-byte GCM tag is accepted.
-	const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(envelope.ivBase64, "base64"), {
-		authTagLength: GCM_TAG_BYTES,
-	});
-	decipher.setAAD(aad);
 	try {
-		if (tag.length !== GCM_TAG_BYTES) throw new Error("bad tag length");
+		const iv = Buffer.from(envelope.ivBase64, "base64");
+		const tag = Buffer.from(envelope.tagBase64, "base64");
+		// Only the canonical 12-byte IV and full 16-byte GCM tag are accepted.
+		if (iv.length !== IV_BYTES || tag.length !== GCM_TAG_BYTES) throw new Error("bad envelope parameters");
+		const decipher = createDecipheriv("aes-256-gcm", key, iv, {
+			authTagLength: GCM_TAG_BYTES,
+		});
+		decipher.setAAD(aad);
 		decipher.setAuthTag(tag);
 		return Buffer.concat([
 			decipher.update(Buffer.from(envelope.ciphertextBase64, "base64")),

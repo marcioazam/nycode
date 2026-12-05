@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Changing Code · Together: build a shared todo app with Chord</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="../the-app/languages.html">&larr; Languages</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="export.html">Moving a List &rarr;</a></nav>
+<section class="chapter" id="reload"><header class="opener"><div class="numeral">IX</div><h2>Changing Code</h2><p class="lede">An edit while Ada is connected: the watcher marks, applyChanges rolls out, every object takes its fate.</p></header>
+<p class="dropcap">Ada typed &quot;  tea  &quot; with spaces, and a blank todo should be refused like an empty one. The fix is one line of the lists
+plugin&#39;s worker facet: the view trims the text before the store sees it. Step 9 makes the edit in the running app&#39;s
+copy of the plugins, as an editor or an agent would, and applies it:</p>
+<!-- quote: main.ts -->
+<pre><code><span class="tk-k">const</span> BEFORE = <span class="tk-s">"add: (text: string, ctx: Ctx) =&gt; store.add({ text, by }, ctx),"</span>;
+<span class="tk-k">const</span> AFTER = <span class="tk-s">"add: (text: string, ctx: Ctx) =&gt; store.add({ text: text.trim(), by }, ctx),"</span>;
+<span class="tk-k">const</span> workerFile = <span class="tk-f">join</span>(root, <span class="tk-s">"lists"</span>, <span class="tk-s">"worker.ts"</span>);
+<span class="tk-k">await</span> <span class="tk-f">writeFile</span>(workerFile, (<span class="tk-k">await</span> <span class="tk-f">readFile</span>(workerFile, <span class="tk-s">"utf8"</span>)).<span class="tk-f">replace</span>(BEFORE, AFTER));
+<span class="tk-k">await</span> <span class="tk-f">until</span>(() =&gt; app.plugins.state.value.dirty.<span class="tk-f">includes</span>(<span class="tk-s">"@todo/lists"</span>));
+<span class="tk-k">const</span> applied = <span class="tk-k">await</span> app.<span class="tk-f">applyChanges</span>(context);
+console.<span class="tk-f">log</span>(<span class="tk-s">"9. lists changed, rolled out to:"</span>, applied.steps.<span class="tk-f">map</span>(({ name }) =&gt; name).<span class="tk-f">join</span>(<span class="tk-s">", "</span>));
+<span class="tk-k">for</span> (<span class="tk-k">const</span> host <span class="tk-k">of</span> applied.steps.<span class="tk-f">find</span>(({ name }) =&gt; name === <span class="tk-s">"list"</span>)!.hosts) {
+	<span class="tk-k">const</span> fates = host.kind === <span class="tk-s">"reloaded"</span> ? host.report.objects.<span class="tk-f">map</span>(({ object, kind }) =&gt; <span class="tk-s">`${object} ${kind}`</span>) : [];
+	console.<span class="tk-f">log</span>(<span class="tk-s">`   on ${host.host}:`</span>, [...<span class="tk-k">new</span> <span class="tk-t">Set</span>(fates)].<span class="tk-f">join</span>(<span class="tk-s">", "</span>));
+}
+<span class="tk-k">await</span> adas.<span class="tk-f">add</span>(<span class="tk-s">"  tea  "</span>, context);
+<span class="tk-k">await</span> <span class="tk-f">until</span>(() =&gt; groceries.items.value.<span class="tk-f">at</span>(-<span class="tk-n">1</span>)?.text === <span class="tk-s">"tea"</span>);
+console.<span class="tk-f">log</span>(<span class="tk-s">"   ada adds '  tea  ':"</span>, <span class="tk-f">show</span>(groceries.items.value.<span class="tk-f">slice</span>(-<span class="tk-n">1</span>)));
+<span class="tk-k">const</span> refused = <span class="tk-k">await</span> adas.<span class="tk-f">add</span>(<span class="tk-s">" "</span>, context).<span class="tk-f">then</span>(
+	() =&gt; <span class="tk-s">"added"</span>,
+	(error: <span class="tk-t">ChordError</span>) =&gt; ({ code: error.code, reason: error.reason }),
+);
+console.<span class="tk-f">log</span>(<span class="tk-s">"   ada adds ' ':"</span>, refused);</code></pre>
+<!-- output: main -->
+<pre class="plain"><code>9. lists changed, rolled out to: server, list, web, tui
+   on list|groceries: todo.store restarted, todo.todos(groceries) restarted
+   ada adds '  tea  ': [ ] tea (ada)
+   ada adds ' ': { code: 'invalid', reason: 'args' }</code></pre>
+<p>The watcher marked <code>@todo/lists</code> dirty when the file changed; <code>applyChanges</code> rebuilt it (one esbuild call per facet)
+and rolled it out host by host. On each host Chord stages the new code (it runs the new factories against a recording
+<code>self</code> to see what they declare), commits it in one step, and gives each object of the changed plugin its <strong>fate</strong>
+(design §21):</p>
+<table>
+<thead>
+<tr>
+<th>The object</th>
+<th>Fate</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>live</td>
+<td><strong>restarted</strong>: running calls finish on the old code, new calls wait for the new code, the same documents and tables</td>
+</tr>
+<tr>
+<td>not live (failed, parked, activating)</td>
+<td><strong>retried</strong> on the new code</td>
+</tr>
+<tr>
+<td>its new code waits for a dependency</td>
+<td><strong>parked</strong> until the dependency is live</td>
+</tr>
+<tr>
+<td>its type was removed</td>
+<td><strong>ended</strong>; its holders wait until something serves it again</td>
+</tr>
+</tbody></table>
+<p>Both the store and the view were live, so both <strong>restarted</strong>. The sequence on the list&#39;s worker:</p>
+<ol>
+<li>The old attempts stay open: calls already running finish on the old code, and so does every call they make with
+their <code>ctx</code> (<strong>old work</strong>: the view&#39;s running <code>add</code> reaches the store&#39;s old attempt, never waiting for the new
+one). Calls arriving now are new work: they wait at a gate.</li>
+<li>Each old attempt is sealed once its calls drained and the requests its new factory made in staging are ready (the
+view&#39;s new code needs the store, whose old attempt still serves it). That takes as long as the running calls, at
+most <code>reloadDrainTimeout</code> (5 s); a call still running then is cut.</li>
+<li>The new attempt runs its factory, its live query runs again (the same read as at the first activation), and it
+goes live: the gate opens, and references move to its members by name, each with one frame from its last value.</li>
+</ol>
+<p>Ada&#39;s reference stayed <code>live</code> while the old code drained, showed <code>loading</code> for a moment, then the new code&#39;s values;
+her next add was trimmed. Long work does not belong in a method: a call longer than the drain bound is cut at a
+reload, so it goes into a job.</p>
+<p>Ada&#39;s blank todo is now empty after trimming, so the store refused it with
+<code>invalid(&quot;args&quot;, …)</code> (chapter II): her client got <code>{ code: &quot;invalid&quot;, reason: &quot;args&quot; }</code>, Chord&#39;s own error, which
+crossed the worker&#39;s link and the server&#39;s as it was. Had the edit broken the plugin, that plugin alone would have kept its old code
+and the report would name the error.</p>
+<p>A contract that changes shape needs a new <code>version</code>; old consumers keep working when the provider maps their version
+(<code>accepts</code>), otherwise they wait with <code>contract_mismatch</code> until they reload. A stored document or table that changes
+shape bumps its own version with a migration. Contract versions protect callers, storage versions protect data.</p>
+<h3 id="on-the-page">On the page</h3>
+<p>An edit of a web facet applies in place too: the page fetches the one changed script and reloads its host, with no
+page reload. <code>screenshots.ts</code> adds a count of open todos to the panel (<code>t(&quot;open&quot;, n)</code>, in the page&#39;s language) while half a
+todo is typed:</p>
+<!-- quote: screenshots.ts -->
+<pre><code><span class="tk-k">const</span> BEFORE = <span class="tk-s">`h(
+			"ul",`</span>;</code></pre>
+<!-- output: screenshots -->
+<pre class="plain"><code>wrote docs/tutorial/screens/page.png
+wrote docs/tutorial/screens/harbor.png
+wrote docs/tutorial/screens/edited.png
+typed "oat mi"; after the edit: "oat mi"
+the page did not reload: true</code></pre>
+<figure class="fig"><p><img src="../screens/edited.png" alt="The page after the edit"></p>
+<figcaption><span class="fignum">Figure 4.</span> After the edit of the web facet, applied in place: the count appears, and the half-typed &quot;oat mi&quot; is still in the box: the page kept it under its key while React mounted the new component.</figcaption></figure>
+<p>The page did not reload, and everything outside the changed plugin&#39;s components kept its state. The changed panel
+itself is new code: its component is a new function, which React mounts anew, so its own <code>useState</code> would start over
+(design §21). What must survive a plugin update (a half-typed todo, a scroll position) is <strong>page state</strong>:
+<code>usePageState(key, initial)</code> keeps the value in the page&#39;s host under the key, not in the component, so the new
+component finds it; a terminal&#39;s <code>TuiScope</code> has the same store as <code>scope.pageState(key, initial)</code>. Page state is any
+value, never sent anywhere, and gone with the page.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="../the-app/languages.html">&larr; Languages</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="export.html">Moving a List &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

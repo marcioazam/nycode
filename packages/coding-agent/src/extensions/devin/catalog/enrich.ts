@@ -3,19 +3,27 @@
 import type { DevinCatalog, DevinFamily, DevinVariant } from "./models.ts";
 import type { RpcModel } from "./rpc.ts";
 
+function isPositiveFinitePrice(value: number | undefined): value is number {
+	return value !== undefined && Number.isFinite(value) && value > 0;
+}
+
 function enrichVariant(variant: DevinVariant, rpc: RpcModel): DevinVariant {
 	// Only a model the CLI lists without a price takes the API price (free models have no price on either side).
-	const price = (value?: number) => `$${Number((value ?? 0).toFixed(4))} / 1M`;
+	const price = (value: number) => `$${Number(value.toFixed(4))} / 1M`;
 	const apiCost =
-		rpc.inputPrice && rpc.outputPrice
+		isPositiveFinitePrice(rpc.inputPrice) && isPositiveFinitePrice(rpc.outputPrice)
 			? `${price(rpc.inputPrice)} Input · ${price(rpc.outputPrice)} Output`
 			: undefined;
+	const costSummary = variant.cost_summary ?? apiCost;
+	const maxContextTokens = variant.max_context_tokens ?? (rpc.contextWindow || undefined);
+	const maxOutputTokens = variant.max_output_tokens ?? (rpc.maxOutputTokens || undefined);
+	const { cost_summary: _cost, max_context_tokens: _ctx, max_output_tokens: _out, ...rest } = variant;
 	return {
-		...variant,
-		cost_summary: variant.cost_summary ?? apiCost,
+		...rest,
+		...(costSummary !== undefined ? { cost_summary: costSummary } : {}),
 		supports_images: rpc.supportsImages,
-		max_context_tokens: variant.max_context_tokens ?? (rpc.contextWindow || undefined),
-		max_output_tokens: variant.max_output_tokens ?? (rpc.maxOutputTokens || undefined),
+		...(maxContextTokens !== undefined ? { max_context_tokens: maxContextTokens } : {}),
+		...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}),
 	};
 }
 

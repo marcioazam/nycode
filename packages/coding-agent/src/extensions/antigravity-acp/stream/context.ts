@@ -34,7 +34,7 @@ export function neutralizeSlashCommands(text: string): string {
 function neutralizeLeadingSlash(blocks: ContentBlock[]): void {
 	for (const block of blocks) {
 		if (block.type !== "text") continue;
-		const start = LEADING_SPACE.exec(block.text)![0].length;
+		const start = LEADING_SPACE.exec(block.text)?.[0].length ?? 0;
 		if (start === block.text.length) continue;
 		if (block.text[start] === "/") block.text = `${block.text.slice(0, start)}\u200B${block.text.slice(start)}`;
 		return;
@@ -195,10 +195,12 @@ function boundedSection(heading: string, entries: HistoryEntry[]): string {
 	}
 
 	const grow = (index: number, allowance: number): number => {
-		const entry = pinned[index]!;
+		const entry = pinned[index];
+		const current = rendered[index];
+		if (!entry || current === undefined) return 0;
 		const whole = renderEntry(entry);
-		if (entry.body === undefined || rendered[index] === whole || allowance <= 0) return 0;
-		const extra = whole.length - rendered[index]!.length;
+		if (entry.body === undefined || current === whole || allowance <= 0) return 0;
+		const extra = whole.length - current.length;
 		if (extra <= allowance) {
 			rendered[index] = whole;
 			return extra;
@@ -213,18 +215,19 @@ function boundedSection(heading: string, entries: HistoryEntry[]): string {
 	const newestFirst = pinned.map((_, index) => index).reverse();
 	let callAllowance = Math.floor(remaining / 2);
 	for (const index of newestFirst) {
-		if (pinned[index]!.toolResult) continue;
+		if (pinned[index]?.toolResult) continue;
 		const used = grow(index, callAllowance);
 		callAllowance -= used;
 		remaining -= used;
 	}
 	for (const index of newestFirst) {
-		if (pinned[index]!.toolResult) remaining -= grow(index, remaining);
+		if (pinned[index]?.toolResult) remaining -= grow(index, remaining);
 	}
 
 	const older: string[] = [];
 	for (let index = pinnedStart - 1; index >= 0; index--) {
-		const entry = entries[index]!;
+		const entry = entries[index];
+		if (!entry) continue;
 		const whole = renderEntry(entry);
 		if (whole.length + ENTRY_SEPARATOR.length <= remaining) {
 			older.unshift(whole);

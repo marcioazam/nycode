@@ -24,7 +24,10 @@ function smallFastModel(ctx: ExtensionContext): ExtensionContext["model"] {
 	const session = ctx.model;
 	if (!session) return undefined;
 	const available = (ctx.modelRegistry?.getAvailable?.() ?? []) as NonNullable<ExtensionContext["model"]>[];
-	const version = (id: string): number[] => (/(\d+)-(\d+)/.exec(id)?.slice(1) ?? ["0", "0"]).map(Number);
+	const version = (id: string): [number, number] => {
+		const m = /(\d+)-(\d+)/.exec(id);
+		return m ? [Number(m[1]), Number(m[2])] : [0, 0];
+	};
 	const candidates = available.filter(
 		(m) => m.provider === session.provider && /haiku/i.test(m.id) && !/\d{8}$/.test(m.id),
 	);

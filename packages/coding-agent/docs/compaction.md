@@ -5,8 +5,8 @@ This reference describes automatic compaction, branch summarization, persisted e
 **Source files** ([nycode](https://github.com/marcioazam/Nycode)):
 - [`packages/coding-agent/src/core/compaction/compaction.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/compaction/compaction.ts) - Auto-compaction logic
 - [`packages/coding-agent/src/core/compaction/branch-summarization.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/compaction/branch-summarization.ts) - Branch summarization
-- [`packages/coding-agent/src/core/compaction/utils.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/compaction/utils.ts) - Shared utilities (file tracking, serialization)
-- [`packages/coding-agent/src/core/session-manager.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/session-manager.ts) - Entry types (`CompactionEntry`, `BranchSummaryEntry`)
+- [`packages/coding-agent/src/core/compaction/summary/summarization-input.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/compaction/summary/summarization-input.ts) - Shared utilities (file tracking, serialization)
+- [`packages/coding-agent/src/core/session/entries/entry-types.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/session/entries/entry-types.ts) - Entry types (`CompactionEntry`, `BranchSummaryEntry`)
 - [`packages/coding-agent/src/core/extensions/types.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/extensions/types.ts) - Extension event types
 
 For TypeScript definitions in your project, inspect `node_modules/@nycode/coding-agent/dist/`.
@@ -154,7 +154,7 @@ Preparation advances the kept boundary into a context-invisible suffix only when
 
 ### CompactionEntry Structure
 
-Defined in [`session-manager.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/session-manager.ts):
+Defined in [`entries/entry-types.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/session/entries/entry-types.ts):
 
 ```typescript
 interface CompactionEntry<T = unknown> {
@@ -220,7 +220,7 @@ File tracking therefore accumulates across default compactions and nested defaul
 
 ### BranchSummaryEntry Structure
 
-Defined in [`session-manager.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/session-manager.ts):
+Defined in [`entries/entry-types.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/session/entries/entry-types.ts):
 
 ```typescript
 interface BranchSummaryEntry<T = unknown> {
@@ -290,7 +290,7 @@ path/to/changed.ts
 
 ### Message Serialization
 
-Before summarization, messages are serialized to text via [`serializeConversation()`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/compaction/utils.ts):
+Before summarization, messages are serialized to text via [`serializeConversation()`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/compaction/summary/summarization-input.ts):
 
 ```text
 [User]: What they said
@@ -380,7 +380,7 @@ nycode.on("session_before_compact", async (event, ctx) => {
 });
 ```
 
-See [custom-compaction.ts](../examples/extensions/custom-compaction.ts) for a complete example using a different model.
+See [custom-compaction.ts](../examples/extensions/sessions/custom-compaction.ts) for a complete example using a different model.
 
 ### session_compact_failed
 

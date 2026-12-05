@@ -2,6 +2,7 @@
 import { Box, Spacer, Text } from "@nycode/tui";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize, truncateHead } from "../../core/tools/truncate.ts";
+import { sanitizarTextoPlano } from "../_shared/ui/a11y.ts";
 
 const TRUNCATION_FOOTER_RESERVE_BYTES = 256;
 
@@ -9,14 +10,14 @@ function sliceUtf8Bytes(text: string, maxBytes: number): string {
 	const buf = Buffer.from(text, "utf-8");
 	if (buf.length <= maxBytes) return text;
 	let end = maxBytes;
-	while (end > 0 && (buf[end]! & 0xc0) === 0x80) end--;
+	while (end > 0 && ((buf[end] ?? 0) & 0xc0) === 0x80) end--;
 	return buf.subarray(0, end).toString("utf-8");
 }
 
 /** An LSP result as tool text, truncated to the tool output limits. */
 export function formatUnknownResult(value: unknown): string {
 	if (value === null || value === undefined) return "No result";
-	const raw = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+	const raw = typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? String(value));
 	const initial = truncateHead(raw);
 	if (!initial.truncated) return raw;
 	const head = truncateHead(raw, {
@@ -37,12 +38,21 @@ export function textToolResult(text: string) {
 }
 
 function customMessageText(content: unknown, details: unknown): string {
-	const summary = (details as { summary?: unknown } | undefined)?.summary;
-	if (typeof summary === "string") return summary;
+	if (details && typeof details === "object" && "summary" in details && typeof details.summary === "string") {
+		return details.summary;
+	}
 	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
 	return content
-		.filter((item): item is { type: string; text: string } => item?.type === "text" && typeof item.text === "string")
+		.filter(
+			(item): item is { type: string; text: string } =>
+				!!item &&
+				typeof item === "object" &&
+				"type" in item &&
+				item.type === "text" &&
+				"text" in item &&
+				typeof item.text === "string",
+		)
 		.map((item) => item.text)
 		.join("\n");
 }
@@ -50,7 +60,7 @@ function customMessageText(content: unknown, details: unknown): string {
 /** Renders `lsp-diagnostics` messages in the transcript. */
 export function registerDiagnosticsRenderer(nycode: ExtensionAPI): void {
 	nycode.registerMessageRenderer("lsp-diagnostics", (message, _options, theme) => {
-		const text = customMessageText(message.content, message.details);
+		const text = sanitizarTextoPlano(customMessageText(message.content, message.details));
 		const box = new Box(1, 1, (value) => theme.bg("toolSuccessBg", value));
 		box.addChild(new Text(theme.fg("toolTitle", theme.bold("lsp_diagnostics")), 0, 0));
 		if (text.trim()) {

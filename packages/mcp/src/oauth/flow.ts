@@ -4,9 +4,15 @@
  * Modified to remove SDK/Zod dependencies and use WebCrypto for PKCE.
  */
 
-import type { AuthProvider, McpFetch, UnauthorizedContext } from "../auth-provider.ts";
 import { isObject } from "../protocol/jsonrpc.ts";
-import { createSameOriginFetch } from "../transports/redirect.ts";
+import type { AuthProvider, McpFetch, UnauthorizedContext } from "../transports/http/auth-provider.ts";
+import {
+	errorBodyExcerpt,
+	MAX_ERROR_BODY_BYTES,
+	readBodyText,
+	redactSecrets,
+} from "../transports/http/response-body.ts";
+import { createSameOriginFetch, isLoopbackHost } from "../transports/http/same-origin-fetch.ts";
 import {
 	discoverAuthorizationServerMetadata,
 	discoverOAuthServerInfo,
@@ -23,6 +29,7 @@ import {
 import {
 	type AuthorizationServerMetadata,
 	isHttpUrl,
+	MAX_OAUTH_RESPONSE_BYTES,
 	type OAuthClientInformation,
 	type OAuthClientInformationFull,
 	type OAuthClientInformationMixed,
@@ -32,6 +39,7 @@ import {
 	type OAuthTokens,
 	parseClientInformation,
 	parseOAuthTokens,
+	readOAuthJson,
 } from "./types.ts";
 
 export type AddClientAuthentication = (
@@ -73,57 +81,53 @@ export interface OAuthClientProvider {
 
 export interface OAuthFlowOptions {
 	serverUrl: string | URL;
-	authorizationCode?: string;
+	authorizationCode?: string | undefined;
 	/** `iss` parameter of the authorization response that delivered `authorizationCode` (RFC 9207). */
-	iss?: string;
-	scope?: string;
-	resourceMetadataUrl?: URL;
+	iss?: string | undefined;
+	scope?: string | undefined;
+	resourceMetadataUrl?: URL | undefined;
 	/**
 	 * Authorization server metadata document to use instead of discovery, for servers that advertise a
 	 * wrong authorization server or none. It is trusted as configured. Must use https, except on loopback.
 	 */
-	authorizationServerMetadataUrl?: URL;
-	fetch?: McpFetch;
+	authorizationServerMetadataUrl?: URL | undefined;
+	fetch?: McpFetch | undefined;
 	/** Aborts every request of the flow. Requests have no time limit of their own; combine with a timeout as needed. */
-	signal?: AbortSignal;
-	skipIssuerValidation?: boolean;
+	signal?: AbortSignal | undefined;
+	skipIssuerValidation?: boolean | undefined;
 	/**
 	 * Go straight to the authorization redirect instead of refreshing stored tokens, for example when the
 	 * server asks for scopes the current grant lacks (a refresh keeps the old scope).
 	 */
-	skipRefresh?: boolean;
+	skipRefresh?: boolean | undefined;
 	/**
 	 * Only refresh the stored tokens: return `REDIRECT` instead of registering a client or preparing an
 	 * authorization request, so a pending authorization (its `state` and PKCE verifier) stays usable.
 	 */
-	refreshOnly?: boolean;
+	refreshOnly?: boolean | undefined;
 	/**
 	 * With `authorizationCode`: the redirect URI the authorization request used. The exchange fails before
 	 * sending the code when the flow would send another one (RFC 6749 section 4.1.3 requires the same).
 	 */
-	authorizationRedirectUrl?: string;
+	authorizationRedirectUrl?: string | undefined;
 	/** Re-run OAuth discovery instead of reusing `provider.discoveryState()`. */
-	freshDiscovery?: boolean;
+	freshDiscovery?: boolean | undefined;
 	/** Omit auto-discovered `scopes_supported` (used when retrying after `invalid_scope`). */
-	omitDiscoveredScope?: boolean;
+	omitDiscoveredScope?: boolean | undefined;
 	/** Internal: set when retrying a refresh after another sign-in replaced the stored client concurrently. */
-	allowReplacedClient?: boolean;
+	allowReplacedClient?: boolean | undefined;
 }
 
 export type OAuthFlowResult = "AUTHORIZED" | "REDIRECT";
 type ClientAuthMethod = "client_secret_basic" | "client_secret_post" | "none";
 
 export interface TokenRequestOptions {
-	metadata?: AuthorizationServerMetadata;
+	metadata?: AuthorizationServerMetadata | undefined;
 	clientInformation: OAuthClientInformationMixed;
-	resource?: string;
-	addClientAuthentication?: AddClientAuthentication;
-	fetch?: McpFetch;
-	signal?: AbortSignal;
-}
-
-function loopback(hostname: string): boolean {
-	return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
+	resource?: string | undefined;
+	addClientAuthentication?: AddClientAuthentication | undefined;
+	fetch?: McpFetch | undefined;
+	signal?: AbortSignal | undefined;
 }
 
 /**
@@ -134,14 +138,14 @@ function applicationType(redirectUris: readonly string[]): "native" | "web" {
 	const native = redirectUris.some((uri) => {
 		if (!URL.canParse(uri)) return false;
 		const url = new URL(uri);
-		return (url.protocol !== "http:" && url.protocol !== "https:") || loopback(url.hostname);
+		return (url.protocol !== "http:" && url.protocol !== "https:") || isLoopbackHost(url.hostname);
 	});
 	return native ? "native" : "web";
 }
 
 function secureEndpoint(value: string | URL): URL {
 	const url = new URL(value);
-	if (url.protocol === "https:" || (url.protocol === "http:" && loopback(url.hostname))) return url;
+	if (url.protocol === "https:" || (url.protocol === "http:" && isLoopbackHost(url.hostname))) return url;
 	throw new OAuthInsecureEndpointError(url.href);
 }
 
@@ -190,12 +194,12 @@ async function pkce(): Promise<{ verifier: string; challenge: string }> {
 export async function startAuthorization(
 	authorizationServerUrl: string | URL,
 	options: {
-		metadata?: AuthorizationServerMetadata;
+		metadata?: AuthorizationServerMetadata | undefined;
 		clientInformation: OAuthClientInformationMixed;
 		redirectUrl: string | URL;
-		scope?: string;
-		state?: string;
-		resource?: string;
+		scope?: string | undefined;
+		state?: string | undefined;
+		resource?: string | undefined;
 	},
 ): Promise<{ authorizationUrl: URL; codeVerifier: string }> {
 	const metadata = options.metadata;
@@ -248,33 +252,45 @@ async function tokenRequest(
 		method: "POST",
 		headers,
 		body: params,
-		signal: options.signal,
+		signal: options.signal ?? null,
 	});
-	const text = await response.text();
+	// The server may echo the request into its error, so the credentials just sent never reach the message.
+	const secrets = [
+		...["code", "code_verifier", "refresh_token", "client_secret", "client_assertion"].map((key) => params.get(key)),
+		options.clientInformation.client_secret,
+		headers.get("Authorization")?.replace(/^\S+\s+/, ""),
+	].filter((secret): secret is string => secret !== null && secret !== undefined);
+	const redact = (message: string) => redactSecrets(message, secrets);
+	const { text, truncated } = await readBodyText(response, MAX_OAUTH_RESPONSE_BYTES);
 	let value: unknown;
 	try {
 		value = JSON.parse(text);
-	} catch {}
+	} catch {
+		// Not JSON: the status decides below.
+	}
 	// Servers may report OAuth errors with any status, so check the body before the status.
 	if (isObject(value) && typeof value.error === "string") {
 		throw new OAuthError(
 			value.error,
-			typeof value.error_description === "string" ? value.error_description : value.error,
+			redact(typeof value.error_description === "string" ? value.error_description : value.error),
 			typeof value.error_uri === "string" ? value.error_uri : undefined,
 		);
 	}
-	if (!response.ok) throw new OAuthError("server_error", `HTTP ${response.status}: ${text}`);
+	if (!response.ok) {
+		throw new OAuthError("server_error", `HTTP ${response.status}: ${errorBodyExcerpt(redact(text))}`);
+	}
+	if (truncated) throw new Error(`OAuth token response exceeds ${MAX_OAUTH_RESPONSE_BYTES} bytes`);
 	return parseOAuthTokens(value);
 }
 
 export async function registerClient(
 	authorizationServerUrl: string | URL,
 	options: {
-		metadata?: AuthorizationServerMetadata;
+		metadata?: AuthorizationServerMetadata | undefined;
 		clientMetadata: OAuthClientMetadata;
-		scope?: string;
-		fetch?: McpFetch;
-		signal?: AbortSignal;
+		scope?: string | undefined;
+		fetch?: McpFetch | undefined;
+		signal?: AbortSignal | undefined;
 	},
 ): Promise<OAuthClientInformationFull> {
 	const endpoint = options.metadata?.registration_endpoint;
@@ -291,10 +307,12 @@ export async function registerClient(
 				options.clientMetadata.application_type ?? applicationType(options.clientMetadata.redirect_uris),
 			...(options.scope ? { scope: options.scope } : {}),
 		}),
-		signal: options.signal,
+		signal: options.signal ?? null,
 	});
-	if (!response.ok) throw new OAuthRegistrationError(response.status, await response.text());
-	return parseClientInformation(await response.json());
+	if (!response.ok) {
+		throw new OAuthRegistrationError(response.status, (await readBodyText(response, MAX_ERROR_BODY_BYTES)).text);
+	}
+	return parseClientInformation(await readOAuthJson(response));
 }
 
 export async function exchangeAuthorizationCode(
@@ -343,7 +361,7 @@ export function stepUpScope(granted: string | undefined, challenged: string | un
 /** What a flow used, for deciding what to invalidate after it failed. */
 interface FlowUse {
 	/** `client_id` of the stored client the flow used; `undefined` when none was stored. */
-	storedClientId?: string;
+	storedClientId?: string | undefined;
 	/** Whether `scope` came from auto-discovered `scopes_supported` rather than explicit configuration. */
 	usedDiscoveredScope?: boolean;
 }

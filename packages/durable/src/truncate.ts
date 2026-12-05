@@ -84,8 +84,9 @@ export function truncateHead(content: string, options: TruncationOptions = {}): 
 
 /**
  * `truncateHead` of a text known by a prefix and its totals (`lines` counted like `truncateHead`, ignoring a trailing
- * newline). The prefix must be the whole text, or longer than `maxBytes + 1` UTF-8 bytes, or hold at least `maxLines`
- * newlines; then the result equals `truncateHead` of the whole text.
+ * newline). The prefix must be the whole text, or longer than `maxBytes + 1` UTF-8 bytes, or hold at least
+ * `max(maxLines, 1)` newlines (the whole first line: its length decides `firstLineExceedsLimit`); then the result equals
+ * `truncateHead` of the whole text. A prefix without the first line of a non-empty text throws.
  */
 export function truncateHeadOf(
 	prefix: string,
@@ -116,8 +117,13 @@ export function truncateHeadOf(
 		};
 	}
 
+	const firstLine = lines[0];
+	if (firstLine === undefined) {
+		throw new Error("truncateHeadOf: the prefix must hold the whole first line of a text that needs truncation");
+	}
+
 	// Check if first line alone exceeds byte limit
-	const firstLineBytes = utf8ByteLength(lines[0]);
+	const firstLineBytes = utf8ByteLength(firstLine);
 	if (firstLineBytes > maxBytes) {
 		return {
 			content: "",
@@ -139,8 +145,7 @@ export function truncateHeadOf(
 	let outputBytesCount = 0;
 	let truncatedBy: "lines" | "bytes" = "lines";
 
-	for (let i = 0; i < lines.length && i < maxLines; i++) {
-		const line = lines[i];
+	for (const [i, line] of lines.slice(0, maxLines).entries()) {
 		const lineBytes = utf8ByteLength(line) + (i > 0 ? 1 : 0); // +1 for newline
 
 		if (outputBytesCount + lineBytes > maxBytes) {

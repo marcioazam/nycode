@@ -16,6 +16,9 @@
  *                           reports the run as stopped by the user, not as a crash
  */
 
+import type { AgentConfig } from "../registry/agents.ts";
+import type { SpawnRequest } from "../routing/apply.ts";
+
 /** Environment a spawned child inherits (set by the spawner, read by the child). */
 export const FLEET_ENV = {
 	/** The main session's fleet dir; created once at depth 0, inherited unchanged below. */
@@ -26,6 +29,9 @@ export const FLEET_ENV = {
 } as const;
 
 export type RunState = "running" | "done" | "failed" | "cancelled";
+
+/** Why a finished run stopped, classified from its error text (respawn/index.ts owns the patterns). */
+export type StopCategory = "usage_limit" | "rate_limit" | "auth" | "crash" | "aborted" | "ok";
 
 export interface RunTokens {
 	input: number;
@@ -85,6 +91,10 @@ export interface RunRecord {
 	error?: string;
 	/** Who stopped the run: the user (panel `x x`) or the parent agent (`subagent {cancel}`, registry or fleet path). */
 	stoppedBy?: StopOrigin;
+	/** Structured stop reason of a finished run, stamped by writeRecord once the state is final (G6). */
+	stopCategory?: StopCategory;
+	/** W3C trace id the child ran under (the whole tree shares one trace), so spans join back to this run. */
+	traceId?: string;
 }
 
 export type TranscriptKind = "user" | "assistant" | "tool_call" | "tool_result" | "note";
@@ -153,3 +163,73 @@ export interface FleetSource {
 }
 
 export type StopOrigin = "user" | "agent";
+
+export interface BackgroundRun {
+	id: string;
+	agent: string;
+	task: string;
+	state: RunState;
+	exitCode?: number;
+	output?: string;
+	turns: number;
+	/** Accumulated USD cost across this run (and any resumes), charged against NYCODE_SUBAGENT_COST_BUDGET. */
+	cost?: number;
+	/** Temp dir holding a prompt-file brief created for a resume; removed on close or eviction. */
+	resumeTaskDir?: string;
+	/** Last stderr bytes of a failed child; the only diagnostics a boot failure leaves. */
+	stderr?: string;
+	/** Claude's partial marker: the run stopped at its maxTurns limit. */
+	partial?: boolean;
+	/** Temp dir holding a prompt file rebuilt for a resume; removed with the run. */
+	rebuiltPromptDir?: string;
+	/** Temp dir the child persists its session in, apart from the project's session dir; removed with the run. */
+	sessionDir?: string;
+	/** Set while running so the run can be cancelled; cleared on completion. */
+	kill?: () => void;
+	/** True until the child process actually closes: a cancelled child that ignores SIGTERM keeps holding its slot. */
+	live?: boolean;
+	/** The "last actions" block of a maxTurns-capped run, built at close for the completion notice. */
+	partialSummary?: string;
+	/** The run's last tool call was a team message to its parent or the lead, and only closing text followed. */
+	reportedToParent?: boolean;
+	/** Last real progress of the child (message_end, tool_execution_start), or its spawn time. */
+	progressAt: number;
+	/** Monotonic finish order, stamped when the run completes. */
+	finishedAt?: number;
+	/** Nycode session the child ran under, so a follow-up can continue its context. */
+	sessionId: string;
+	/** How the child was spawned, so a follow-up can repeat it with a new task. */
+	spawn: BackgroundSpawn;
+}
+
+export interface BackgroundSpawn {
+	command: string;
+	args: string[];
+	cwd: string;
+	/** Extra child environment (agent-frontmatter hooks and routing ride here). */
+	env?: Record<string, string>;
+	/** Non-routing child environment, kept so a resume can re-apply fresh routing env cleanly. */
+	baseEnv?: Record<string, string>;
+	/** Executable and bootstrap prefix args preceding agent CLI flags. */
+	launcher?: { command: string; prefixArgs: string[] };
+	/** Pre-routing agent config so a resume re-evaluates model/effort overrides and active policy. */
+	agentConfig?: AgentConfig;
+	/** Pre-computed agent memory prompt section from initial spawn. */
+	memorySection?: string;
+	/** Session skill roots used when building the child prompt body. */
+	skillRoots?: string[];
+	/** Session available models used to resolve tier aliases. */
+	availableModels?: ReadonlyArray<{ id: string }>;
+	/** The --system-prompt body, kept so a resume can rebuild the file the completing run deleted. */
+	promptBody?: string;
+	/** Claude's maxTurns: kill the child once it has produced this many turns. */
+	maxTurns?: number;
+}
+
+export interface ResumeBackgroundOptions {
+	request?: SpawnRequest;
+	agent?: AgentConfig;
+	availableModels?: ReadonlyArray<{ id: string }>;
+	skillRoots?: string[];
+	onRouteNote?: (note: string) => void;
+}

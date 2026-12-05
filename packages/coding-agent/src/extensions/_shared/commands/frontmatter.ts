@@ -15,13 +15,16 @@
  * rejected.
  */
 
-import { parseFrontmatter } from "../../../utils/frontmatter.ts";
+import { parseFrontmatter } from "../../../text/frontmatter.ts";
 
 /** Top-level keys whose value is prose. `name` is an identifier and stays strict. */
 const FREE_TEXT_KEYS = new Set(["description", "argument-hint", "when_to_use"]);
 
 /** A plain scalar, as opposed to a quoted one or a block scalar indicator. */
-const isPlainScalar = (value: string): boolean => value !== "" && !"\"'|>".includes(value[0]);
+const isPlainScalar = (value: string): boolean => {
+	const first = value[0];
+	return first !== undefined && !"\"'|>".includes(first);
+};
 
 /** `line` with its free-text plain scalar quoted. A JSON string is a YAML double-quoted
  * scalar, and its escaping keeps a literal backslash literal, as a plain scalar does. */

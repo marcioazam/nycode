@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
-import { encodeRgba, initPhoton } from "../test/image-fixtures.ts";
+import { encodeRgba, initPhoton } from "../test/support/image-fixtures.ts";
 
 const source = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 

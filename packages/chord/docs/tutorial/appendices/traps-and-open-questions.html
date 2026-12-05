@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Traps and Open Questions · Together: build a shared todo app with Chord</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="../plugins/p2.html">&larr; Writing a p2 Plugin</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="the-app-s-files.html">The App&#39;s Files &rarr;</a></nav>
+<section class="chapter epilogue" id="traps-and-open-questions"><header class="opener"><div class="numeral">∴</div><h2>Traps and Open Questions</h2><p class="lede">The six traps once more, and what in Chord v2 was hard to explain while writing this.</p></header>
+<p class="dropcap"><strong>The traps.</strong> Load before use: a host binds nothing before <code>load</code>; a client with nothing to load calls <code>load([])</code>. A
+reference acts as whoever made it: <code>ctx.get</code> as the caller, <code>host.get</code> and a local object&#39;s <code>self.get</code> as the host.
+Await what you start: a write started with a context that ends is cancelled and reported <code>transaction_cancelled</code>. A
+watch starts at the current value: read <code>handle.value</code>, then <code>start</code>; the listener gets changes only. The plain <code>t</code>
+has no language of its own: components and screens render with <code>useMessages(t)</code> and <code>scope.messages(t)</code>. A trace
+starts where a span starts: work under a context without a recording span records nothing, and its provider&#39;s span is
+a root of its own.</p>
+<p><strong>Found while writing the example, and fixed in Chord since.</strong> Integer table keys were typed <code>string</code> (a leftover
+of the switch from TypeBox), so <code>tx.update(items, { id }, ...)</code> with a number failed <code>tsc</code>; the store now uses it. A
+reloaded web plugin lost its own React state (now <code>usePageState</code>,
+chapter IX), a plugin&#39;s <code>contract.ts</code> could not be imported outside builds (the API is now a workspace package,
+chapter I), plugins could not throw Chord&#39;s <code>invalid</code> (Chord exports <code>invalid</code> and <code>forbidden</code>, chapter II), and a
+live window over a table needed a one-time read in <code>self.open</code>, which made the store restart at every reload of its
+plugin (now <code>self.query</code>, a live query Chord runs, chapters II and IX).</p>
+<p><strong>Found while writing the telemetry chapter, and fixed in Chord since.</strong> <code>chord.commit</code> counted documents and their
+ops only, so a commit that wrote table rows reported <code>documents=0 ops=0</code> (it counts <code>rows</code> now). Spans named no host,
+and the viewer told processes apart by the SQLite store&#39;s id format (every Chord span carries <code>chord.host</code> now). The
+store kept a span&#39;s start in whole milliseconds, so the viewer&#39;s bars shifted by up to one (starts are microseconds
+now, the store&#39;s version 2, which a recorder migrates its file to). Reading needed a recorder that recorded nothing
+(<code>openTelemetryStore</code> reads read-only). A page could not record, so the chapter&#39;s click was a client host in Node
+standing in for the page (<code>startPage({ telemetry: true })</code> now, its spans sent to the server). And every process wrote
+the one file itself, each worker told its path (the server is the store&#39;s only writer now, the workers and pages
+sending it their spans), and spans said nothing of whom they were for (<code>principalAttributes</code>).</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="../plugins/p2.html">&larr; Writing a p2 Plugin</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="the-app-s-files.html">The App&#39;s Files &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

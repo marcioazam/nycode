@@ -1,3 +1,4 @@
+// Strict JSON (design: values are JSON): the type, a strict deep copy owned by the caller, and a check.
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
 type IsAny<T> = 0 extends 1 & T ? true : false;

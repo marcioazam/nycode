@@ -4,7 +4,7 @@
  * entry works in Cloudflare Workers, Durable Objects, and browsers. `CodemodeSandbox`, which uses
  * worker threads, stays in the main entry.
  */
-export { toCodemodeIdentifier } from "./identifier.ts";
+
 export { CodemodeSandboxBase } from "./runtime/execution.ts";
 export {
 	DEFAULT_INTERRUPT_BUDGET,
@@ -16,8 +16,8 @@ export {
 	MAX_OUTPUT_ITEMS,
 	MAX_STORE_TOTAL_CHARS,
 	MAX_STORE_VALUE_CHARS,
-} from "./runtime/prelude-source.ts";
-export type { HostToWorkerMessage, VmStartData, WorkerToHostMessage } from "./runtime/protocol.ts";
+} from "./runtime/quickjs/prelude-source.ts";
+export type { HostToWorkerMessage, VmStartData, WorkerToHostMessage } from "./runtime/quickjs/protocol.ts";
 export {
 	type CodemodeRemote,
 	type CodemodeRemoteExchange,
@@ -49,5 +49,6 @@ export type {
 	CodemodeStoreWrites,
 	CodemodeTool,
 	CodemodeToolContext,
-} from "./types.ts";
+} from "./runtime/sandbox-api.ts";
+export { toCodemodeIdentifier } from "./runtime/tool-identifier.ts";
 export type { CodemodeWasmModule } from "./wasm.ts";

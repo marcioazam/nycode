@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { BuiltFacet, Plugin, PluginScript } from "../../../src/node/plugins/index.ts";
-import { PublishedScripts } from "../../../src/node/surfaces/published.ts";
+import { PublishedScripts } from "../../../src/node/surfaces/serving/published.ts";
 
 const PREFIX = "/_chord/web/";
 

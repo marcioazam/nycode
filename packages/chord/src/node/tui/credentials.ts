@@ -4,7 +4,7 @@
 // a paired token may be saved to a file (mode 0600) for the next start.
 
 import { readFile } from "node:fs/promises";
-import { writeSecret } from "../app/secrets.ts";
+import { writeSecret } from "../app/auth/secrets.ts";
 
 /** Where the launcher's token comes from. */
 export type TerminalCredentials =

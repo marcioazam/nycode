@@ -18,7 +18,7 @@ import { permissionDeniedHookSlot } from "../../extensions/_shared/hooks/slots.t
 import { isProjectApprovedSilently } from "../../extensions/_shared/project/project-approval.ts";
 import { checkoutRoot } from "../../extensions/_shared/project/project-root.ts";
 import { consumeLastPermissionSteerNote } from "../../extensions/_shared/ui/permission-steer.ts";
-import { claudePreCall } from "../../extensions/hooks/claude-tools.ts";
+import { claudePreCall } from "../../extensions/claude-hooks/claude-tools.ts";
 import type { ExtensionContext, ToolCallEventResult } from "../extensions/types.ts";
 import { classifyPermissionAsk } from "./auto-classifier/classifier.ts";
 import { resolveAutoModePolicy } from "./auto-classifier/policy.ts";
@@ -27,6 +27,7 @@ import { globalPermissionsEngine } from "./global-settings.ts";
 import { appendGuardAudit } from "./guard/audit.ts";
 import { checkBash } from "./guard/bash/rules.ts";
 import { evaluateNativeGuard, type GuardVerdict } from "./guard/decide.ts";
+import { guardFailOpen } from "./guard/fail-open.ts";
 import { currentMode } from "./guard/modes/decide.ts";
 import { abspath } from "./guard/py-path.ts";
 import { clearPermissionPolicyCache, type EffectivePermissionPolicy, loadPermissionPolicy } from "./policy.ts";
@@ -95,9 +96,6 @@ function engineUnavailable(engine: string): string | undefined {
 		? 'permissions.engine "script" was removed (the guard.py engine is gone); set "native" or delete the key; call denied'
 		: `permissions.engine "${engine}" is not known (use "native"); call denied`;
 }
-
-/** NYCODE_GUARD_FAIL_OPEN=1, set by whoever launches Nycode, lets calls through when the engine itself fails. */
-const failOpen = (): boolean => process.env.NYCODE_GUARD_FAIL_OPEN === "1";
 
 const failure = (error: unknown): string =>
 	`The permission engine failed, call denied: ${error instanceof Error ? error.message : String(error)}`;
@@ -331,11 +329,18 @@ async function evaluateGateToolCall(
 
 		// Step 3: Native guard `deny` findings (immune to bypass and declarative allow).
 		const bypass = requiresInteraction || policy.agent.mode !== undefined ? false : isBypassOn();
+		// NotebookEdit rewrites a file: the native guard judges it as an Edit of its notebook (sensitive paths, plan and
+		// acceptEdits modes, outside-project writes). Declarative rules keep its own name.
+		const nativeTool = tool === "NotebookEdit" ? "Edit" : tool;
+		const nativeInput =
+			tool === "NotebookEdit" && typeof guardInput.notebook_path === "string"
+				? { ...guardInput, file_path: guardInput.notebook_path }
+				: guardInput;
 		const native =
-			tool !== undefined && isGuardedTool(tool)
+			nativeTool !== undefined && isGuardedTool(nativeTool)
 				? evaluateNativeGuard({
-						tool,
-						input: guardInput,
+						tool: nativeTool,
+						input: nativeInput,
 						mode: rawMode,
 						cwd,
 						project: projectRoot,
@@ -470,7 +475,7 @@ async function evaluateGateToolCall(
 		return await askNative(finalAskReason);
 	} catch (error) {
 		const reason = failure(error);
-		if (failOpen()) {
+		if (guardFailOpen()) {
 			emitPermissionAudit("fail_open", toolName, reason);
 			return undefined;
 		}
@@ -546,7 +551,7 @@ export async function gateUserBash(
 		return undefined;
 	} catch (error) {
 		const reason = failure(error);
-		if (failOpen()) {
+		if (guardFailOpen()) {
 			emitPermissionAudit("fail_open", "bash", reason);
 			return undefined;
 		}

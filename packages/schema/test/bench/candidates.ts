@@ -210,5 +210,5 @@ export const candidates: readonly Candidate[] = [
 
 /** Candidates by name, including TypeBox's interpreter (what TypeBox runs when eval is unavailable). */
 export const byName: ReadonlyMap<string, Candidate> = new Map(
-	[...candidates, typeboxInterpreter].map((c) => [c.name.split(" (")[0], c]),
+	[...candidates, typeboxInterpreter].map((c) => [c.name.replace(/ \(.*$/, ""), c]),
 );

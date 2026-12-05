@@ -1,6 +1,7 @@
 // OpenAI GPT models: facts that hold on every host that serves them.
 
-import type { Api, Model, ModelCost } from "../../src/types.ts";
+import type { ModelCost } from "../../src/providers/models/model-schema.ts";
+import type { Api, Model } from "../../src/types/model-types.ts";
 import { type ChatModel, mergeCompat, mergeThinking } from "../define.ts";
 import { roundCost } from "../sources/models-dev.ts";
 
@@ -53,7 +54,9 @@ export const OPENAI_DECISIONS_COST: ModelCost = withOpenAiLongContextPricing({
 
 /** The standard price of an OpenAI model with long-context pricing. */
 export function openAiStandardCost(id: string): ModelCost {
-	return withOpenAiLongContextPricing(OPENAI_STANDARD_COSTS[id]);
+	const standard = OPENAI_STANDARD_COSTS[id];
+	if (!standard) throw new Error(`No standard OpenAI price for model ${id}`);
+	return withOpenAiLongContextPricing(standard);
 }
 
 // GPT-5.5 and older put tools loaded through tool search or additional_tools in a namespace named

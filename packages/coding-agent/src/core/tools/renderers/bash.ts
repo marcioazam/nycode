@@ -7,21 +7,30 @@
  */
 
 import { Container, Spacer, Text } from "@nycode/tui";
-import { keyHint } from "../../../modes/interactive/components/keybinding-hints.ts";
-import { VisualLinePreview } from "../../../modes/interactive/components/visual-truncate.ts";
-import { theme } from "../../../modes/interactive/theme/theme.ts";
-import type { ToolDefinition, ToolRenderResultOptions } from "../../extensions/types.ts";
-import type { BashToolDetails } from "../bash.ts";
-import { getTextOutput, invalidArgText, startToolTimer, str, toolTimerText } from "../render-utils.ts";
+import { VisualLinePreview } from "../../../modes/interactive/components/tool-output/visual-truncate.ts";
+import { keyHint } from "../../../modes/interactive/components/widgets/keybinding-hints.ts";
+import { theme } from "../../../modes/interactive/theme/instance/theme-instance.ts";
+import type { ToolRenderers, ToolRenderResultOptions } from "../../extensions/types.ts";
+import type { BashToolDetails } from "../shell/bash.ts";
 import { DEFAULT_MAX_BYTES, formatSize } from "../truncate.ts";
+import {
+	getTextOutput,
+	invalidArgText,
+	sanitizeInline,
+	sanitizeMultiline,
+	startToolTimer,
+	str,
+	toolTimerText,
+} from "./format.ts";
 
 const BASH_PREVIEW_LINES = 5;
 export const BASH_UPDATE_THROTTLE_MS = 100;
 function formatShellCall(args: { command?: string; timeout?: number } | undefined, prompt: string): string {
 	const command = str(args?.command);
 	const timeout = args?.timeout as number | undefined;
-	const timeoutSuffix = timeout ? theme.fg("muted", ` (timeout ${timeout}s)`) : "";
-	const commandDisplay = command === null ? invalidArgText(theme) : command ? command : theme.fg("toolOutput", "...");
+	const timeoutSuffix = timeout ? theme.fg("muted", ` (timeout ${sanitizeInline(String(timeout))}s)`) : "";
+	const commandDisplay =
+		command === null ? invalidArgText(theme) : command ? sanitizeMultiline(command) : theme.fg("toolOutput", "...");
 	return theme.fg("toolTitle", theme.bold(`${prompt} ${commandDisplay}`)) + timeoutSuffix;
 }
 function rebuildBashResultRenderComponent(
@@ -36,7 +45,7 @@ function rebuildBashResultRenderComponent(
 ): void {
 	component.clear();
 
-	let output = getTextOutput(result as any, showImages).trim();
+	let output = getTextOutput(result, showImages).trim();
 	const truncation = result.details?.truncation;
 	const fullOutputPath = result.details?.fullOutputPath;
 	const fullOutputError = result.details?.fullOutputError;
@@ -95,7 +104,7 @@ function rebuildBashResultRenderComponent(
 }
 
 /** Shell renderers are shared by bash and powershell, which differ only in the prompt they display. */
-export function createShellRenderers(prompt: string): Pick<ToolDefinition<any, any>, "renderCall" | "renderResult"> {
+export function createShellRenderers(prompt: string): ToolRenderers {
 	return {
 		renderCall(args, _theme, context) {
 			startToolTimer(context);
@@ -106,7 +115,7 @@ export function createShellRenderers(prompt: string): Pick<ToolDefinition<any, a
 		renderResult(result, options, _theme, context) {
 			const timerText = toolTimerText(context, options.isPartial);
 			const component = (context.lastComponent as Container | undefined) ?? new Container();
-			rebuildBashResultRenderComponent(component, result as any, options, context.showImages, timerText);
+			rebuildBashResultRenderComponent(component, result, options, context.showImages, timerText);
 			component.invalidate();
 			return component;
 		},

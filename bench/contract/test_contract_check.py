@@ -296,6 +296,27 @@ def test_shared_stage_is_refused(
     assert not (tmp_path / "bench-nycode-abc").exists()
 
 
+def test_shared_stage_behind_a_link_is_refused(tmp_path: Path) -> None:
+    """U14B-011: the name is checked on the resolved path, so a symlink to a bench-* stage is that stage."""
+    (tmp_path / "bench-nycode-abc").mkdir()
+    (tmp_path / "mine").symlink_to(tmp_path / "bench-nycode-abc")
+    with pytest.raises(check.EnvError, match="compartilhado"):
+        check.given_stage({"BENCH_STAGE": str(tmp_path / "mine")})
+    assert (
+        check.given_stage({"BENCH_STAGE": str(tmp_path / "own")})
+        == (tmp_path / "own").resolve()
+    )
+
+
+@pytest.mark.usefixtures("arms")
+@pytest.mark.parametrize("name", ["../fake", "/bin/sh", "..", "sub/fake"])
+def test_arm_name_is_a_plain_file_name(name: str) -> None:
+    """U14B-011: an arm name never becomes a path outside bench/arms."""
+    with pytest.raises(check.EnvError, match="nome de braço inválido"):
+        check.arm_script(name)
+    assert check.arm_script("fake") == check.ARMS_DIR / "fake"
+
+
 def test_clean_env_drops_session_variables(tmp_path: Path) -> None:
     environ = {
         "PATH": "/bin",

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Clock · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="housekeeping.html">&larr; Keep-alive, Presence, Revocation</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../scenarios/morning.html">A Morning, Step by Step &rarr;</a></nav>
+<section class="chapter" id="clock"><header class="opener"><div class="numeral">XII</div><h2>The Clock</h2><p class="lede">Which timers stay, and why each of them has no event to replace it.</p></header>
+<p class="dropcap">The owner expected the model to remove almost every timeout, &quot;except maybe <code>readyTimeout</code>&quot;. That is what it does for
+dependencies. Every remaining timer bounds something no event can end: a caller&#39;s patience, an object&#39;s own code, a
+silent transport, a process that may start this time.</p>
+<table>
+<thead>
+<tr>
+<th>Timeout or backoff</th>
+<th>After the model</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>readyTimeout</code> of an attempt</td>
+<td>only its own steps (natives, follow attaches, checks, derives); paused while parked</td>
+<td>a slow dependency is bounded where it runs, by its own steps</td>
+</tr>
+<tr>
+<td><code>readyTimeout</code> of <code>host.get</code>, <code>ctx.get</code>, <code>host.registry</code></td>
+<td>kept</td>
+<td>a caller must get an answer</td>
+</tr>
+<tr>
+<td><code>readyTimeout</code> of a parked call</td>
+<td>kept</td>
+<td>an action must not run long after it was asked for</td>
+</tr>
+<tr>
+<td>identity backoff 1 to 60 s</td>
+<td>only for the object&#39;s own <code>transient</code> failures (an <code>open</code>, a follow)</td>
+<td>nothing tells Chord that a disk or a network came back</td>
+</tr>
+<tr>
+<td>dependency backoff, polling of refused holds</td>
+<td><strong>removed</strong></td>
+<td>a dependency&#39;s recovery is an event</td>
+</tr>
+<tr>
+<td>dependency deadline for waits across links</td>
+<td>answer (A): kept only for an attempt waiting on a remote attempt that stays activating; answer (B): kept until the probe&#39;s tests pass, then <strong>removed</strong></td>
+<td>the simultaneous-cycle gap (chapter VIII)</td>
+</tr>
+<tr>
+<td>probe re-search backoff, only with answer (B1)</td>
+<td>new: 1 to 60 s while parked on a remote attempt</td>
+<td>finds a ring whose search was suppressed; sends probes only, never fails or re-holds</td>
+</tr>
+<tr>
+<td>route backoff per address</td>
+<td>kept</td>
+<td>a failed worker start has no event; it avoids fork storms</td>
+</tr>
+<tr>
+<td>heartbeat 15 and 30 s</td>
+<td>kept</td>
+<td>the only detector of a silent transport</td>
+</tr>
+<tr>
+<td><code>closeTimeout</code> (natives, the drain, the routine handover)</td>
+<td>kept</td>
+<td>bounds other code&#39;s teardown</td>
+</tr>
+<tr>
+<td>routine and job <code>finish</code> backoffs</td>
+<td>kept</td>
+<td>the object&#39;s own code throwing</td>
+</tr>
+<tr>
+<td><code>linger</code></td>
+<td>kept</td>
+<td>a policy for warm objects, not a wait</td>
+</tr>
+<tr>
+<td>rollout install timeout (designed, not built)</td>
+<td>a watchdog on the install only</td>
+<td>never a deadline for dependencies</td>
+</tr>
+</tbody></table>
+<p>So <code>readyTimeout</code> stays, but its meaning narrows to two things: how long a caller waits, and how long an object&#39;s own
+activation steps may take. Waiting for someone else never counts against it.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="housekeeping.html">&larr; Keep-alive, Presence, Revocation</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../scenarios/morning.html">A Morning, Step by Step &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

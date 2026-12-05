@@ -8,6 +8,7 @@
  * Records: docs/pi-group-tabs-2026-11-14.md (tabs), docs/pi-group-navigation-2026-11-14.md (levels).
  */
 import { isKeyRelease, matchesKey } from "@nycode/tui";
+import { sharedSlot } from "../../_shared/seams/shared-slot.ts";
 
 export type GroupId = "run" | "plan" | "subagents" | "status";
 
@@ -65,6 +66,8 @@ export class GroupNav {
 		this.stamps.delete(id);
 		this.pass.delete(id);
 		this.details.delete(id);
+		this.bands = this.bands.filter((b) => b.id !== id);
+		if (this.opened === id) this.barDetail = undefined;
 		if (this.title === id) this.title = undefined;
 	}
 
@@ -118,12 +121,18 @@ export class GroupNav {
 
 	specs(): TabSpec[] {
 		const shown = this.shown();
-		return this.tabs().map((id) => ({
-			id,
-			label: this.groups.get(id)!.label(),
-			open: shown === id,
-			focus: this.isTitle(id),
-		}));
+		const result: TabSpec[] = [];
+		for (const id of TAB_ORDER) {
+			const group = this.groups.get(id);
+			if (!group?.active()) continue;
+			result.push({
+				id,
+				label: group.label(),
+				open: shown === id,
+				focus: this.isTitle(id),
+			});
+		}
+		return result;
 	}
 
 	/** Detail of the open group, set at each of its renders; a bar already drawn with another text asks for a new render. */
@@ -155,7 +164,7 @@ export class GroupNav {
 	clickBar(x: number | undefined, y: number | undefined): boolean {
 		if (x === undefined || (y !== 1 && y !== 2)) return false;
 		const band = this.bands.find((b) => x >= b.from && x < b.to);
-		if (!band) return false;
+		if (!band || !this.isActive(band.id)) return false;
 		this.open(band.id);
 		return true;
 	}
@@ -170,7 +179,9 @@ export class GroupNav {
 	/** Active groups, top to bottom. */
 	order(): GroupId[] {
 		const active = [...this.groups.values()].filter((g) => g.active()).map((g) => g.id);
-		const seen = active.filter((id) => this.pass.has(id)).sort((a, b) => this.stamps.get(a)! - this.stamps.get(b)!);
+		const seen = active
+			.filter((id) => this.pass.has(id))
+			.sort((a, b) => (this.stamps.get(a) ?? 0) - (this.stamps.get(b) ?? 0));
 		return [...seen, ...DEFAULT_ORDER.filter((id) => active.includes(id) && !this.pass.has(id))];
 	}
 
@@ -203,7 +214,11 @@ export class GroupNav {
 			// Real bottom limit of a multi-line editor is not exposed by Nycode's editor: only an empty one hands ↓ over.
 			return matchesKey(data, "down") && env.editorText === "" && this.focusFirst();
 		}
-		const group = this.groups.get(this.title)!;
+		const group = this.groups.get(this.title);
+		if (!group) {
+			this.title = undefined;
+			return false;
+		}
 		const tabs = this.tabs();
 		const at = tabs.indexOf(group.id);
 		if (matchesKey(data, "left")) {
@@ -237,9 +252,8 @@ export class GroupNav {
 }
 
 /** One instance per process: Nycode loads each extension in its own module graph (moduleCache: false), so a plain
- * module-level instance would give status-line and each section its own bar (internal/shared-slot.ts). */
-const NAV_SLOT = Symbol.for("nycode.group-nav");
-const navHolder = globalThis as Record<symbol, GroupNav | undefined>;
-const navInstance = navHolder[NAV_SLOT] ?? new GroupNav();
-navHolder[NAV_SLOT] = navInstance;
+ * module-level instance would give status-line and each section its own bar (see _shared/seams/shared-slot.ts). */
+const navSlot = sharedSlot<GroupNav>("group-nav");
+const navInstance = navSlot.get() ?? new GroupNav();
+navSlot.set(navInstance);
 export const nav: GroupNav = navInstance;

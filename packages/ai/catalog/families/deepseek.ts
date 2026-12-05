@@ -1,6 +1,7 @@
 // DeepSeek V4 models on OpenAI-compatible hosts.
 
-import type { Model, OpenAICompletionsCompat } from "../../src/types.ts";
+import type { OpenAICompletionsCompat } from "../../src/providers/models/compat-schema.ts";
+import type { Model } from "../../src/types/model-types.ts";
 import { type ChatModel, mergeCompat, mergeThinking } from "../define.ts";
 
 export const DEEPSEEK_COMPAT: OpenAICompletionsCompat = {
@@ -8,7 +9,7 @@ export const DEEPSEEK_COMPAT: OpenAICompletionsCompat = {
 	thinkingFormat: "deepseek",
 };
 
-export const DEEPSEEK_V4_THINKING_LEVEL_MAP = {
+const DEEPSEEK_V4_THINKING_LEVEL_MAP = {
 	minimal: null,
 	low: null,
 	medium: null,

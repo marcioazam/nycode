@@ -5,7 +5,7 @@ import type { ExtensionContext } from "../../core/extensions/types.ts";
 import { GOAL_ENTRY } from "../_shared/goal/active-goal.ts";
 import { isProjectApprovedSilently } from "../_shared/project/project-approval.ts";
 import { readManagedSettings } from "../_shared/settings/managed-settings.ts";
-import { hookFiles, readSettingsDisableAllHooks } from "../hooks/index.ts";
+import { hookFiles, readSettingsDisableAllHooks } from "../claude-hooks/index.ts";
 
 export { GOAL_ENTRY };
 
@@ -71,12 +71,16 @@ export function parseGoalArgs(args: string): ParsedGoalArgs {
 		const match = number ?? verify ?? audit;
 		if (!match) break;
 		if (number) {
+			const flag = number[1];
 			const value = Number(number[2]);
 			if (!Number.isFinite(value) || value <= 0)
-				return { kind: "error", message: `--${number[1]} needs a positive number` };
-			if (number[1] === "budget-tokens") budget.tokens = Math.floor(value);
-			else if (number[1] === "max-idle-turns") budget.maxIdleTurns = Math.floor(value);
-			else budget.timeMs = value * 60_000;
+				return { kind: "error", message: `--${flag} needs a positive number` };
+			if (flag === "budget-tokens" || flag === "max-idle-turns") {
+				const floored = Math.floor(value);
+				if (floored < 1) return { kind: "error", message: `--${flag} needs a positive number` };
+				if (flag === "budget-tokens") budget.tokens = floored;
+				else budget.maxIdleTurns = floored;
+			} else budget.timeMs = value * 60_000;
 		} else if (verify) {
 			const command = (verify[1] ?? verify[2]?.replace(/\\(.)/g, "$1") ?? verify[3] ?? "").trim();
 			if (!command) return { kind: "error", message: "--verify needs a command" };
@@ -138,7 +142,7 @@ export function usageTokens(usage: TokenUsage | undefined): number {
 
 export function lastAssistant(messages: readonly unknown[]): TurnMessage | undefined {
 	for (let i = messages.length - 1; i >= 0; i--) {
-		const message = messages[i] as TurnMessage;
+		const message = messages[i] as TurnMessage | undefined;
 		if (message?.role === "assistant") return message;
 	}
 	return undefined;
@@ -168,16 +172,38 @@ export function sessionTokens(ctx: SessionReader): number {
 	return total;
 }
 
+function isGoalState(raw: unknown): raw is GoalState {
+	return raw === "active" || raw === "cleared" || raw === "achieved" || raw === "failed";
+}
+
+function parsePersistedBudget(raw: unknown): GoalBudget | undefined {
+	if (typeof raw !== "object" || raw === null) return undefined;
+	const src = raw as Record<string, unknown>;
+	const budget: GoalBudget = {};
+	if (typeof src.tokens === "number" && Number.isFinite(src.tokens) && src.tokens >= 1)
+		budget.tokens = Math.floor(src.tokens);
+	if (typeof src.timeMs === "number" && Number.isFinite(src.timeMs) && src.timeMs > 0) budget.timeMs = src.timeMs;
+	if (typeof src.maxIdleTurns === "number" && Number.isFinite(src.maxIdleTurns) && src.maxIdleTurns >= 1)
+		budget.maxIdleTurns = Math.floor(src.maxIdleTurns);
+	if (typeof src.verify === "string" && src.verify.trim() !== "") budget.verify = src.verify.trim();
+	if (src.audit === true) budget.audit = true;
+	return Object.keys(budget).length > 0 ? budget : undefined;
+}
+
 /** The newest goal entry on the branch, which is the goal's persisted state. */
 export function lastGoalEntry(ctx: SessionReader): GoalEntry | undefined {
 	const branch = ctx.sessionManager.getBranch();
 	for (let i = branch.length - 1; i >= 0; i--) {
 		const entry = branch[i];
-		if (entry.type !== "custom" || entry.customType !== GOAL_ENTRY) continue;
+		if (!entry || entry.type !== "custom" || entry.customType !== GOAL_ENTRY) continue;
 		const data = entry.data as Partial<GoalEntry> | undefined;
-		return typeof data?.condition === "string" && typeof data.state === "string"
-			? { state: data.state, condition: data.condition }
-			: undefined;
+		if (typeof data?.condition !== "string" || !isGoalState(data.state)) return undefined;
+		const budget = parsePersistedBudget(data.budget);
+		return {
+			state: data.state,
+			condition: data.condition,
+			...(budget !== undefined ? { budget } : {}),
+		};
 	}
 	return undefined;
 }

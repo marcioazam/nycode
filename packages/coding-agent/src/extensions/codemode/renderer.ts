@@ -8,11 +8,21 @@
  */
 
 import { Container, Spacer, Text } from "@nycode/tui";
+import type { TUnknown } from "typebox";
 import type { ToolDefinition } from "../../core/extensions/types.ts";
-import { getTextOutput, replaceTabs, startToolTimer, str, toolTimerText } from "../../core/tools/render-utils.ts";
-import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
-import { VisualLinePreview } from "../../modes/interactive/components/visual-truncate.ts";
-import { CodeHighlighter, type Theme } from "../../modes/interactive/theme/theme.ts";
+import {
+	getTextOutput,
+	replaceTabs,
+	sanitizeInline,
+	sanitizeMultiline,
+	startToolTimer,
+	str,
+	toolTimerText,
+} from "../../core/tools/renderers/format.ts";
+import { VisualLinePreview } from "../../modes/interactive/components/tool-output/visual-truncate.ts";
+import { keyHint } from "../../modes/interactive/components/widgets/keybinding-hints.ts";
+import { CodeHighlighter } from "../../modes/interactive/theme/highlight/code-highlight.ts";
+import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import type { CodemodeNestedCall, CodemodeToolDetails } from "./tool.ts";
 
 const CODE_PREVIEW_LINES = 10;
@@ -55,21 +65,24 @@ function statusIcon(call: CodemodeNestedCall, theme: Theme): string {
 }
 
 function formatCall(call: CodemodeNestedCall, theme: Theme, expanded: boolean): string {
+	const safeArgs = sanitizeInline(call.args);
 	const args =
-		!expanded && call.args.length > COLLAPSED_ARGS_CHARS
-			? `${call.args.slice(0, COLLAPSED_ARGS_CHARS - 3)}...`
-			: call.args;
+		!expanded && safeArgs.length > COLLAPSED_ARGS_CHARS
+			? `${safeArgs.slice(0, COLLAPSED_ARGS_CHARS - 3)}...`
+			: safeArgs;
 	const duration = formatDuration(call.durationMs);
-	let line = `${statusIcon(call, theme)} ${theme.fg("toolTitle", call.name)}`;
+	let line = `${statusIcon(call, theme)} ${theme.fg("toolTitle", sanitizeInline(call.name))}`;
 	if (args) line += ` ${theme.fg("muted", args)}`;
 	if (duration) line += ` ${theme.fg("dim", duration)}`;
 	if (call.cost) line += ` ${theme.fg("dim", formatCost(call.cost))}`;
-	if (expanded && call.error) line += `\n    ${theme.fg("error", call.error.split("\n").join("\n    "))}`;
+	if (expanded && call.error) {
+		line += `\n    ${theme.fg("error", sanitizeMultiline(call.error).split("\n").join("\n    "))}`;
+	}
 	return line;
 }
 
 export const codemodeRenderers: Pick<
-	ToolDefinition<any, CodemodeToolDetails | undefined>,
+	ToolDefinition<TUnknown, CodemodeToolDetails | undefined>,
 	"renderCall" | "renderResult"
 > = {
 	renderCall(args, theme, context) {
@@ -88,7 +101,7 @@ export const codemodeRenderers: Pick<
 			const state = context.state as CodemodeRenderState;
 			state.scriptHighlighter ??= new CodeHighlighter();
 			const highlighted = state.scriptHighlighter
-				.highlight(replaceTabs(code.replace(/\r/g, "").trimEnd()), "javascript")
+				.highlight(replaceTabs(sanitizeMultiline(code).trimEnd()), "javascript")
 				.join("\n");
 			component.addChild(
 				context.expanded
@@ -132,7 +145,9 @@ export const codemodeRenderers: Pick<
 		const hasHeader = first?.type === "text" && SCRIPT_HEADER.test(first.text);
 		const output = options.isPartial
 			? ""
-			: getTextOutput({ ...result, content: hasHeader ? rest : result.content }, context.showImages).trim();
+			: sanitizeMultiline(
+					getTextOutput({ ...result, content: hasHeader ? rest : result.content }, context.showImages),
+				).trim();
 		if (output) {
 			const color = context.isError ? "error" : "toolOutput";
 			const styled = replaceTabs(output)
@@ -154,7 +169,9 @@ export const codemodeRenderers: Pick<
 				);
 				// The collapsed preview hides the truncation notice at the end, so name the file here.
 				const fullOutputPath = result.details?.fullOutputPath;
-				if (fullOutputPath) component.addChild(new Text(theme.fg("muted", `Full output: ${fullOutputPath}`), 0, 0));
+				if (fullOutputPath) {
+					component.addChild(new Text(theme.fg("muted", `Full output: ${sanitizeInline(fullOutputPath)}`), 0, 0));
+				}
 			}
 		}
 		if (timerText) {

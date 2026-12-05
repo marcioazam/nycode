@@ -22,6 +22,7 @@ export function openExternal(text: string, tui: Stoppable, d: TranscriptDeps = {
 	const editor = ((d.env ?? process.env).VISUAL || (d.env ?? process.env).EDITOR || "").trim();
 	if (!editor) return "Sem $VISUAL/$EDITOR configurado: nada foi aberto.";
 	const [cmd, ...pre] = editor.split(/\s+/);
+	if (!cmd) return "Sem $VISUAL/$EDITOR configurado: nada foi aberto.";
 	const dir = mkdtempSync(join(tmpdir(), "nycode-transcript-"));
 	const file = join(dir, "transcript.txt");
 	try {
@@ -43,9 +44,13 @@ export function openExternal(text: string, tui: Stoppable, d: TranscriptDeps = {
 	}
 }
 
-type Ctx = Pick<ExtensionContext, "ui" | "sessionManager" | "hasUI">;
+export interface TranscriptContext {
+	hasUI: boolean;
+	sessionManager: { getBranch(): unknown[] };
+	ui: Pick<ExtensionContext["ui"], "notify" | "custom">;
+}
 
-export async function openTranscript(ctx: Ctx, d: TranscriptDeps = {}): Promise<void> {
+export async function openTranscript(ctx: TranscriptContext, d: TranscriptDeps = {}): Promise<void> {
 	if (!ctx.hasUI) return ctx.ui.notify("A transcrição precisa da interface interativa.", "error");
 	const { blocks, dropped } = buildBlocks(ctx.sessionManager.getBranch());
 	if (!blocks.length) return ctx.ui.notify("A conversa ainda está vazia.", "info");

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>An Object&#39;s Parts · Hosts and Plugins: a tutorial for Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="../index.html#host">&larr; One Host</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../hosts/hosts.html">Several Hosts &rarr;</a></nav>
+<section class="chapter" id="parts"><header class="opener"><div class="numeral">II</div><h2>An Object&#39;s Parts</h2><p class="lede">Documents, tables, transactions, computed values, watching, and outside resources: the vocabulary of every factory.</p></header>
+<p class="dropcap">A factory builds an object from a handful of parts, each declared with one call on <code>self</code>. The notes object grows to
+show all of them.</p>
+<p><strong>Documents</strong> hold the object&#39;s data: <code>self.document(NotesDoc)</code> gives a handle whose <code>.value</code> is the current data. Data
+changes only in a <strong>transaction</strong>: <code>self.tx(fn, ctx)</code> runs <code>fn</code> with <code>tx</code>, and <code>await tx.draft(handle)</code> gives a
+mutable copy of the document&#39;s data; whatever you change on it is committed at once when <code>fn</code> returns, or not at all
+if it throws.</p>
+<pre><code>add: <span class="tk-k">async</span> ({ text }, ctx) =&gt; self.<span class="tk-f">tx</span>(<span class="tk-k">async</span> (tx) =&gt; {
+	<span class="tk-k">const</span> draft = <span class="tk-k">await</span> tx.<span class="tk-f">draft</span>(doc);          <span class="tk-c">// the document's data, writable inside this transaction only</span>
+	draft.items.<span class="tk-f">push</span>(text);                      <span class="tk-c">// recorded as a change, committed when the function returns</span>
+}, ctx),</code></pre>
+<p>Documents live in memory unless they are <strong>persisted</strong>: <code>defineDocument(..., { persist: true, checkpointWhen })</code> keeps
+one in the host&#39;s <strong>store</strong> (a SQLite file the app opens and gives to <code>createHost({ store })</code>), loaded when the
+object activates. For many records with queries, an object declares a <strong>table</strong>:</p>
+<pre><code><span class="tk-k">const</span> <span class="tk-t">NoteRows</span> = <span class="tk-f">defineTable</span>(<span class="tk-s">"notes"</span>, {
+	version: <span class="tk-n">1</span>,
+	columns: { id: <span class="tk-f">str</span>(), text: <span class="tk-f">str</span>(), at: <span class="tk-f">int</span>() },
+	key: [<span class="tk-s">"id"</span>],
+	indexes: { by_time: [<span class="tk-s">"at"</span>] },
+});
+
+host.<span class="tk-f">serve</span>(<span class="tk-t">NoteStore</span>, (_params, self) =&gt; {               <span class="tk-c">// a local type with empty params: it may persist</span>
+	<span class="tk-k">const</span> rows = self.<span class="tk-f">table</span>(<span class="tk-t">NoteRows</span>);                    <span class="tk-c">// created (or migrated) when the object activates</span>
+	<span class="tk-k">const</span> recent = <span class="tk-f">query</span>(<span class="tk-t">NoteRows</span>).<span class="tk-f">orderBy</span>((n) =&gt; n.at, <span class="tk-s">"desc"</span>);
+	<span class="tk-k">return</span> {
+		add: <span class="tk-k">async</span> ({ text }, ctx) =&gt; self.<span class="tk-f">tx</span>(<span class="tk-k">async</span> (tx) =&gt; tx.<span class="tk-f">put</span>(rows, { id: <span class="tk-f">uuid</span>(), text, at: <span class="tk-t">Date</span>.<span class="tk-f">now</span>() }), ctx),
+		page: <span class="tk-k">async</span> ({ after }, ctx) =&gt; rows.<span class="tk-f">page</span>(recent, <span class="tk-n">50</span>, ctx, { after }),   <span class="tk-c">// 50 at a time, with a cursor</span>
+	};
+});</code></pre>
+<p>Persisted data lives only in <code>local</code> objects with empty params (one per host and type), so its address never depends
+on who asked or with which params; an object with params (a view per project) reads from such a store. Writes go
+through the same transactions as documents: a note row and a document can change in one commit.</p>
+<p>A table has no watch of its own. To show rows live (the newest notes in a tab), the object declares a <strong>live query</strong>
+over its own table, with a limit:</p>
+<pre><code><span class="tk-k">const</span> newest = self.<span class="tk-f">query</span>(rows, recent, <span class="tk-n">50</span>);             <span class="tk-c">// the 50 newest rows, a value like a document's</span>
+<span class="tk-k">return</span> { newest, add, page };                            <span class="tk-c">// a member: tabs watch it and get only the changes</span></code></pre>
+<p>Chord runs the query before the object goes live, and again in every commit of the object that writes <code>rows</code>, and
+sends what changed. Only the object&#39;s own tables: it is their only writer, so its commits are exactly when the rows
+can change, and a commit that writes no such table costs nothing. Each writing commit runs the query once more, at
+most the limit&#39;s rows: right for data people edit, wrong for a table written hundreds of times a second (there may be
+dragons; keep what the tab shows in a document the object writes with each change instead). The limit is required.</p>
+<p>A <strong>derive</strong> is a value computed from other values, recomputed whenever they change. It is how an object offers
+something it does not store:</p>
+<pre><code><span class="tk-k">const</span> count = self.<span class="tk-f">derive</span>([doc], ([notes]) =&gt; notes.items.length);   <span class="tk-c">// 0, 1, 2, … as notes are added</span>
+<span class="tk-k">return</span> { list: doc, count, add };                                      <span class="tk-c">// `count` can be a member like `list`</span></code></pre>
+<p><strong>Watching</strong> is how anyone follows a value as it changes: a document handle, a derive, a reference&#39;s member. <code>watch</code>
+gives the current value, then one call per change:</p>
+<pre><code><span class="tk-k">const</span> watch = <span class="tk-k">await</span> notes.count.<span class="tk-f">watch</span>(ctx);
+watch.<span class="tk-f">start</span>(<span class="tk-k">async</span> (call) =&gt; {
+	<span class="tk-k">if</span> (call.kind === <span class="tk-s">"value"</span>) console.<span class="tk-f">log</span>(<span class="tk-s">"notes:"</span>, call.value);   <span class="tk-c">// "failed" calls say a value cannot be computed now</span>
+});</code></pre>
+<p>A <strong>routine</strong> is the object watching on its own behalf: <code>self.on(source, fn)</code> runs <code>fn</code> with each new value, for as
+long as the object lives (a reconciler: &quot;whenever the notes change, rebuild the export file&quot;).</p>
+<p>A <strong>native</strong> is something outside Chord the object opens and must close: a file watcher, a database connection, a
+child process. <code>self.open(open, close)</code> opens it while the object activates and closes it when the object ends:</p>
+<pre><code><span class="tk-k">const</span> inbox = self.<span class="tk-f">open</span>(<span class="tk-k">async</span> (ctx) =&gt; <span class="tk-f">watchDirectory</span>(inboxPath, ctx.abortSignal), (watcher) =&gt; watcher.<span class="tk-f">close</span>());
+self.<span class="tk-f">onLive</span>(<span class="tk-k">async</span> (ctx) =&gt; {                                  <span class="tk-c">// a routine started once the object is live</span>
+	<span class="tk-k">for</span> <span class="tk-k">await</span> (<span class="tk-k">const</span> file <span class="tk-k">of</span> inbox.value.<span class="tk-f">files</span>(ctx.abortSignal)) <span class="tk-k">await</span> <span class="tk-f">importNote</span>(file, ctx);
+});</code></pre>
+<p>Every live object restarts when its plugin changes; natives close (<code>reload</code>) and open again with the new code, since
+an open connection cannot be moved to new code. A first read of a table needs no native: declare it as a live query,
+not with <code>self.open</code>.</p>
+<p><strong>Await what you start in a root or a handler.</strong> What is started with a context ends with it. Code outside objects
+gets its <code>ctx</code> from <code>host.root(fn, ctx)</code>, and that scope seals when <code>fn</code> returns; a handler&#39;s context ends when its
+caller cancels or its object ends. A change still waiting when its context ends is cancelled before it commits:</p>
+<pre><code><span class="tk-k">await</span> server.<span class="tk-f">root</span>(<span class="tk-k">async</span> (ctx) =&gt; {
+	<span class="tk-k">void</span> notes.<span class="tk-f">add</span>({ text: <span class="tk-s">"lost"</span> }, ctx).<span class="tk-k">catch</span>(() =&gt; {});   <span class="tk-c">// fn returns, the scope seals: the call's change is cancelled</span>
+}, ctx);
+<span class="tk-k">await</span> server.<span class="tk-f">root</span>(<span class="tk-k">async</span> (ctx) =&gt; notes.<span class="tk-f">add</span>({ text: <span class="tk-s">"kept"</span> }, ctx), ctx);   <span class="tk-c">// awaited: it commits</span></code></pre>
+<p>The cancelled change rejects, and since an empty <code>catch</code> would hide that it never happened, Chord also reports it
+through <code>onError</code> as <code>transaction_cancelled</code>, naming the object and, in its error, the scope that ended.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="../index.html#host">&larr; One Host</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../hosts/hosts.html">Several Hosts &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

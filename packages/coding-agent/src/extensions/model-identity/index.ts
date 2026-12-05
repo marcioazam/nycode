@@ -6,7 +6,7 @@
  * Flag off: nothing is added. Rollback: flag off or delete this directory.
  */
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { experimentalEnabled } from "../../core/settings-nycode.ts";
+import { experimentalEnabled } from "../../core/settings/settings-nycode.ts";
 import { addPromptSection } from "../_shared/commands/prompt-options.ts";
 
 export default function modelIdentityExtension(nycode: ExtensionAPI) {

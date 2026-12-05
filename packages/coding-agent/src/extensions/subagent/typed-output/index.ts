@@ -1,6 +1,7 @@
 // Per-call `isolated` and `outputSchema` for subagent runs (audit finding 15, NYCODE_SUBAGENT_TYPED=1).
 
 import { type JsonObject, type Tool, validateToolArguments } from "@nycode/ai";
+import { errorMessage } from "../../_shared/util/values.ts";
 import type { SingleResult } from "../core/types.ts";
 import type { AgentConfig } from "../registry/agents.ts";
 import { getFinalOutput } from "../render/render.ts";
@@ -38,7 +39,7 @@ export function checkTypedText(output: string, schema: Record<string, unknown>):
 		});
 		return { kind: "valid", text: JSON.stringify(value, null, 2) };
 	} catch (error) {
-		return { kind: "invalid", reason: (error as Error).message };
+		return { kind: "invalid", reason: errorMessage(error) };
 	}
 }
 
@@ -57,11 +58,13 @@ export function checkTypedOutput(result: SingleResult, schema: Record<string, un
 	}
 	const messages = [...result.messages];
 	const last = messages.findLastIndex((m) => m.role === "assistant");
-	if (last >= 0)
+	const prev = last >= 0 ? messages[last] : undefined;
+	if (prev && prev.role === "assistant") {
 		messages[last] = {
-			...messages[last],
+			...prev,
 			content: [{ type: "text", text: checked.text }],
-		} as (typeof messages)[number];
+		};
+	}
 	return { ...result, messages };
 }
 
@@ -70,7 +73,12 @@ type Extracted = { kind: "none" } | { kind: "json"; value: unknown };
 /** The last ```json block, else the whole answer when it is JSON. */
 function extractJson(output: string): Extracted {
 	const blocks = [...output.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)];
-	const candidates = [blocks.at(-1)?.[1], output].filter((text): text is string => text !== undefined);
+	const candidates: string[] = [];
+	for (let i = blocks.length - 1; i >= 0; i--) {
+		const body = blocks[i]?.[1];
+		if (body !== undefined) candidates.push(body);
+	}
+	candidates.push(output);
 	for (const candidate of candidates) {
 		try {
 			return { kind: "json", value: JSON.parse(candidate.trim()) };

@@ -27,7 +27,7 @@ export const AUTOMATED_TURN_REFUSED =
  * `oauth-personal`. Google's staff rulings forbid exactly this and automated use was banned within hours in the
  * wild; the owner accepted the account-ban risk explicitly and in writing. Default stays off: the thin-client
  * gate remains the protection for anyone who never opts in.
- * The core loads it from `<agentDir>/local.env` (LOCAL_ENV_KEYS in core/local-env.ts). */
+ * The core loads it from `<agentDir>/local.env` (LOCAL_ENV_KEYS in core/lifecycle/local-env.ts). */
 export function automationOverrideEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
 	return env.NYCODE_ACP_UNSAFE_OAUTH_AUTOMATION?.trim() === "1";
 }

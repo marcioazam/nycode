@@ -117,8 +117,17 @@ def main(argv: list[str]) -> int:
         print("skill_lint: no skills directory yet (pending F8), nothing to lint")
         return 0
     found, findings = lint_roots(roots)
+    invalid: list[str] = []
+    for root in roots:
+        if not root.is_dir():
+            if not allow_missing or root.exists():
+                invalid.append(f"skill_lint: skills directory does not exist: {root}")
+        elif not any(root.glob("*/SKILL.md")):
+            invalid.append(f"skill_lint: no SKILL.md found in {root}")
     for line in findings:
         print(line)
+    for line in invalid:
+        print(line, file=sys.stderr)
     if found == 0:
         print(
             "skill_lint: no SKILL.md found in " + ", ".join(map(str, roots)),
@@ -126,7 +135,7 @@ def main(argv: list[str]) -> int:
         )
         return 1
     print(f"skill_lint: {found} skills, {len(findings)} problems")
-    return 1 if findings else 0
+    return 1 if findings or invalid else 0
 
 
 if __name__ == "__main__":

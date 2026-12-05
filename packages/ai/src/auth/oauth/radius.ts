@@ -9,11 +9,12 @@
  * It is only intended for CLI use, not browser environments.
  */
 
-import { normalizeRadiusGatewayUrl } from "../../providers/radius-config.ts";
+import { normalizeRadiusGatewayUrl } from "../../providers/radius/radius-config.ts";
 import type { OAuthAuth, OAuthCredential, ProviderAuthInteraction } from "../types.ts";
-import { startOAuthCallbackServer } from "./callback-server.ts";
-import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
-import { generatePKCE } from "./pkce.ts";
+import { startOAuthCallbackServer } from "./authorization-code/callback-server.ts";
+import { generatePKCE } from "./authorization-code/pkce.ts";
+import { deviceCodeEvent, pollOAuthDeviceCodeFlow } from "./device-code/device-code.ts";
+import { oauthRequestSignal } from "./request-signal.ts";
 import { isPositiveFiniteSeconds, redactOAuthText, validateOAuthTokenResponse } from "./token-validation.ts";
 import { trustedHttpUrl } from "./trusted-url.ts";
 
@@ -37,13 +38,13 @@ type DeviceAuthorizationResponse = {
 	user_code: string;
 	verification_uri: string;
 	expires_in: number;
-	interval?: number;
+	interval?: number | undefined;
 };
 
 async function loadRadiusOAuthDiscovery(gateway: string, signal: AbortSignal): Promise<RadiusOAuthDiscovery> {
 	const response = await fetch(new URL("/v1/oauth", gateway), {
 		headers: { accept: "application/json" },
-		signal,
+		signal: oauthRequestSignal(signal),
 	});
 
 	if (!response.ok) {
@@ -62,7 +63,7 @@ async function loadRadiusOAuthDiscovery(gateway: string, signal: AbortSignal): P
 
 class OAuthResponseError extends Error {
 	readonly status: number;
-	readonly oauthError?: string;
+	readonly oauthError?: string | undefined;
 
 	constructor(status: number, oauthError: string | undefined, description: string | undefined, message: string) {
 		const detail = oauthError
@@ -106,7 +107,7 @@ async function requestOAuthToken(
 			method: "POST",
 			headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
 			body,
-			signal,
+			signal: oauthRequestSignal(signal),
 		});
 	} catch (error) {
 		if (signal.aborted) {
@@ -197,7 +198,7 @@ async function requestDeviceAuthorization(gateway: string, signal: AbortSignal):
 			method: "POST",
 			headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
 			body: new URLSearchParams({ client_id: OAUTH_CLIENT_ID, scope: OAUTH_SCOPE }),
-			signal,
+			signal: oauthRequestSignal(signal),
 		});
 	} catch (error) {
 		if (signal.aborted) {
@@ -224,19 +225,21 @@ async function requestDeviceAuthorization(gateway: string, signal: AbortSignal):
 		user_code: data.user_code,
 		verification_uri: verificationUri,
 		expires_in: data.expires_in,
-		interval: data.interval,
+		// Wire boundary: a malformed `interval` falls back to the poller's default instead of being trusted.
+		interval: isPositiveFiniteSeconds(data.interval) ? data.interval : undefined,
 	};
 }
 
 async function loginWithDeviceCode(gateway: string, interaction: ProviderAuthInteraction): Promise<OAuthCredential> {
 	const device = await requestDeviceAuthorization(gateway, interaction.signal);
-	interaction.notify({
-		type: "device_code",
-		userCode: device.user_code,
-		verificationUri: device.verification_uri,
-		intervalSeconds: device.interval,
-		expiresInSeconds: device.expires_in,
-	});
+	interaction.notify(
+		deviceCodeEvent({
+			userCode: device.user_code,
+			verificationUri: device.verification_uri,
+			intervalSeconds: device.interval,
+			expiresInSeconds: device.expires_in,
+		}),
+	);
 
 	return pollOAuthDeviceCodeFlow<OAuthCredential>({
 		intervalSeconds: device.interval,

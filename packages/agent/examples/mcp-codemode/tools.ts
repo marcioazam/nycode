@@ -45,10 +45,10 @@ export async function createMcpTools(client: McpClient, prefix: string): Promise
 				type: "object",
 				properties: tool.inputSchema.properties ?? {},
 			},
-			outputSchema: tool.outputSchema,
+			...(tool.outputSchema === undefined ? {} : { outputSchema: tool.outputSchema }),
 			execute: async (_toolCallId, params, signal, onUpdate) => {
 				const result = await client.callTool(tool.name, params as Record<string, unknown>, {
-					signal,
+					...(signal === undefined ? {} : { signal }),
 					onProgress: (progress) => {
 						const text = progress.message ?? `Progress ${progress.progress}`;
 						onUpdate?.({ content: [{ type: "text", text }], details: undefined });
@@ -58,10 +58,11 @@ export async function createMcpTools(client: McpClient, prefix: string): Promise
 				if (result.isError && content.length === 0) {
 					content.push({ type: "text", text: `MCP tool ${tool.name} failed` });
 				}
+				const structuredContent = result.structuredContent as JsonValue | undefined;
 				return {
 					content,
 					details: undefined,
-					structuredContent: result.structuredContent as JsonValue | undefined,
+					...(structuredContent === undefined ? {} : { structuredContent }),
 					// MCP reports tool failures in the result instead of as a protocol error.
 					isError: result.isError === true,
 				};
@@ -89,8 +90,8 @@ export function createNestedToolRunner(
 				tools,
 				assistantMessage,
 				context: { messages: agent.state.messages, tools },
-				beforeToolCall: agent.beforeToolCall,
-				afterToolCall: agent.afterToolCall,
+				...(agent.beforeToolCall === undefined ? {} : { beforeToolCall: agent.beforeToolCall }),
+				...(agent.afterToolCall === undefined ? {} : { afterToolCall: agent.afterToolCall }),
 				signal,
 			},
 		);
@@ -149,7 +150,7 @@ export function createCodemodeTool(
 		execute: async (_toolCallId, params, signal) => {
 			const sandbox = new CodemodeSandbox({ tools: sandboxTools, timeoutMs: 120_000 });
 			try {
-				const result = await sandbox.execute(params.code, { signal });
+				const result = await sandbox.execute(params.code, signal === undefined ? {} : { signal });
 				// Items from text(), console.*, and image(), in order. They have nycode-ai's content shapes.
 				const content: (TextContent | ImageContent)[] = [...result.output];
 				if (result.ok && result.value !== undefined) {

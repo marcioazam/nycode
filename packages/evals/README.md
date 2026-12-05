@@ -4,20 +4,22 @@ Behavioral evals for Nycode's coding agent, built with `vitest-evals`.
 
 ## File conventions
 
-Eval definitions are flat under `evals/`:
+Eval definitions live under `evals/`:
 
-- `*.docs.eval.ts` is a documentation-lift eval. `eval:docs` runs each case in isolated `without_docs` and `with_docs` containers and reports lift.
-- Other `*.eval.ts` files are host evals. `eval:host` runs the smoke suite; `eval:audit` runs the documentation audit. They are ordinary vitest-evals suites, not paired comparisons.
+- `evals/docs/*.docs.eval.ts` are documentation-lift evals. `eval:docs` runs each case in isolated `without_docs` and `with_docs` containers and reports lift. Their runtime oracles (the Acme fixture provider server and the `ModelRuntime` inspectors) live in `evals/docs/oracles/`.
+- The other `evals/*.eval.ts` files are host evals. `eval:host` runs the smoke and compaction suites; `eval:edit` runs the edit-format comparison; `eval:audit` runs the documentation audit. They are ordinary vitest-evals suites, not paired comparisons.
 
 Runner code lives in `src/`:
 
-- `cli.ts` orchestrates a comparison
+- `cli.ts` orchestrates a comparison; `cli-options.ts` parses its arguments
 - `docker.ts` builds the two images, discovers cases, and runs one isolated arm
 - `plan.ts` expands cases into `(case, variant, repetition)` tasks
 - `report.ts` reads Vitest JSON, pairs arms, and computes lift
 - `harness.ts` is the vitest-evals adapter
+- `input-validation.ts` checks the ids and paths the runner and the harness read from the environment, arguments and fixtures
+- `edit-format/` holds the edit-format eval's cases and its hashline-lite tools
 
-Eval suites and their fixtures live under `evals/`. Image build files live in `docker/`.
+Image build files live in `docker/`. Offline unit tests live in `test/`, mirroring `src/` and `evals/docs/oracles/`; `npm test -w packages/evals` runs them with `vitest.test.config.ts`, with no provider and no Docker.
 
 ## Run evals
 
@@ -35,7 +37,7 @@ Host smoke only:
 NYCODE_PROVIDER=openai-codex NYCODE_MODEL=gpt-5.6-sol npm run eval:host -w packages/evals
 ```
 
-Edit-format comparison (audit finding 13): the same three bug fixes through `edit` (oldText/newText) and through the hashline-lite prototype (`read_tagged` + `edit_lines`, `src/hashline-lite.ts`). Compare pass rate and the per-run token usage of the two `Edit format:` suites before changing the edit tool:
+Edit-format comparison (audit finding 13): the same single-file bug fixes and multi-file changes through `edit` (oldText/newText), through the hashline-lite prototype (`read_tagged` + `edit_lines`, `src/edit-format/hashline-lite.ts`) and through `apply_patch`, plus edits whose first plausible oldText misses with the miss hint off and on (cases in `src/edit-format/cases.ts`). Compare pass rate and the per-run token usage of the `Edit format` suites before changing the edit tool:
 
 ```bash
 NYCODE_PROVIDER=openai-codex NYCODE_MODEL=gpt-5.6-sol npm run eval:edit -w packages/evals
@@ -64,7 +66,7 @@ The default is one run per variant. Increase repetitions explicitly when measuri
 
 ```bash
 npm run eval:docs -w packages/evals -- \
-  evals/extensions.docs.eval.ts \
+  evals/docs/extensions.docs.eval.ts \
   --runs-per-variant 5
 ```
 
@@ -104,7 +106,7 @@ Each invocation creates an ignored `.eval/<timestamp>_<id>/` directory containin
 - `observations.jsonl`: normalized outcomes and telemetry.
 - `tasks/*/vitest.json`: native JSON for each isolated arm.
 - `<variant>/sessions/*/session.jsonl`: native Nycode sessions.
-- `report.json` and `report.txt`: paired comparisons.
+- `report.json` and `report.txt`: paired comparisons (`report.txt` is plain text).
 
 A pair contributes to pass-rate lift only when both arms produce exactly one score. Missing, duplicate, skipped, pending, unscored, or errored arms block the pair. If any pair in an eval set is blocked, headline pass rates are withheld. Missing telemetry remains unavailable rather than being treated as zero.
 
@@ -118,7 +120,7 @@ Use one ordinary `describeEval(...)` suite and one explicit `run(...)` call per 
 
 ```ts
 import { describeEval, StructuredOutputJudge } from "vitest-evals";
-import { createNycodeDocumentationEvalHarness } from "../src/harness.ts";
+import { createNycodeDocumentationEvalHarness } from "../../src/harness.ts";
 
 const harness = createNycodeDocumentationEvalHarness();
 const judge = StructuredOutputJudge({ expected: { ok: true }, match: "strict", allowExtras: false });

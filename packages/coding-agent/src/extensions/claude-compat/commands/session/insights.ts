@@ -1,40 +1,68 @@
-/** /insights e /recap (determinísticos, sem modelo). /focus não existe: só há alternância de saída de ferramentas, que não é focus view. */
-import type { ExtensionAPI, ExtensionCommandContext } from "../../../../core/extensions/types.ts";
-import type { SessionEntry } from "../../../../core/session-manager.ts";
-import { getTotalSessionUsage } from "../../../../core/usage-totals.ts";
+/** /insights e /recap (determinísticos, sem modelo). */
+import type { ExtensionCommandContext } from "../../../../core/extensions/types.ts";
+import type { SessionEntry } from "../../../../core/session/session-manager.ts";
+import { getTotalSessionUsage } from "../../../../core/session/usage-totals.ts";
 
-type Ctx = Pick<ExtensionCommandContext, "ui" | "sessionManager">;
+export type InsightsContext = Pick<ExtensionCommandContext, "ui"> & {
+	sessionManager: {
+		getBranch(): readonly SessionEntry[];
+		getEntries?(): readonly SessionEntry[];
+	};
+};
+
 interface Msg {
-	role?: string;
-	content?: unknown;
-	usage?: { input?: number; output?: number; cost?: { total?: number } };
+	role: string;
+	content: unknown;
 }
-const messages = (ctx: Ctx): Msg[] =>
-	(ctx.sessionManager.getBranch() as { type?: string; message?: Msg }[])
-		.filter((e) => e?.type === "message" && e.message)
-		.map((e) => e.message!);
-const parts = (m: Msg): { type?: string; text?: string; name?: string }[] =>
-	Array.isArray(m.content) ? m.content : [];
-const textOf = (m: Msg) =>
+
+function messages(ctx: InsightsContext): Msg[] {
+	const out: Msg[] = [];
+	for (const e of ctx.sessionManager.getBranch()) {
+		if (e.type !== "message") continue;
+		const role: unknown = Reflect.get(e.message, "role");
+		const content: unknown = Reflect.get(e.message, "content");
+		out.push({ role: typeof role === "string" ? role : "?", content });
+	}
+	return out;
+}
+
+function contentParts(content: unknown): { type?: string; text?: string; name?: string }[] {
+	if (!Array.isArray(content)) return [];
+	const out: { type?: string; text?: string; name?: string }[] = [];
+	for (const item of content) {
+		if (!item || typeof item !== "object") continue;
+		const type: unknown = Reflect.get(item, "type");
+		const text: unknown = Reflect.get(item, "text");
+		const name: unknown = Reflect.get(item, "name");
+		out.push({
+			...(typeof type === "string" ? { type } : {}),
+			...(typeof text === "string" ? { text } : {}),
+			...(typeof name === "string" ? { name } : {}),
+		});
+	}
+	return out;
+}
+
+const textOf = (m: Msg): string =>
 	typeof m.content === "string"
 		? m.content
-		: parts(m)
+		: contentParts(m.content)
 				.filter((p) => p.type === "text")
 				.map((p) => p.text ?? "")
 				.join(" ");
 
-export function insightsText(ctx: Ctx): string {
+export function insightsText(ctx: InsightsContext): string {
 	const ms = messages(ctx);
 	if (!ms.length) return "Sessão vazia: sem dados para insights.";
 	const roles = new Map<string, number>();
 	const tools = new Map<string, number>();
-	const rawEntries = (ctx.sessionManager as { getEntries?(): SessionEntry[] }).getEntries?.();
-	const allEntries =
-		rawEntries && rawEntries.length > 0 ? rawEntries : (ctx.sessionManager.getBranch() as SessionEntry[]);
+	const rawEntries = ctx.sessionManager.getEntries?.();
+	const allEntries = rawEntries && rawEntries.length > 0 ? rawEntries : ctx.sessionManager.getBranch();
 	const totals = getTotalSessionUsage(allEntries);
 	for (const m of ms) {
-		roles.set(m.role ?? "?", (roles.get(m.role ?? "?") ?? 0) + 1);
-		for (const p of parts(m)) if (p.type === "toolCall" && p.name) tools.set(p.name, (tools.get(p.name) ?? 0) + 1);
+		roles.set(m.role, (roles.get(m.role) ?? 0) + 1);
+		for (const p of contentParts(m.content))
+			if (p.type === "toolCall" && p.name) tools.set(p.name, (tools.get(p.name) ?? 0) + 1);
 	}
 	const input = totals.input;
 	const output = totals.output;
@@ -53,7 +81,7 @@ export function insightsText(ctx: Ctx): string {
 	].join("\n");
 }
 
-export function recapText(ctx: Ctx): string {
+export function recapText(ctx: InsightsContext): string {
 	const ms = messages(ctx);
 	const users = ms
 		.filter((m) => m.role === "user")
@@ -71,7 +99,14 @@ export function recapText(ctx: Ctx): string {
 		.join("\n");
 }
 
-export function registerInsights(nycode: ExtensionAPI): void {
+export interface InsightsRegisterAPI {
+	registerCommand(
+		name: string,
+		options: { description?: string; handler: (args: string, ctx: InsightsContext) => Promise<void> },
+	): void;
+}
+
+export function registerInsights(nycode: InsightsRegisterAPI): void {
 	nycode.registerCommand("insights", {
 		description: "Estatísticas locais da sessão atual",
 		handler: async (_a, ctx) => ctx.ui.notify(insightsText(ctx), "info"),

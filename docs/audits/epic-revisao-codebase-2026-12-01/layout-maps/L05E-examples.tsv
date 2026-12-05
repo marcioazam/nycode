@@ -1,0 +1,4 @@
+packages/coding-agent/test/plan-mode-utils.test.ts	packages/coding-agent/test/examples/extensions/agent-workflows/plan-mode/utils.test.ts
+packages/coding-agent/test/examples-plan-mode-utils.test.ts	packages/coding-agent/test/examples/extensions/agent-workflows/plan-mode/utils-hardening.test.ts
+packages/coding-agent/test/examples-sanitize.test.ts	packages/coding-agent/test/examples/extensions/terminal-sanitization.test.ts
+packages/coding-agent/test/examples-rpc-extension-ui.test.ts	packages/coding-agent/test/examples/rpc-extension-ui.test.ts

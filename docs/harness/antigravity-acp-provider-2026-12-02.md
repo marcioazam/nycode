@@ -149,7 +149,7 @@ Saída: código no worktree `~/source/nycode-acp-core` (branch `feat/antigravity
    - ler antes: `src/extensions/devin/index.ts`, `provider.ts`; pacote pessoal inteiro
    - ação: copiar `src/**` e `extensions/*`; topo com `index.ts`, `command-completions.ts`, `auth.ts`, `config.ts`, `constants.ts`, `models.ts`, `provider.ts`; `wizard.ts` vai para `acp/setup/`; `LICENSE` junto
    - imports: só os relativos trocam `.js` por `.ts`; `ExtensionAPI` e tipos vêm de `../../core/extensions/types.ts`; `@nycode/ai` continua por pacote; `resolvePiAgentDir` vira `getAgentDir` de `src/config.ts`; `rg '@nycode/coding-agent'` na pasta nova = 0
-   - dependências exatas (versões da tarefa 1): `@agentclientprotocol/sdk`, `@modelcontextprotocol/sdk`, `unzipper`, `zod`; `npm install --package-lock-only --ignore-scripts`, `node scripts/generate-coding-agent-install-lock.mjs`
+   - dependências exatas (versões da tarefa 1): `@agentclientprotocol/sdk`, `@modelcontextprotocol/sdk`, `unzipper`, `zod`; `npm install --package-lock-only --ignore-scripts`, `node scripts/package-artifacts/generate-coding-agent-install-lock.mjs`
    - registrar `{ name: "antigravity-acp", factory, builtin: true }`
    - after: 1; AC1, AC10
    - check: `python3 ~/.nycode/agent/bin/structure/structure.py --project-root . --json` sem violação nova; `lsp_diagnostics` limpo

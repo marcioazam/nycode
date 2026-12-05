@@ -21,5 +21,5 @@
 
 ## Verificação
 
-- `test/harness/extensions/processos/tree.test.ts`: árvore, nome com `)` e espaços, formatação, kill limitado à sessão.
+- `test/harness/extensions/process-tree/tree.test.ts`: árvore, nome com `)` e espaços, formatação, kill limitado à sessão.
 - Smoke real: árvore desta sessão lida de `/proc` (números acima).

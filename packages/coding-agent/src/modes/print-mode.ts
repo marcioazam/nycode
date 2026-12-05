@@ -10,12 +10,13 @@
 
 import { closeSync, constants, ftruncateSync, openSync, writeSync } from "node:fs";
 import type { AssistantMessage, ImageContent } from "@nycode/ai";
-import type { PromptOptions } from "../core/agent-session.ts";
-import type { AgentSessionRuntime } from "../core/agent-session-runtime.ts";
+import type { AgentSessionRuntime } from "../core/agent-session/agent-session-runtime.ts";
+import type { PromptOptions } from "../core/agent-session/agent-session-types.ts";
 import { goalExitCode, goalResultFromMessages } from "../core/goal/result.ts";
-import { flushRawStdout, waitForRawStdoutBackpressure, writeRawStdout } from "../core/output-guard.ts";
-import { createProcessShutdown } from "../core/process-shutdown.ts";
-import { killTrackedDetachedChildren } from "../utils/shell.ts";
+import { flushRawStdout, waitForRawStdoutBackpressure, writeRawStdout } from "../core/lifecycle/output-guard.ts";
+import { createProcessShutdown } from "../core/lifecycle/process-shutdown.ts";
+import { killTrackedDetachedChildren } from "../process/shell.ts";
+import { headlessCommandContextActions } from "./command-context-actions.ts";
 import { writeDiagnosticsToStderr } from "./diagnostics-stderr.ts";
 import {
 	buildPrintJsonResult,
@@ -37,9 +38,6 @@ import {
 	validateAgainstJsonSchema,
 } from "./structured-output.ts";
 
-/** Extended prompt options carrying `verbatim` (wired into AgentSession._preparePrompt by spine pass). */
-type VerbatimPromptOptions = PromptOptions & { verbatim?: boolean };
-
 /**
  * Options for print mode.
  */
@@ -47,26 +45,29 @@ export interface PrintModeOptions {
 	/** Output mode: "text" for final response only, "json" for all events */
 	mode: "text" | "json";
 	/** Explicit output format: "text" | "json" (single final JSON object) | "stream-json" (JSONL stream) */
-	outputFormat?: OutputFormat;
+	outputFormat?: OutputFormat | undefined;
 	/** JSON Schema requiring validated structured output (retries up to MAX_STRUCTURED_OUTPUT_RETRIES, exit code 2 on exhaustion) */
-	jsonSchema?: Record<string, unknown>;
+	jsonSchema?: Record<string, unknown> | undefined;
 	/** Forward subagent text deltas (`subagent_message_delta`) in `stream-json` mode */
-	forwardSubagentText?: boolean;
+	forwardSubagentText?: boolean | undefined;
 	/** Emit hook lifecycle events (`hook_started` / `hook_response`) in `stream-json` mode */
-	includeHookEvents?: boolean;
+	includeHookEvents?: boolean | undefined;
 	/** Send prompts verbatim without `@file`, `/command`, `/skill`, or template expansion */
-	verbatimPrompts?: boolean;
+	verbatimPrompts?: boolean | undefined;
 	/** Array of additional prompts to send after initialMessage */
-	messages?: string[];
+	messages?: string[] | undefined;
 	/** First message to send (may contain @file content unless verbatimPrompts is true) */
-	initialMessage?: string;
+	initialMessage?: string | undefined;
 	/** Images to attach to the initial message */
-	initialImages?: ImageContent[];
+	initialImages?: ImageContent[] | undefined;
 	/** `--output-last-message <file>`: write the final answer's text here; opened before the first turn. */
-	outputLastMessage?: string;
+	outputLastMessage?: string | undefined;
 }
 
-/** Open `path` for the final answer before any turn runs, refusing a symlink (`O_NOFOLLOW`) so it cannot be redirected. */
+/**
+ * Open `path` for the final answer before any turn runs, refusing a symlink (`O_NOFOLLOW`) so it cannot be redirected.
+ * Windows has no `O_NOFOLLOW`: there the symlink is followed.
+ */
 function openLastMessageFile(path: string): number {
 	return openSync(path, constants.O_WRONLY | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o644);
 }
@@ -191,29 +192,7 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 			: undefined;
 		await session.bindExtensions({
 			mode: isStreamJson ? "json" : "print",
-			commandContextActions: {
-				waitForIdle: () => session.waitForIdle(),
-				newSession: async (newSessionOptions) => runtimeHost.newSession(newSessionOptions),
-				fork: async (entryId, forkOptions) => {
-					const result = await runtimeHost.fork(entryId, forkOptions);
-					return { cancelled: result.cancelled };
-				},
-				navigateTree: async (targetId, navigateOptions) => {
-					const result = await session.navigateTree(targetId, {
-						summarize: navigateOptions?.summarize,
-						customInstructions: navigateOptions?.customInstructions,
-						replaceInstructions: navigateOptions?.replaceInstructions,
-						label: navigateOptions?.label,
-					});
-					return { cancelled: result.cancelled };
-				},
-				switchSession: async (sessionPath, switchOptions) => {
-					return runtimeHost.switchSession(sessionPath, switchOptions);
-				},
-				reload: async () => {
-					await session.reload();
-				},
-			},
+			commandContextActions: headlessCommandContextActions(runtimeHost, () => session),
 			onError: (err) => {
 				console.error(`Extension error (${err.extensionPath}): ${err.error}`);
 			},
@@ -222,7 +201,7 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 
 	const sendPrompt = async (text: string, images?: ImageContent[]): Promise<void> => {
 		if (verbatimPrompts) {
-			const opts: VerbatimPromptOptions = {
+			const opts: PromptOptions = {
 				...(images ? { images } : {}),
 				expandPromptTemplates: false,
 				verbatim: true,
@@ -276,18 +255,15 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
 			await sendPrompt(promptText, initialImages);
 		}
 
-		for (let i = 0; i < messages.length; i++) {
+		for (const [i, message] of messages.entries()) {
 			const isLast = i === messages.length - 1;
-			const promptText = appendToLastMsg && isLast ? `${messages[i]}\n\n${schemaInstruction}` : messages[i];
-			await sendPrompt(promptText);
+			await sendPrompt(appendToLastMsg && isLast ? `${message}\n\n${schemaInstruction}` : message);
 		}
 
 		const getLastAssistant = (): AssistantMessage | undefined => {
-			const msgs = session.state.messages;
-			for (let i = msgs.length - 1; i >= 0; i--) {
-				if (msgs[i]?.role === "assistant") return msgs[i] as AssistantMessage;
-			}
-			return undefined;
+			return session.state.messages.findLast((message) => message.role === "assistant") as
+				| AssistantMessage
+				| undefined;
 		};
 
 		let lastAssistant = getLastAssistant();

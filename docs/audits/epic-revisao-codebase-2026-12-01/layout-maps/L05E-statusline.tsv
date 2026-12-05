@@ -1,0 +1,5 @@
+packages/coding-agent/test/harness/statusline/calm-statusline.test.mjs	packages/coding-agent/test/resources/statusline/calm-statusline.test.mjs
+packages/coding-agent/test/harness/statusline/claude-hud-nycode-transcript.test.mjs	packages/coding-agent/test/resources/statusline/claude-hud-nycode-transcript.test.mjs
+packages/coding-agent/test/harness/statusline/claude-hud-provider.test.mjs	packages/coding-agent/test/resources/statusline/claude-hud-provider.test.mjs
+packages/coding-agent/test/harness/statusline/claude-hud-statusline.test.mjs	packages/coding-agent/test/resources/statusline/claude-hud-statusline.test.mjs
+packages/coding-agent/test/harness/statusline/claude-hud-usage.test.mjs	packages/coding-agent/test/resources/statusline/claude-hud-usage.test.mjs

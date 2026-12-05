@@ -28,7 +28,9 @@ const lazy = sshConnection(target);
 const lazyEnv = new RemoteExecutionEnv({ connection: lazy.connection, id: "nycode-env:gpu", cwd: "/home/me/project" });
 ```
 
-The package ships the daemon for every supported remote system in `bin/`. `ssh` runs with `BatchMode`, strict host-key
+The package looks for the daemon of each remote system in `bin/nycode-env-<platform>-<arch>/` (`nycode-env`, or
+`nycode-env.exe` on Windows). No script or workflow in this repository fills `bin/` (it is ignored by git): whoever
+publishes places the release builds there first. `ssh` runs with `BatchMode`, strict host-key
 checking against the application's own known-hosts file under a fixed alias, no forwarding of any kind, no shared
 connections or configured commands, and without forwarding the local locale. On Windows, detection and deployment go
 through PowerShell, and the daemon starts through the server's default shell (cmd.exe or PowerShell).
@@ -65,9 +67,9 @@ refused, as Node refuses them without a shell, so callers start them through `cm
 
 ```ts
 const server = await openProcess(connection, {
-	cwd: "/home/me/project",
-	argv: ["npx", "-y", "@modelcontextprotocol/server-filesystem", "."],
-	onStdout: (bytes) => parser.push(bytes),
+ cwd: "/home/me/project",
+ argv: ["npx", "-y", "@modelcontextprotocol/server-filesystem", "."],
+ onStdout: (bytes) => parser.push(bytes),
 });
 server.write(`${JSON.stringify(initialize)}\n`);
 ```
@@ -81,13 +83,13 @@ machine running `nycode-env agent`, reached through a relayed channel:
 
 ```ts
 const connection = new Connection({
-	transport: async (token, events) => {
-		const socket = await openChannel(); // anything carrying bytes both ways
-		socket.send(JSON.stringify({ type: "nycode-env", token }));
-		socket.on("message", (bytes) => events.data(bytes));
-		socket.on("close", () => events.end("channel closed"));
-		return { write: (bytes) => socket.send(bytes), close: () => socket.close() };
-	},
+ transport: async (token, events) => {
+  const socket = await openChannel(); // anything carrying bytes both ways
+  socket.send(JSON.stringify({ type: "nycode-env", token }));
+  socket.on("message", (bytes) => events.data(bytes));
+  socket.on("close", () => events.end("channel closed"));
+  return { write: (bytes) => socket.send(bytes), close: () => socket.close() };
+ },
 });
 ```
 
@@ -97,6 +99,6 @@ run through Git Bash as `NodeExecutionEnv` runs them there; argv commands run di
 ## Development
 
 `npm run build:daemon` builds the daemon with Cargo; the tests talk to `daemon/target/debug/nycode-env` over a pipe, or to
-the binary named by `NYCODE_ENV_DAEMON` (CI tests the release builds this way). They run Durable's env conformance suite
+the binary named by `NYCODE_ENV_DAEMON`, for example a release build. They run Durable's env conformance suite
 against `RemoteExecutionEnv` and compare random operation sequences and Durable's tools against `NodeExecutionEnv` on
-the same machine. `test/ssh-external.test.ts` runs the suite over a real SSH server when `NYCODE_ENV_SSH_HOST` is set.
+the same machine. `test/ssh/ssh-external.test.ts` runs the suite over a real SSH server when `NYCODE_ENV_SSH_HOST` is set.

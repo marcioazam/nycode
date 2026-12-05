@@ -3,7 +3,7 @@
 // here, below the data layer, because a contract holds messages too: a tick's label is one (decisions "Flag labels are
 // messages", D149); a denial carries one (slice 15 §2).
 
-import { arr, bool, nul, num, obj, str, union } from "./schema.ts";
+import { arr, bool, nul, num, obj, str, union } from "./schema/constructors.ts";
 
 /** A parameter of a message as data: plain JSON (a date as an ISO string or a number), so it crosses links. */
 export type MessageParam = string | number | boolean | null;

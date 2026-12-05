@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Working Document · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="glossary.html">&larr; Glossary</a><a class="cn-toc" href="../index.html">Contents</a><span></span></nav>
+<section class="chapter appendix" id="the-working-document"><header class="opener"><div class="numeral">C</div><h2>The Working Document</h2></header>
+<p>The proposal as the reviewers checked it, <code>/tmp/model/model.md</code>, draft 4. Its section numbers are the ones the
+scenario catalogs cite.</p>
+<p>Status: proposal for the owner, not decided. Built in slice 7 with reload and rollout. Sources: the owner&#39;s direction
+(&quot;park until resolved&quot;; &quot;no difference between local and remote resolution: a link going is like a plugin
+unloading&quot;), the reviews (<code>/tmp/dep-mechanism-*.md</code>, <code>/tmp/dep-graph-*.md</code>, <code>/tmp/barrier-*.md</code>,
+<code>/tmp/model/review{1,2}-*.md</code>), the code at nycode <code>358f7d46a</code>. <strong>Owner</strong> marks an open decision.</p>
+<p>Draft 7 (round 6): (A) also retries in lockstep without finding the cycle (Fable); the probe&#39;s recovery after a
+suppressed search becomes a choice between (B1) a re-search backoff for probes only (recommended) and (B2) a full
+search lifecycle without timers, since <code>dead</code> notices alone need recovery state that eviction may not drop (Astra, Sol).
+Causes are compared by value on wakes (Opus).
+Round 7: a returned search is accepted while its initiator is parked, whatever its round (Astra: re-searches must not
+invalidate searches under way); detection is eventual, not within one backoff period; the local walk stays (Opus).</p>
+<p>Draft 6 (round 5): cycles across hosts become an owner choice between (A) the owner&#39;s slice 4b decision (simultaneous
+starts across hosts time out, no probe message), narrowed to one deadline, and (B) the probe, completed with edge
+tokens, no revisits, and <code>dead</code> notices back to the initiator (Astra: a check that dies silently can lose the only
+search that survived dedupe). (A) turned out to either poll chains across hosts again or miss a ring of <code>waiting</code>
+attempts, so (B) is recommended, pending its review.</p>
+<p>Draft 5 (round 4, Sol&#39;s phantom cycle): the second round is replaced by a check along the recorded trail of
+<code>(attempt, edge generation)</code> hops; a reported ring existed at one moment; probes grow with their path.</p>
+<p>Draft 4 after round 4 (probe only): round numbers per attempt, forwarded only when newer than the stored one; probes
+honoured on parent and route links, dropped on child links; completeness stated under an eventually stable graph; the
+repair caveat broadened to any concurrent edge removal; a new edge generation resets confirmation; a bounded display
+trail.</p>
+<p>Draft 4 changes (round 3): the probe starts a fresh round on every new or changed wait edge (a ring closes at its last
+edge, whose source finds it), keeps one seen entry per initiator, accepts only its current round, and states its
+cost honestly; every host drops probes from untrusted links; local forwarding is iterative; no-placement remote
+requests are re-placed when a host&#39;s first parent link connects; a cohort object that ends before its first outcome
+settles the barrier; the last-good refinement is marked for the owner.</p>
+<p>Draft 3 changes (round 2): remote types without placement keep today&#39;s fallback (here if served, else the parent);
+hydration stays before parking; no copied <code>retryAt</code>; a dependency <code>ended</code> breaks its dependent; a reload&#39;s handover
+binds new requests before releasing old ones; retry passes only to <code>broken</code> and <code>transient</code> blockers, once per
+operation; <code>installing</code> re-evaluated at every install end (commit or rejection); a registry&#39;s last good value dropped
+when one of its contributors leaves; the probe with round ids, bounded seen sets, edge-generation triggers, attempt
+ids on every non-live answer and relays dropping probes from untrusted links; one cycle mechanism, local and remote.</p>
+<h3 id="0-the-problem">0. The problem</h3>
+<p>The same situation, &quot;what I need is not there&quot;, has five outcomes today, depending only on how it is declared:</p>
+<table>
+<thead>
+<tr>
+<th>Declared as</th>
+<th>Provider missing</th>
+<th>Today</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>self.get(LocalType)</code></td>
+<td>no facet serves it</td>
+<td><code>self.get</code> throws, the factory throws: <code>broken</code></td>
+</tr>
+<tr>
+<td><code>self.get(RemoteType)</code></td>
+<td>the worker does not serve it</td>
+<td>the hold is refused <code>broken</code>; the dependent <code>transient</code>, polled 1-60 s forever</td>
+</tr>
+<tr>
+<td><code>self.registry(R)</code></td>
+<td>no provider</td>
+<td><code>transient</code>, woken at R&#39;s first value only</td>
+</tr>
+<tr>
+<td><code>self.registry(R)</code>, reader newer</td>
+<td></td>
+<td><code>broken</code></td>
+</tr>
+<tr>
+<td>a reload removes the type</td>
+<td></td>
+<td>holders get <code>gone</code>: ended for good</td>
+</tr>
+</tbody></table>
+<p>And the startup barrier deadlocks an acyclic graph across two hosts (Sol, <code>/tmp/dep-graph-sol-barrier.log</code>): S&#39;s eager
+A needs W&#39;s B, B needs S&#39;s C; W&#39;s hold for C waits for S&#39;s whole <code>load</code>, which waits for A. Only <code>readyTimeout</code> ends it.</p>
+<h3 id="1-requests-and-one-resolver">1. Requests and one resolver</h3>
+<ul>
+<li><p><strong>A request</strong> is what a reference stands for: type (or registry), params, principal, the consumer&#39;s contract version.
+Its holder makes it and owns it: an attempt (<code>self.get</code>, <code>self.registry</code>, keyed pins), a call (<code>ctx.get</code>), outside
+code (<code>host.get</code>, <code>host.hold</code>, <code>host.registry</code>), a link&#39;s peer (<code>hold</code>). <strong>It ends only when its holder ends it</strong> (the
+attempt ends, the call settles, <code>release()</code>, a getter gives up, the peer&#39;s link or origin closes, revocation, the
+holding host closes), never because its provider is missing, went away or does not fit.</p>
+</li>
+<li><p><strong>The destination by address</strong> (round 1): a <code>local</code> type goes here; a <code>remote</code> type goes to the address its
+<code>hostAddress</code> (computed from the consumer&#39;s own contract) gives: here if that is this host&#39;s address, whether served
+here or not, else over the route for that kind or the parent (design §3). Every <code>remote</code> type declares
+its <code>hostAddress</code> (owner, 2026-10-29: the optional <code>placement</code> of slice 3a is removed and the field renamed, and with it the fallback &quot;here if
+served, otherwise the parent&quot; and its re-placement at the first parent link). A hold arriving for an address that is not this host&#39;s is relayed or
+refused (<code>invalid/host_address</code>) as today; a relay never captures a hold because it serves the same name.</p>
+</li>
+<li><p><strong>Then the selected provider is checked</strong> (served, version or accepted version and fingerprint, <code>authorize</code>, the
+provider&#39;s own host-address check). Version checks never look at a same-name registration elsewhere.</p>
+</li>
+<li><p><strong>The publication gate:</strong> a request made on this host, or arriving on its links, before the host&#39;s first
+publication (§6) is not placed yet; it shows <code>loading</code> and is placed by the publication. The gate lasts only for the
+synchronous setups, never for activation, so it cannot deadlock.</p>
+</li>
+<li><p><strong>Outcomes of the check:</strong></p>
+<table>
+<thead>
+<tr>
+<th>The check finds</th>
+<th>Request</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>a fitting provider</td>
+<td>bound (to the object here, or to the hold over a path)</td>
+</tr>
+<tr>
+<td>not published yet</td>
+<td>unbound <code>unpublished</code>: <code>loading</code></td>
+</tr>
+<tr>
+<td>nobody serves the name at its address</td>
+<td>unbound <code>not_served</code>: <code>failed { waiting }</code></td>
+</tr>
+<tr>
+<td>no fitting version, a fingerprint that differs at the same version, a host address the provider computes elsewhere (code skew)</td>
+<td>unbound <code>version</code>: <code>failed { waiting }</code></td>
+</tr>
+<tr>
+<td>the registry is served, but its first <code>compose</code> (or the reader&#39;s version mapping) threw</td>
+<td>unbound <code>compose</code>: <code>failed { waiting }</code></td>
+</tr>
+<tr>
+<td>the provider host is installing a revision and the hold does not fit its current code</td>
+<td>unbound <code>installing</code> at the provider: <code>loading</code></td>
+</tr>
+<tr>
+<td>the path has no link (a drop, a route resolving)</td>
+<td>on the path: <code>loading</code></td>
+</tr>
+<tr>
+<td><code>authorize</code> refused, invalid params</td>
+<td><code>failed { broken, forbidden | invalid }</code>, as today, never indexed</td>
+</tr>
+</tbody></table>
+<p>The unbound reasons that wait for a name (<code>unpublished</code>, <code>not_served</code>, <code>version</code>, <code>compose</code>) are indexed under it on
+the host that decided them: the consumer&#39;s host for a local request; the provider&#39;s host for a hold that arrived
+over a link (it already keeps such holds as refused: <code>remote/provider/hold.ts</code>). <code>installing</code> is the provider host&#39;s own,
+re-evaluated at its install&#39;s end; <code>no_link</code> lives on the path, where the next link holds it again. Indexes drop an
+entry when its request ends; GC-tested.</p>
+</li>
+</ul>
+<h3 id="2-states">2. States</h3>
+<p><code>ref.state</code> keeps its four kinds; <code>FailureCause</code> gains one kind, <code>waiting</code>:</p>
+<pre><code><span class="tk-k">type</span> <span class="tk-t">RefState</span> =
+  | { kind: <span class="tk-s">"loading"</span> }
+  | { kind: <span class="tk-s">"live"</span> }
+  | { kind: <span class="tk-s">"failed"</span>; cause: <span class="tk-t">FailureCause</span>; retryAt: number | <span class="tk-k">undefined</span> }
+  | { kind: <span class="tk-s">"ended"</span>; error: <span class="tk-t">ChordError</span> };
+
+<span class="tk-k">type</span> <span class="tk-t">FailureCause</span> =
+  | { kind: <span class="tk-s">"transient"</span>; error: <span class="tk-t">ChordError</span> }   <span class="tk-c">// the object's own effect failed (an open, a follow): backoff</span>
+  | { kind: <span class="tk-s">"broken"</span>; error: <span class="tk-t">ChordError</span> }      <span class="tk-c">// the object's own code, a cycle, or authority: retry() or a reload</span>
+  | { kind: <span class="tk-s">"waiting"</span>; error: <span class="tk-t">ChordError</span> };    <span class="tk-c">// not the object's fault: no provider, no fitting version, a</span>
+                                               <span class="tk-c">//   dependency failed; retryAt undefined, woken by an event</span></code></pre>
+<table>
+<thead>
+<tr>
+<th>The request is</th>
+<th><code>ref.state</code></th>
+<th>Calls</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>bound, its object activating or parked with no failed blocker</td>
+<td><code>loading</code></td>
+<td>park, bounded</td>
+</tr>
+<tr>
+<td>unbound <code>unpublished</code> or <code>installing</code>, or its path has no link</td>
+<td><code>loading</code></td>
+<td>park, bounded</td>
+</tr>
+<tr>
+<td>unbound <code>not_served</code>, <code>version</code> or <code>compose</code></td>
+<td><code>failed { waiting }</code></td>
+<td>reject at once</td>
+</tr>
+<tr>
+<td>bound, its object failed</td>
+<td><code>failed</code> with the object&#39;s cause, as today</td>
+<td>reject at once</td>
+</tr>
+<tr>
+<td>bound, its object live</td>
+<td><code>live</code></td>
+<td>run</td>
+</tr>
+<tr>
+<td>ended by its holder, revoked, or its host closed</td>
+<td><code>ended</code></td>
+<td>reject</td>
+</tr>
+</tbody></table>
+<p><strong>Owner:</strong> <code>waiting</code> as a new cause kind (Opus, Fable; recommended: the cause says &quot;not your fault, an event will wake
+you&quot; and a UI can say what is missing) or no new kind: <code>transient</code> with no <code>retryAt</code> (Astra; today&#39;s wire already
+carries a <code>transient</code> cause without <code>retryIn</code>, <code>remote-object.ts</code>), or <code>loading</code> with a diagnostic (Sol; parks every
+call on a missing plugin for its full <code>readyTimeout</code>).</p>
+<h3 id="3-dependents-parked-until-their-dependencies-resolve">3. Dependents: parked until their dependencies resolve</h3>
+<p>A <strong>dependency</strong> is what an attempt declares and needs before it goes live: <code>self.get</code> (local or remote),
+<code>self.registry</code>, keyed pins (<code>at(key)</code> on another object&#39;s keyed member). <code>self.follow</code> is the attempt&#39;s own step (its
+attach runs Durable&#39;s code), not a dependency; a follower declares <code>retryOn</code> on the registry it reads the harness
+through, or recovers by its own backoff.</p>
+<ol>
+<li><p><strong>Order, as today up to the check:</strong> the factory runs; persisted singletons hydrate (the object&#39;s documents, kept
+across attempts); the requests are made. The attempt is <strong>parked</strong> while any dependency is not <code>live</code> (hydrated):</p>
+<table>
+<thead>
+<tr>
+<th>Its dependencies</th>
+<th>The dependent shows</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>any <code>loading</code>, none failed</td>
+<td><code>loading</code></td>
+</tr>
+<tr>
+<td>any <code>failed</code></td>
+<td><code>failed { waiting, &quot;waiting for X: &lt;X&#39;s cause&gt;&quot; }</code>, <code>retryAt</code> undefined; the message keeps the nearest blocker and the root cause within the 500-character rule</td>
+</tr>
+<tr>
+<td>one failed with <code>invalid/cycle</code> (a dependent off the ring)</td>
+<td><code>broken</code> with the same error: it would wait on a ring that never heals by itself</td>
+</tr>
+<tr>
+<td>one <code>ended</code> (revoked, or its host closed)</td>
+<td><code>broken</code> with that error: the request cannot come back; <code>retry()</code> or a reload makes new requests (a guard: a dependency ends only with its holder&#39;s principal or host, so the dependent ends too; Fable)</td>
+</tr>
+</tbody></table>
+</li>
+<li><p><strong>The dependency check is the activation boundary:</strong> once every dependency is <code>live</code>, the attempt runs its own
+steps (natives in order, follow attaches, member checks, derives), bounded by its own <code>readyTimeout</code> deadline, and
+goes live. A dependency that leaves <code>live</code> after the check is treated as after live (R18): the attempt goes on. This is
+R18&#39;s rule for live objects applied from the check on, not a rule of its own (owner, 2026-10-29: a dependency can
+go away at any point of an object&#39;s life; the object stays live, its calls through that reference meet its state). So a parked attempt holds no
+natives, and an attempt that opened natives is never parked.</p>
+</li>
+<li><p><strong>No timer while parked:</strong> no dependency deadline, no backoff. The attempt&#39;s deadline is paused while parked (as
+eager migrations pause it) and resumes with the budget left.</p>
+</li>
+<li><p><strong>Wakes, one rule:</strong> the dependent re-evaluates on every state change of any of its dependencies (live, loading,
+failed, a new cause compared by value, ended; Opus: otherwise a ring of waiting attempts passes its causes round and
+round), updating what it shows; it leaves parking when all are live. The factory never re-runs
+while parked. Wakes are coalesced per object and run after the batch that caused them; a change during the
+attempt&#39;s own steps or its teardown is remembered.</p>
+</li>
+<li><p><strong>Kept while parked:</strong> its documents (the object&#39;s), its declarations and requests, its seal token; no natives.
+Ended with the object (its last holder; a host-lifetime object when its plugin is removed or the host closes).</p>
+</li>
+<li><p><strong><code>broken</code> only for the object&#39;s own code</strong> (a throwing factory, a derive throwing at activation, hydration,
+<code>migrate</code>, a document fingerprint mismatch, an <code>open</code> throwing <code>broken(...)</code>), <strong>cycles</strong> (§7) and <strong>authority</strong>
+(<code>forbidden</code>, an ended dependency).</p>
+</li>
+<li><p><strong>Retry passes on:</strong> <code>ref.retry()</code> on a <code>failed { waiting }</code> object retries its <code>broken</code> and <code>transient</code> blockers,
+hop by hop (the existing <code>retry</code> message over links), once per retry operation (an id dedupes diamonds); <code>waiting</code>
+blockers pass it on; nothing else is touched. Retry of a <code>broken</code> or <code>transient</code> object starts a new attempt, as
+today.</p>
+</li>
+<li><p><strong><code>retryOn</code></strong> wakes failed objects as decided in slice 8 (a value call retries a <code>transient</code> or <code>broken</code> object);
+while the object is parked <code>waiting</code>, a value call does nothing: its dependencies decide.</p>
+</li>
+<li><p><strong>Own-code reload of a parked object:</strong> its plugin&#39;s reload replaces the parked attempt with the new factory&#39;s,
+as one handover: the new requests are made and bound first, then the old ones released (round 2, Astra N4: an
+unchanged dependency held only by this object must not end in between; today&#39;s <code>#activate</code> binds before
+<code>#releasePrevious</code>).</p>
+</li>
+<li><p><strong>After live, R18 unchanged:</strong> a dependency leaving <code>live</code> leaves its dependent live.</p>
+</li>
+</ol>
+<h3 id="4-wakes-two-events">4. Wakes: two events</h3>
+<table>
+<thead>
+<tr>
+<th>Event</th>
+<th>Re-evaluates</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>a target changes state</strong>: a dependency&#39;s object goes live, loading, fails, gets a new cause or ends; a hold&#39;s <code>bound</code>, <code>loading</code>, <code>failed</code> arrive, also after a re-hold on a new link</td>
+<td>the requests bound to it, and their dependents (§3.4)</td>
+</tr>
+<tr>
+<td><strong>a name becomes usable, or an install ends, on a host</strong>: a publication (<code>load</code>&#39;s setups, a reload&#39;s commit, an install&#39;s commit) serves a type, a registry, a version; a registry composes or maps a value at a version; an install ends without a commit (rejected)</td>
+<td>the unbound requests indexed under those names; the provider&#39;s <code>installing</code> holds; a refused hold re-runs its start and sends <code>loading</code>, then <code>bound</code> or <code>failed</code></td>
+</tr>
+</tbody></table>
+<p>No new message kind for wakes: <code>loading</code>, <code>bound</code>, <code>failed</code> and <code>retry</code> exist. The wire&#39;s <code>failed</code> carries the new cause
+kind <code>waiting</code>; <code>loading</code> and a <code>waiting</code> <code>failed</code> carry the provider&#39;s attempt id for the probe (§7).</p>
+<h3 id="5-removal-versions-rollout">5. Removal, versions, rollout</h3>
+<ul>
+<li><strong>A reload that removes a type:</strong> its objects end as today (natives close, reason <code>end</code>; callers rejected at once;
+handlers drain). Their requests are not ended: each becomes unbound <code>not_served</code> and binds again if a later commit
+serves the name.<ul>
+<li><strong>Locally:</strong> a <code>Binding</code> whose target ended by removal becomes unbound and accepts a second <code>bind</code>: member sources
+re-bind by name (one frame from the last value, as on a restart), keyed pins re-pin, parked calls flush or
+reject, presence re-lists. The one new piece of machinery.</li>
+<li><strong>Over a link:</strong> a <code>failed</code> on a bound hold unbinds it (Fable: one message, one rule; the consumer applies it as
+<code>#startOver</code> plus <code>failed</code>); the provider detaches the hold&#39;s sources and drops its unsent pending ops and queued
+<code>bound</code>; the ack slots of <code>bound</code>/<code>state</code> messages already sent stay counted until their <code>ack</code> or the link&#39;s loss;
+calls in flight on it are rejected and free their slots once.</li>
+</ul>
+</li>
+<li><strong>A reload that stops accepting a version</strong> unbinds only the requests on that version (<code>version</code>); the object stays
+(its own plugin&#39;s reload still restarts it if it has natives, §21).</li>
+<li><strong>A type moved to another host kind:</strong> the request carries the address its own consumer code computed; the old host
+answers <code>not_served</code>; the consumer&#39;s own reload makes a new request. No redirect.</li>
+<li><strong>A consumer whose code moves to a new version</strong> releases its old request and makes a new one (today).</li>
+<li><strong>Rollout, without revision fields:</strong> each host knows only its own install. A provider host that installs keeps
+holds that do not fit its current code <code>installing</code> (<code>loading</code>) and re-evaluates them when the install ends, by its
+commit or by its rejection. A provider host that is queued but not installing yet answers a mismatch <code>failed { waiting, version }</code> until its install commits and wakes it: a visible blip of at most one install, accepted (Opus).
+An install never waits for activations (a reverse-order rollout would deadlock); a host whose own install was
+rejected fails its own requests at once with the reason (design §21). The loader keeps its own duties (the desired
+code set, digests, serialized installs).</li>
+<li><strong>Old calls across a reload</strong> follow §21 unchanged: a pure swap lets them finish on old handles; a native restart
+drains them first; a removal rejects their callers at once and drains the handlers. Calls are never resent.</li>
+</ul>
+<h3 id="6-startup-publication-then-first-outcomes">6. Startup: publication, then first outcomes</h3>
+<ol>
+<li><strong>Publication:</strong> <code>load</code> runs every facet&#39;s setup, then publishes all at once in one batch (types served,
+registries served and composed once, contributions in their tables), then wakes (§4) after that batch. Nothing
+activates inside it.</li>
+<li><strong>No gate beyond it:</strong> holds and <code>host.hold</code> wait only for the publication, never for the barrier. This ends the
+startup deadlock: W&#39;s hold for C binds as soon as S&#39;s setups published; B goes live, then A.</li>
+<li><strong>The barrier</strong> (<strong>Owner:</strong> (a) or (b); recommended (a), three reviewers of four):<ul>
+<li><strong>(a):</strong> <code>load</code> resolves when every host-lifetime object of this <code>load</code> has a first outcome:
+<code>firstOutcome(o) = o.live || o.ownFailure || (o.parked &amp;&amp; o.blockers.every((b) =&gt; !b.local || firstOutcome(b)))</code>,
+where <code>local</code> means executing on this host (an object here, a keyed pin still loading here), not the contract&#39;s
+kind. So <code>CodeMode → Harness</code> waits for the harness&#39;s outcome; a wait on another host or on a failed dependency
+ends the first pass. One <code>firstOutcome</code> signal per object, separate from the readiness dependents wait for (Sol),
+counted once, never reopened by retries. An object of the cohort that ends before its first outcome (its plugin
+removed, the host closing) settles its entry as ended; <code>host.close</code> settles the waiting <code>load</code> (Astra R3).</li>
+<li><strong>What (a) promises:</strong> every host-lifetime object on this host had its first try, and the contributions of those
+that went live are in their tables. <strong>Not:</strong> every tool that will arrive (a parked or slow contributor, tools found
+in <code>onLive</code>, MCP; Sol&#39;s probe <code>/tmp/barrier-sol-first-outcome.log</code>). What a first turn needs is p3&#39;s explicit
+admission check.</li>
+<li><strong>(b):</strong> <code>load</code> resolves after the publication; Chord adds <code>host.startup</code>, a watchable of the host-lifetime
+objects&#39; first outcomes with their causes; the app decides (Fable). The same tracker, awaited by the app.</li>
+<li>p2 today resumes its harness without waiting for all host objects (<code>apps/p2/src/hosts/worker.ts</code>), because its
+worker objects that need server types are reachable only after <code>control.ready()</code>.</li>
+</ul>
+</li>
+</ol>
+<h3 id="7-cycles">7. Cycles</h3>
+<p>On one host, cycles are found exactly as today: at <code>self.get</code>, following the waiting edges of activating and parked
+attempts. Across hosts, a hold carries the activation chain it was made in (today), which finds every cycle whose
+objects start one after another. What remains is the documented gap (design §6): objects on two hosts that start at
+the same moment and need each other. The owner decided on 2026-10-24 (slice 4b review decisions (2)) that this is a
+documented limitation that times out and retries, with no probe message. Without dependency deadlines that timeout no
+longer exists, so the gap needs one of two answers (<strong>Owner</strong>):</p>
+<ul>
+<li><strong>(A) The 4b decision, narrowed.</strong> One deadline stays: an attempt parked on a dependency held over a link whose target
+attempt is known and still activating or parked fails <code>transient</code> after its <code>readyTimeout</code> and retries with backoff;
+its next attempt usually starts after the other side and its chain finds the cycle. It has a cost that decides
+against it: the target being <em>parked</em> is the common case of a chain across hosts waiting for a missing plugin (a
+tab&#39;s view on a worker object that waits for an uninstalled type), and those dependents would time out and poll
+again, as today, so &quot;local = remote&quot; would not hold across hosts. Narrowing it to targets that are <code>loading</code> (not
+<code>failed { waiting }</code>) avoids that but misses a real ring: A and B on two hosts wait on each other, B also on a
+missing X; B is <code>failed { waiting }</code>, so A is too; when X appears, both stay <code>failed { waiting }</code> on each other, with
+no deadline and no chain to find it. And even the timeout does not find what it is meant to (round 6, Fable): an
+object&#39;s chain is fixed when it is created and its instance id survives retries, so a retried attempt sends the same
+hold with the same chain; two simultaneous starts time out and retry in lockstep and are never found.</li>
+<li><strong>(B) The probe (recommended)</strong>, below: no deadline at all, one new message kind, the most intricate rule set in the
+model. Five
+review rounds found a counterexample in each of the first four drafts; draft 6&#39;s version answers all of them, but it
+has not been reviewed again, and slice 7 would have to prove it with tests before the deadline could go.</li>
+</ul>
+<h4>(B) The probe</h4>
+<p>Replaces the activation chain in holds. On one host the <code>self.get</code> walk stays (it is synchronous and exact: a ring
+with no remote edge is found there, where (B1)&#39;s timer does not run; Opus, round 7); the probe serves the rings that
+cross a link. It replaces draft 1&#39;s bounded chain too
+draft 1&#39;s bounded chain (a ring of 33 is never found with chains cut at 32; chains keep stale ancestry). Draft 5 replaces the
+second round by a check along the recorded path (round 4, Sol: two rounds through different stale paths can report a
+ring that never existed, <code>/tmp/model/sol-probe4.log</code>).</p>
+<ol>
+<li><strong>Attempts, edges, tokens.</strong> Every attempt has its own id (uuidv7 per attempt: a retry or reload is a new
+attempt). A <strong>wait edge</strong> runs from a parked attempt to the parked or activating attempt it waits for, through a
+bound request (unbound waits and registry reads are never edges; they are not deadlocks). Each edge carries an <strong>edge
+token</strong> (round 5, Astra, Sol): a number from a counter per attempt, never reused, replaced by a fresh one on any
+interruption or change of that edge, so two requests to one object are two edges: a new target attempt (also a
+local target&#39;s retry, without a re-bind), any <code>loading</code> on a bound or pending hold (a relay&#39;s upstream re-hold
+included), an unbinding, a rebinding, a re-hold after a reconnect. An attempt is parked for one interval only (one
+that passed its dependency check never parks again) and ids are never reused. A provider tells its consumers the attempt they wait for on
+every non-live answer: <code>loading { hold, attempt }</code> and a <code>waiting</code> <code>failed { hold, cause, attempt }</code>.</li>
+<li><strong>A search per edge change.</strong> Whenever a parked attempt gets a new edge or a new token on one, it starts a
+search: <code>probe { kind: &quot;search&quot;, round, initiator, trail }</code> along each of its wait edges, <code>round</code> the next number of
+a counter the attempt keeps, <code>trail</code> the list of <code>(attempt, edge token)</code> hops it crossed, starting with
+the initiator&#39;s own. A ring closes at its last
+edge, and that edge&#39;s source starts the search that finds it. Coalesced per batch. Locally a call on the target
+attempt, forwarded through a queue (no recursion); over a link the message <code>probe { hold, to, ... }</code>, consumer to
+provider, relayed by hold id with the origin. <strong>Probes are honoured on parent and route links and dropped on child
+links</strong> (<code>accept</code>), whatever <code>trusted</code> says.</li>
+<li><strong>Forwarding.</strong> An attempt receiving a search drops it if <code>to</code> is not its current attempt or it is not parked. If
+the initiator is itself, the search returned (4). If the attempt is already in the trail, it drops it (a ring that does not contain the initiator is
+found by its own members&#39; searches; Opus). Otherwise it forwards it along every wait edge, appending <code>(itself, the edge&#39;s token)</code> to the trail, only if the round number is higher than the one it stored for that
+initiator (older or equal rounds are dropped: the initiator superseded them), and stores it. The seen map holds one
+number per initiator, up to 256 initiators, and goes with the attempt.</li>
+<li><strong>The check.</strong> A returned search is accepted while its initiating attempt is still parked, whatever round it
+carries (round 7, Astra: a re-search must not invalidate an older search still under way); the check decides. The
+initiator then sends <code>probe { kind: &quot;check&quot;, round, trail }</code> along the recorded trail: the initiator first verifies its own hop; each hop passes it on only if it is still
+that attempt, still parked, still has the recorded edge token, pointing at the next hop&#39;s attempt; otherwise the
+check dies (also on a <code>to</code> mismatch). The check follows the trail by position and bypasses the seen
+map. The initiator verifies its own hop again when the check returns. If the check returns, the initiator fails <code>broken invalid/cycle</code>, the path named for display from the trail,
+and today&#39;s propagation breaks the other activating objects on the ring and the dependents off it. 5. <strong>No silent loss.</strong> Dedupe can drop the copy of a search that travelled the ring in favour of a copy whose path
+later breaks (Astra, round 5); then the check dies and nothing is left to find the ring. Round 6 tried <code>dead</code>
+notices back to the initiator; Sol and Astra showed that reliable notices need recovery state per search that
+eviction may not drop and that a long-parked attempt would otherwise keep for every initiator that ever passed (a
+leak), i.e. a full search lifecycle with cancellation. Two ways (<strong>Owner</strong>, part of decision 6):<ul>
+<li><strong>(B1) Re-search with backoff (recommended).</strong> An attempt parked on a remote attempt starts a fresh search again
+after a backoff (1 s doubling to 60 s, reset by an edge change), whether it shows <code>loading</code> or <code>failed { waiting }</code>;
+the timer stops when the attempt leaves parking. No <code>dead</code> messages, no recovery state, eviction
+only costs work; a new search starts within one backoff period, so every stable ring that crosses a link is
+eventually found (no wall-clock bound: delivery is only fair; a ring on one host is the walk&#39;s). The timer runs as long as the attempt stays parked on a remote attempt: a view on a worker object that
+waits for a missing plugin re-searches every 60 s until a reload (Fable: cheap, but for as long as it waits). The timer sends probes only: it never
+fails an object, re-holds or polls a provider. Cost: one probe per parked remote dependent per period, which
+crosses the downstream wait graph and dies at its leaves (an unbound wait is not an edge).</li>
+<li><strong>(B2) Events only.</strong> Each search is owned until it settles: branches report completion or abort back along their
+trails, a dropped probe answers <code>dead { initiator, round }</code> with a reverse route, an edge records the searches it
+carries until they settle, and an initiator that ends or starts a new round cancels its old one along the same
+routes. Complete without a timer, bounded by the searches in flight, and the most intricate protocol in Chord; not
+yet specified to the reviewers&#39; satisfaction.
+Rejected: enumerating every simple trail without dedupe (Sol&#39;s correctness reference): no ring copy is ever
+suppressed, but work is exponential on chains of diamonds.</li>
+</ul>
+</li>
+</ol>
+<ul>
+<li><strong>Why a reported ring existed:</strong> every edge of the trail kept its token from the moment the search crossed it
+to the moment the check crossed it; the search crossed all of them before the check started, so at the moment the
+check started every edge of the ring existed at once. A token changes on every interruption and is never reused, so an edge cannot
+vanish and come back unnoticed. Sol&#39;s counterexample fails at the check: <code>C1</code> is no longer <code>B</code>&#39;s target.</li>
+<li><strong>Why every ring is found</strong> (under an eventually stable wait graph and fair delivery; endless edge churn can keep
+invalidating searches; with rule 5&#39;s (B1) or (B2) for a search suppressed behind a path that broke): a ring is closed by its last edge; its source starts a search when the edge appears; every
+other edge exists then and every attempt on the ring waits transitively on the source, so none goes live before the
+search and the check return. Rings of any length, local and remote mixed. On a DAG searches die at the leaves; on a
+diamond the second arrival is dropped.</li>
+<li><strong>What it does not promise:</strong> (1) a ring that existed when the check started may be broken up by a concurrent reload,
+retry, unbinding or revocation just after; it is still reported (it did exist). Its broken objects recover as every
+broken object does: <code>ref.retry()</code> or a reload of their plugin. (2) Linear work under every schedule: with more than
+256 initiators passing one attempt at once, an evicted entry lets a search be forwarded again, so work can grow with
+the number of simple paths (never endlessly: a search never revisits an attempt in its trail). (3) Constant message size: a probe carries its trail, so its size grows with the length of the
+path it crossed (a returning search&#39;s trail is as long as its ring); no cap cuts it, since the trail is the proof.</li>
+<li><strong>Cost:</strong> one search per edge change, crossing each downstream edge once, one check per returned search; with (B1),
+one more search per backoff period for every attempt parked on a remote attempt, also while an acyclic chain waits
+for a missing plugin, plus the trail bytes. The bounded memory is the seen map&#39;s; probes in flight are bounded by
+the searches started.</li>
+<li><strong>Transition:</strong> today&#39;s dependency deadline for activations waiting across links stays until the probe&#39;s tests pass
+in slice 7 (long rings, diamonds, a ring closed after a reconnect with unchanged attempt ids, Sol&#39;s phantom schedule,
+300 concurrent initiators, edges added and removed, reloads, relays, forged probes); then it goes in the same slice.</li>
+</ul>
+<h3 id="8-getters-holds-calls-one-rule">8. Getters, holds, calls: one rule</h3>
+<ul>
+<li><strong><code>host.hold</code></strong> returns a reference at once; only invalid params throw (also before <code>load</code>). A missing local type
+gives <code>failed { waiting }</code> after the publication, <code>loading</code> before it.</li>
+<li><strong><code>host.get</code>, <code>ctx.get</code> and <code>host.registry</code>:</strong> resolve when live; wait while <code>loading</code>, or <code>failed { transient }</code>
+(its own retry is under way), up to their <code>readyTimeout</code>; reject at once on <code>failed { waiting }</code> or <code>{ broken }</code>. On
+success, rejection or timeout their temporary wait goes; <code>host.registry</code> returns the <code>RegistryValue</code> with its
+ordinary watch ownership (no <code>release()</code>). <strong>Owner:</strong> recommended (nobody waits 60 s for a plugin that is not
+there; code that wants to wait holds instead), or wait through <code>waiting</code> too.</li>
+<li><strong>Calls</strong> on a <code>loading</code> reference park, each bounded by the reference&#39;s <code>readyTimeout</code> from when it was made; on a
+<code>failed</code> one they reject at once with the cause; sent calls are never resent.</li>
+</ul>
+<h3 id="9-registries">9. Registries</h3>
+<ul>
+<li>The same resolver on one host: a reader&#39;s request for R at its version is bound while R is served and has a usable
+value at that version (composed; mapped by <code>accepts[old].value</code> for an older reader), otherwise unbound
+<code>not_served</code>, <code>version</code> or <code>compose</code>, or <code>loading</code> before the publication. Woken at every transition to usable
+(<code>#valued</code>&#39;s first-value latch goes). S2&#39;s <code>broken</code> and S3&#39;s backoff go.</li>
+<li><strong>Version skew within one host:</strong> a reload of the registry&#39;s plugin alone leaves other plugins&#39; contributors and
+readers on their bundled versions; <code>accepts[old].contribution</code> and <code>.value</code> keep them working, unsupported
+contributions are left out and reported, unsupported readers are <code>waiting</code> (<code>version</code>).</li>
+<li>A registry waits for a value, never for a particular contribution (an empty table composes). After live, a later
+<code>compose</code> failure changes nothing for the reader: <code>.value</code> keeps the last good composition, <strong>but only while every
+contribution it was built from is still in the table</strong> (round 2, Astra N2): when one of them leaves (its
+contributor ended or was reloaded), the last good value is dropped and <code>.value</code> throws until <code>compose</code> succeeds, so
+it never hands out a native whose contributor ended. <code>compose</code> represents a missing contributor as a value.</li>
+<li>Registries stay host-local (contributions are in-process values).</li>
+</ul>
+<h3 id="10-keep-alive-presence-revocation-jobs">10. Keep-alive, presence, revocation, jobs</h3>
+<ul>
+<li>A request over a link counts once in <code>host.activity.references</code> from its arrival to its end, bound or unbound;
+presence (<code>host.references</code>) lists only bound references.</li>
+<li>Revocation ends the requests of a revoked principal, bound and unbound, at every hop; nothing revives them.</li>
+<li><code>gone</code> stays only for revocation (a provider host closing closes its links and sends nothing; its consumers see a
+drop, <code>loading</code>, and hold again on the next link).</li>
+<li>Persisted job runs of a parked host-lifetime object are loaded with its documents; <code>run</code> and <code>finish</code> start only
+once it is live; the run count keeps the object as today.</li>
+</ul>
+<h3 id="11-timeouts-after-the-model">11. Timeouts after the model</h3>
+<table>
+<thead>
+<tr>
+<th>Timeout or backoff</th>
+<th>After</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>readyTimeout</code> of an attempt</td>
+<td>only its own steps; paused while parked</td>
+<td>a slow dependency is bounded where it runs</td>
+</tr>
+<tr>
+<td><code>readyTimeout</code> of <code>host.get</code>, <code>ctx.get</code>, <code>host.registry</code></td>
+<td>kept</td>
+<td>a caller gets an answer</td>
+</tr>
+<tr>
+<td><code>readyTimeout</code> of a parked call</td>
+<td>kept</td>
+<td>an action must not run long after it was asked for</td>
+</tr>
+<tr>
+<td>identity backoff 1-60 s</td>
+<td>only for the object&#39;s own <code>transient</code> failures</td>
+<td>nothing else says the disk or network is back</td>
+</tr>
+<tr>
+<td>dependency backoff, polling of refused holds</td>
+<td>removed</td>
+<td>recovery is an event</td>
+</tr>
+<tr>
+<td>dependency deadline across links</td>
+<td>(A): only for a parked attempt whose remote target attempt stays activating or parked; (B): until the probe&#39;s tests pass, then removed</td>
+<td>the simultaneous-cycle gap</td>
+</tr>
+<tr>
+<td>probe re-search backoff (B1)</td>
+<td>new, only with (B1): 1 s doubling to 60 s while parked on a remote attempt</td>
+<td>finds a ring whose search was suppressed; sends probes only, never fails or re-holds</td>
+</tr>
+<tr>
+<td>route backoff, heartbeat, <code>closeTimeout</code>, routine and <code>finish</code> backoffs, <code>linger</code></td>
+<td>kept</td>
+<td>not dependency waits</td>
+</tr>
+<tr>
+<td>rollout install timeout (not built)</td>
+<td>a watchdog on the install only</td>
+<td>never a deadline for dependencies</td>
+</tr>
+</tbody></table>
+<h3 id="12-what-changes-in-the-design">12. What changes in the design</h3>
+<p>R18 (dependency failures <code>waiting</code>, no backoff, the deadline paused while parked, the dependency check as boundary,
+wakes on every change, an ended dependency breaks), S2 and S3 (<code>waiting</code>, woken at every usable value), slice 8&#39;s
+last-good rule (dropped when a contribution leaves), §3&#39;s destination table (by address; the publication gate), §6 (the
+simultaneous-cycle gap: (A) one narrowed deadline or (B) the probe), §7 (<code>host.hold</code>, getters, calls), §21 (no <code>gone</code> on
+removal; a dropped version unbinds only its requests; installs never await activations; rollout without revision
+fields; the reload handover), the start barrier (R17, W6), <code>FailureCause</code> (+ <code>waiting</code>), <code>loading</code>/<code>failed</code> with the
+attempt id, one message kind (<code>probe</code>, tagged <code>search</code> or <code>check</code>). Unchanged: what an object&#39;s own code reload does (§21), R18 after live,
+<code>retryOn</code> outside parking, <code>self.follow</code>&#39;s R4, the call window and flow control, revocation, no client providers.</p>
+<h3 id="13-open-for-the-owner">13. Open for the owner</h3>
+<ol>
+<li>The barrier: (a) or (b) (§6.3).</li>
+<li>Getters on <code>waiting</code>: reject at once (recommended) or wait up to <code>readyTimeout</code> (§8).</li>
+<li><code>waiting</code> as a new cause kind (recommended) or not (§2).</li>
+<li>A pure swap whose new factory declares a dependency that is not there: the object parks (its gate closes, holders
+see <code>loading</code> or <code>failed { waiting }</code>, calls park or reject; recommended) or stays on the old code until it
+resolves (old and new code would overlap without bound, against §21&#39;s &quot;a host is at R or R−1&quot;).</li>
+<li><strong>The last good value</strong> (§9): kept only while every contribution it was built from is still in the table (draft;
+Astra), or kept as slice 8 decided, with natives in a registry looked up at use through their owner (Sol).</li>
+<li><strong>Cycles across hosts</strong> (§7): (B) the probe, with (B1) a re-search backoff for probes only (recommended) or (B2) a
+full search lifecycle without any timer; or (A) the slice 4b decision narrowed to one deadline, which polls chains
+across hosts again, misses a ring of <code>waiting</code> attempts, and retries in lockstep without finding the cycle it is for.</li>
+</ol>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="glossary.html">&larr; Glossary</a><a class="cn-toc" href="../index.html">Contents</a><span></span></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

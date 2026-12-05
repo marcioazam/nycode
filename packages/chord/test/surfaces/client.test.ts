@@ -25,8 +25,8 @@ import {
 	str,
 	WebScripts,
 } from "../../src/index.ts";
-import { scriptsFacet } from "../../src/node/surfaces/current.ts";
-import { transported } from "../support.ts";
+import { scriptsFacet } from "../../src/node/surfaces/serving/current.ts";
+import { transported } from "../support/links.ts";
 
 type TestPrincipal = { readonly kind: "server" } | { readonly kind: "user"; readonly id: string };
 
@@ -400,10 +400,22 @@ describe("a failed update (audit F7)", () => {
 });
 
 describe("outdated clients", () => {
-	it("calls outdated for a set with another base", async () => {
-		const { client, server, outdated } = await setup([]);
+	it("calls outdated for a set with another base: the loop stopped first, as at a reconnect", async () => {
+		const { client, server, outdated, sockets } = await setup([]);
 		await show(server, setOf("B2", []));
 		await until(() => outdated.length === 1);
+		// `outdated` promises the loop has stopped: the link closed, the last state `waiting`.
+		expect([sockets.length, outdated]).toEqual([1, ["outdated (waiting)"]]);
+		await client.stop(context);
+		await server.close(context);
+	});
+
+	it("opens no new socket after a set with another base made the client outdated", async () => {
+		const { client, server, outdated, sockets } = await setup([]);
+		await show(server, setOf("B2", []));
+		await until(() => outdated.length === 1);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(sockets).toHaveLength(1);
 		await client.stop(context);
 		await server.close(context);
 	});

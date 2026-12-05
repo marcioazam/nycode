@@ -214,7 +214,7 @@ function projectTools(tools: readonly Tool[], omissions: ToolOmission[]): Bridge
 			continue;
 		}
 		const projected = projectToolSchema(tool.parameters);
-		if ("reason" in projected) {
+		if (projected.kind === "omitted") {
 			omissions.push({ name: tool.name, reason: `schema omitted (${projected.reason})` });
 			continue;
 		}

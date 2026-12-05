@@ -1,4 +1,4 @@
-// Adapted from coding-agent interactive/components/tree-selector.ts (`/tree`, docs/tree.md): the tree layout (indent
+// Adapted from coding-agent interactive/components/session-selectors/tree-selector.ts (`/tree`, docs/tree.md): the tree layout (indent
 // at branch points, connectors, gutters, the current branch first), the active path marker, selection, paging and the
 // label input. Changes: nodes are p2's tree nodes (`plugins/tree/contract.ts`: user messages and answers by entry ID,
 // no tool entries), so there are no filters, folding or copying; labels are branch labels, shown on each branch's first

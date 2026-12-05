@@ -17,8 +17,8 @@ import {
 	type StreamOptions,
 	type TranscriptContext,
 } from "@nycode/ai";
-import type { ModelRegistry } from "../../core/model-registry.ts";
-import type { AuthStatus } from "../../core/provider-composer.ts";
+import type { ModelRegistry } from "../../core/models/model-registry.ts";
+import type { AuthStatus } from "../../core/providers/provider-composer.ts";
 import { modelsAs, OTHER_ACCOUNT } from "./alias.ts";
 import { markCooldown, pin, readState, resetAt, updateState } from "./state.ts";
 
@@ -86,10 +86,18 @@ export function poolProvider(shape: Provider, current: () => Provider, deps: Poo
 		const free = ready.filter((id) => !state.cooldowns[id]);
 		if (free.length > 0)
 			return { order: pinned && free.includes(pinned) ? [pinned, ...free.filter((id) => id !== pinned)] : free };
-		const soonest = [...ready].sort((a, b) => state.cooldowns[a]! - state.cooldowns[b]!)[0]!;
+		const [soonest] = [...ready].sort(
+			(a, b) => (state.cooldowns[a] ?? Number.POSITIVE_INFINITY) - (state.cooldowns[b] ?? Number.POSITIVE_INFINITY),
+		);
+		if (!soonest) {
+			throw new Error(
+				`${poolId}: nenhuma conta ativa do pool tem login salvo (/login <conta>); chaves do ambiente não são usadas`,
+			);
+		}
+		const until = state.cooldowns[soonest] ?? now;
 		return {
 			order: [soonest],
-			reason: `todas as contas em cooldown (a próxima libera às ${new Date(state.cooldowns[soonest]!).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })})`,
+			reason: `todas as contas em cooldown (a próxima libera às ${new Date(until).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })})`,
 		};
 	};
 
@@ -159,7 +167,9 @@ export function poolProvider(shape: Provider, current: () => Provider, deps: Poo
 			}
 		};
 
-		let live = attempt(order[0]!);
+		const first = order[0];
+		if (!first) throw new Error(`${poolId}: nenhuma conta disponível para a requisição`);
+		let live = attempt(first);
 		const out = createAssistantMessageEventStream();
 		(async () => {
 			for (let i = 0; ; i++) {
@@ -215,9 +225,11 @@ export function poolProvider(shape: Provider, current: () => Provider, deps: Poo
 					out.end(result);
 					return;
 				}
+				// Consume any rejection on the abandoned attempt before failing over.
+				void inner.result().catch(() => {});
 				keep(() => markCooldown(deps.statePath, id, resetAt(live.headers(), errorText(failed.error), now), now));
 				const next = order[i + 1];
-				if (next) {
+				if (next && !options?.signal?.aborted) {
 					live = attempt(next);
 					continue;
 				}
@@ -263,7 +275,7 @@ export function poolProvider(shape: Provider, current: () => Provider, deps: Poo
 	return {
 		id: poolId,
 		name: `${shape.name} pool`,
-		baseUrl: shape.baseUrl,
+		...(shape.baseUrl !== undefined ? { baseUrl: shape.baseUrl } : {}),
 		auth: {
 			apiKey: {
 				name: `${shape.name} pool`,

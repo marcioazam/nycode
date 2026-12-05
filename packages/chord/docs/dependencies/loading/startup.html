@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Starting Up · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="../waiting/wakes.html">&larr; What Wakes Whom</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="reload.html">Plugins Coming and Going &rarr;</a></nav>
+<section class="chapter" id="startup"><header class="opener"><div class="numeral">VI</div><h2>Starting Up</h2><p class="lede">The barrier did two jobs with one promise; separated, the deadlock disappears.</p></header>
+<p class="dropcap"><code>load</code> does three things today: it runs every facet&#39;s setup, it publishes them (types served, registries composed
+once, contributions in their tables), and it waits until every host-lifetime object has had its first outcome. The
+promise of the whole thing, <code>pendingLoad</code>, is also what incoming holds and <code>host.hold</code> wait for. That is the startup
+deadlock of chapter I.</p>
+<h3 id="publication-first">Publication first</h3>
+<p>The model splits <code>load</code> at the publication:</p>
+<ol>
+<li><strong>Setups.</strong> Every facet&#39;s setup runs. Setups only declare: <code>host.serve</code>, <code>self.contribute</code>, <code>host.references</code>.
+They are synchronous and wait for nothing.</li>
+<li><strong>Publication.</strong> All declarations become visible at once, in one batch: types served, registries served and
+composed once, contributions in their tables. Nothing activates inside that batch.</li>
+<li><strong>Wakes.</strong> After the batch, every request that waited for the publication (unbound <code>unpublished</code>) is placed, and
+every unbound request for a name the publication serves is re-evaluated.</li>
+<li><strong>First outcomes.</strong> The host-lifetime objects activate. Whether <code>load</code> waits for them is the barrier question below.</li>
+</ol>
+<p>Requests wait for step 2 only. Since the setups wait for nothing, a host always reaches step 2, and a request from
+another host can never wait for this host&#39;s activations. Chapter I&#39;s knot comes apart:</p>
+<figure class="fig anim"><svg viewBox="0 0 720 356" width="100%" role="img" aria-label="The same startup as in chapter I, under the model. No deadline is needed." xmlns="http://www.w3.org/2000/svg" style="font-family:'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif;max-width:760px"><defs><marker id="f5m" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#7b7468"/></marker><marker id="f5a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b4472f"/></marker><marker id="f5b" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2e6a8a"/></marker></defs><line x1="188" y1="42" x2="188" y2="348" stroke="#c9bfae" stroke-dasharray="3 3"/><rect x="103" y="10" width="170" height="32" rx="4" fill="#fff" stroke="#c9bfae"/><text x="188" y="30" font-size="11" fill="#2a2723" text-anchor="middle">server S</text><line x1="532" y1="42" x2="532" y2="348" stroke="#c9bfae" stroke-dasharray="3 3"/><rect x="447" y="10" width="170" height="32" rx="4" fill="#fff" stroke="#c9bfae"/><text x="532" y="30" font-size="11" fill="#2a2723" text-anchor="middle">worker W</text><g class="step edge" style="--i:1"><path d="M188 62 h34 v14 h-32" fill="none" stroke="#7b7468" marker-end="url(#f5m)"/><text x="230" y="72" font-size="10" fill="#2a2723" text-anchor="start">setups, publication: C served</text></g><g class="step edge" style="--i:2"><line x1="188" y1="108" x2="529" y2="108" stroke="#b4472f" marker-end="url(#f5a)"/><text x="360" y="102" font-size="10" fill="#b4472f" text-anchor="middle">A needs B: hold B</text></g><g class="step edge" style="--i:3"><path d="M532 134 h-34 v14 h32" fill="none" stroke="#7b7468" marker-end="url(#f5m)"/><text x="490" y="144" font-size="10" fill="#2a2723" text-anchor="end">setups, publication: B served</text></g><g class="step edge" style="--i:4"><line x1="532" y1="180" x2="191" y2="180" stroke="#b4472f" marker-end="url(#f5a)"/><text x="360" y="174" font-size="10" fill="#b4472f" text-anchor="middle">BStore needs C: hold C</text></g><g class="step edge" style="--i:5"><line x1="188" y1="212" x2="529" y2="212" stroke="#7b7468" stroke-dasharray="4 3" marker-end="url(#f5m)"/><text x="360" y="206" font-size="10" fill="#2a2723" text-anchor="middle">bound C (S has published; C activates and goes live)</text></g><g class="step edge" style="--i:6"><path d="M532 238 h34 v14 h-32" fill="none" stroke="#7b7468" marker-end="url(#f5m)"/><text x="574" y="248" font-size="10" fill="#2a2723" text-anchor="start">BStore live, B live</text></g><g class="step edge" style="--i:7"><line x1="532" y1="284" x2="191" y2="284" stroke="#7b7468" stroke-dasharray="4 3" marker-end="url(#f5m)"/><text x="360" y="278" font-size="10" fill="#2a2723" text-anchor="middle">bound B</text></g><g class="step edge" style="--i:8"><path d="M188 310 h34 v14 h-32" fill="none" stroke="#7b7468" marker-end="url(#f5m)"/><text x="230" y="320" font-size="10" fill="#2a2723" text-anchor="start">A live; S's first pass done</text></g></svg><figcaption><button class="replay" type="button">Replay</button><span class="fignum">Figure 5.</span> The same startup as in chapter I, under the model. No deadline is needed.</figcaption></figure>
+<h3 id="the-barrier-a-or-b">The barrier: (a) or (b)</h3>
+<p>What is left of the barrier is the app&#39;s question &quot;has every plugin had its first try?&quot;. R17 needs it: p3&#39;s base code
+resumes the harness after <code>load</code>, so the first turn sees the tools of every plugin that loaded. Two shapes are on the
+table.</p>
+<p><strong>(a) Chord keeps it.</strong> <code>load</code> resolves when every host-lifetime object of this <code>load</code> has a <strong>first outcome</strong>: it is
+live, failed by its own cause, or parked with no blocker that is a local object still without its first outcome. In
+code, per object:</p>
+<pre><code><span class="tk-k">const</span> firstOutcome = (o: <span class="tk-t">Obj</span>): boolean =&gt;
+  o.live || o.ownFailure || (o.parked &amp;&amp; o.blockers.<span class="tk-f">every</span>((b) =&gt; !b.local || <span class="tk-f">firstOutcome</span>(b)));</code></pre>
+<p>So <code>CodeMode → Harness</code>, both local, waits until the harness had its outcome: code mode is parked on a local object
+that is still in its first attempt, so code mode is not done. A wait on another host, or on a dependency that failed,
+ends the first pass: the barrier never waits for another host, a retry, a later contribution or a reload. The signal
+is separate from the readiness dependents wait for (Sol: resolving that for a parked object would let its dependents
+open natives too early), and it is counted once per object, never reopened by retries. An object of the cohort that
+ends before its first outcome (its plugin removed, the host closing) settles its entry as ended, and <code>host.close</code>
+settles a <code>load</code> that is still waiting (Astra).</p>
+<p><strong>(b) The app keeps it.</strong> <code>load</code> resolves after the publication. Chord adds <code>host.startup</code>, a watchable of the
+host-lifetime objects and their first outcomes with causes; base code decides when to resume (Fable). The tracker is
+the same; only who awaits it changes.</p>
+<p>Three of the four reviewers recommend (a): the activation graph is Chord&#39;s, and every app that wants R17&#39;s behaviour
+would otherwise build the same cohort tracker. Fable recommends (b): the policy belongs to the app, and p2 already has
+three different ones. <strong>Owner</strong> decision 1.</p>
+<h3 id="what-the-barrier-does-not-promise">What the barrier does not promise</h3>
+<p>Neither shape can promise that every tool is there for the first turn, and the model does not pretend it can. Sol
+reproduced it against today&#39;s code (<code>/tmp/barrier-sol-first-outcome.log</code>): object A&#39;s <code>open</code> fails on its first
+attempt (A&#39;s first outcome); B goes live and contributes; the registry changes and <code>retryOn</code> wakes A for a second,
+slow <code>open</code>; <code>load</code> resolves with only B&#39;s contribution in the table. Tools found in <code>onLive</code> (MCP) arrive later by
+design. What a first turn really needs (a model, an environment, a reconciled working directory) is p3&#39;s explicit
+admission check, as p2&#39;s <code>whenRegistered</code> and its harness prerequisites are today.</p>
+<div class="note"><b class="tag">What p2 does today</b><p>p2 does not wait for all host objects before the first turn. Its worker (<code>apps/p2/src/hosts/worker.ts</code>) loads with
+<code>awaitHostObjects: false</code>, waits for the harness, resumes Durable, tells its parent <code>control.ready()</code> and only then
+awaits <code>host.ready()</code>. It has to: its subagent tools and the search indexer need server types, and the server admits
+the worker&#39;s link only after <code>control.ready()</code>. A barrier before that point would deadlock, exactly as in chapter I
+(Astra and Sol, independently).</p>
+</div>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="../waiting/wakes.html">&larr; What Wakes Whom</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="reload.html">Plugins Coming and Going &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

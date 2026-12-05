@@ -184,7 +184,9 @@ const pageValue = {
 	],
 };
 const pageInvalid = structuredClone(pageValue);
-pageInvalid.children[1].children = [{ type: "to_do", rich_text: [rt("sub")], checked: "yes" as unknown as boolean }];
+const [, invalidBlock] = pageInvalid.children;
+if (invalidBlock === undefined) throw new Error("pageValue needs a second block");
+invalidBlock.children = [{ type: "to_do", rich_text: [rt("sub")], checked: "yes" as unknown as boolean }];
 
 /** The speed cases. */
 export const cases: readonly Case[] = [

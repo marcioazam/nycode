@@ -46,7 +46,7 @@ import { bool, obj, oneOf, str } from "@nycode/schema";
 import { expect, expectTypeOf, it } from "vitest";
 import type { ExecutionEnv } from "../src/env/index.ts";
 import { CodingTools, createBashTool, createEditTool, createReadTool } from "../src/tools/index.ts";
-import { onValue } from "./session-support.ts";
+import { onValue } from "./support/session-support.ts";
 
 // ─── Names the spec leaves to the application ────────────────────────────────
 
@@ -470,7 +470,11 @@ function examples() {
 				const state = await runtime.readSignal(Answer, "answer", context); // { value } when answered, { expired } after the deadline
 				const text = state?.kind === "value" ? state.value.text : undefined;
 				return runtime.commit(
-					() => ({ status: "terminal", outcome: { status: "completed", result: { text } } }),
+					// Persisted JSON: an absent key, never `text` with the value undefined.
+					() => ({
+						status: "terminal",
+						outcome: { status: "completed", result: { ...(text === undefined ? {} : { text }) } },
+					}),
 					context,
 				);
 			},
@@ -637,7 +641,7 @@ function examples() {
 			await session.commit(async (tx) => {
 				escaped = await tx.doc(LiveDoc, conversationId);
 			}, context);
-			escaped!.generation = undefined; // throws: the draft was revoked
+			delete escaped!.generation; // throws: the draft was revoked
 		},
 	};
 	return { sequences, Payment, TestsAfterEdits, Approvals, research, runCi, ParkingSubagent, AskPerson };

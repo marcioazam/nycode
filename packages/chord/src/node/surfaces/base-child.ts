@@ -3,8 +3,8 @@
 // esbuild's JS API's and the input reads' memory with it.
 
 import type { BaseAnswer, BaseRequest } from "./base-process.ts";
-import { buildHere } from "./bundle.ts";
 import { scanHere } from "./node-base.ts";
+import { buildHere } from "./serving/bundle.ts";
 
 process.once("message", (request: BaseRequest) => {
 	const work: Promise<BaseAnswer> =

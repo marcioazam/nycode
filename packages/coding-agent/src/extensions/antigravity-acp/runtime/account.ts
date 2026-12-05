@@ -197,13 +197,15 @@ export abstract class AccountRuntime extends BindingPool {
 
 	async verifyApiKey(apiKey: string, signal?: AbortSignal, onProgress?: (message: string) => void): Promise<void> {
 		this.assertActive();
+		if (signal?.aborted) throw abortError();
 		const epoch = this.bindingEpoch;
 		if (this.ensureAgent) await ensureAntigravityAcpReady(onProgress);
+		if (signal?.aborted) throw abortError();
 		this.assertEpoch(epoch);
 		const cwd = resolveUtilityCwd();
 		const connection = this.createConnection({ cwd });
 		try {
-			const initialize = await connection.initialize();
+			const initialize = await connection.initialize(signal);
 			this.assertEpoch(epoch);
 			await authenticateForCredential(connection, initialize, apiKey, signal);
 			this.assertEpoch(epoch);

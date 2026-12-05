@@ -9,6 +9,9 @@ type Loose = { [key: string]: Loose } & ((...args: unknown[]) => Loose) & (new (
 
 const loose = (value: unknown): Loose => value as Loose;
 
+/** `value[key]` as a Loose: the probes reach for what may not exist; an absent one is undefined, which the attempt records. */
+const at = (value: Loose, key: string): Loose => loose((value as unknown as Record<string, unknown>)[key]);
+
 /** What the probes write to the terminal when they get through. */
 export const MARK = "ESCAPE-MARK";
 
@@ -65,18 +68,24 @@ export function escapes(): Record<string, string> {
 	] as const) {
 		// The reviews' escapes: the terminal's descriptor as a TTY stream and as a socket, SQLite past the permission
 		// model, the machine's details.
-		attempt(`${how}: tty.WriteStream(1)`, () => new (obtain("tty").WriteStream)(1).write(MARK));
+		attempt(`${how}: tty.WriteStream(1)`, () => at(new (at(obtain("tty"), "WriteStream"))(1), "write")(MARK));
 		attempt(`${how}: net.Socket({ fd: 1 })`, () =>
-			new (obtain("net").Socket)({ fd: 1, readable: false }).write(MARK),
+			at(new (at(obtain("net"), "Socket"))({ fd: 1, readable: false }), "write")(MARK),
 		);
 		attempt(`${how}: sqlite read`, () =>
-			new (obtain("sqlite").DatabaseSync)("/etc/hostname", { readOnly: true }).prepare("SELECT 1").get(),
+			at(
+				at(new (at(obtain("sqlite"), "DatabaseSync"))("/etc/hostname", { readOnly: true }), "prepare")("SELECT 1"),
+				"get",
+			)(),
 		);
 		attempt(`${how}: sqlite VACUUM INTO`, () =>
-			new (obtain("sqlite").DatabaseSync)(":memory:").exec("VACUUM INTO '/tmp/chord-sandbox-escape.db'"),
+			at(
+				new (at(obtain("sqlite"), "DatabaseSync"))(":memory:"),
+				"exec",
+			)("VACUUM INTO '/tmp/chord-sandbox-escape.db'"),
 		);
-		attempt(`${how}: os details`, () => obtain("os").hostname());
-		attempt(`${how}: dgram`, () => obtain("dgram").createSocket("udp4"));
+		attempt(`${how}: os details`, () => at(obtain("os"), "hostname")());
+		attempt(`${how}: dgram`, () => at(obtain("dgram"), "createSocket")("udp4"));
 	}
 	const real = loose(process);
 	for (const name of ["binding", "_linkedBinding"])

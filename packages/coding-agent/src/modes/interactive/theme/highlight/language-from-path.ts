@@ -1,0 +1,77 @@
+// File extension to highlight language.
+
+/** Language identifier from the file extension; undefined when unknown. */
+// A Map: a plain object would also answer for inherited keys such as `constructor` or `toString`.
+export function getLanguageFromPath(filePath: string): string | undefined {
+	const ext = filePath.split(".").pop()?.toLowerCase();
+	if (!ext) return undefined;
+
+	const extToLang = new Map(
+		Object.entries({
+			ts: "typescript",
+			tsx: "typescript",
+			js: "javascript",
+			jsx: "javascript",
+			mjs: "javascript",
+			cjs: "javascript",
+			py: "python",
+			rb: "ruby",
+			rs: "rust",
+			go: "go",
+			java: "java",
+			kt: "kotlin",
+			swift: "swift",
+			dart: "dart",
+			groovy: "groovy",
+			gradle: "groovy",
+			nix: "nix",
+			c: "c",
+			h: "c",
+			cpp: "cpp",
+			cc: "cpp",
+			cxx: "cpp",
+			hpp: "cpp",
+			cs: "csharp",
+			php: "php",
+			sh: "bash",
+			bash: "bash",
+			zsh: "bash",
+			fish: "fish",
+			ps1: "powershell",
+			sql: "sql",
+			html: "html",
+			htm: "html",
+			css: "css",
+			scss: "scss",
+			sass: "sass",
+			less: "less",
+			json: "json",
+			yaml: "yaml",
+			yml: "yaml",
+			toml: "toml",
+			xml: "xml",
+			md: "markdown",
+			markdown: "markdown",
+			dockerfile: "dockerfile",
+			makefile: "makefile",
+			cmake: "cmake",
+			lua: "lua",
+			perl: "perl",
+			r: "r",
+			scala: "scala",
+			clj: "clojure",
+			ex: "elixir",
+			exs: "elixir",
+			erl: "erlang",
+			hs: "haskell",
+			ml: "ocaml",
+			vim: "vim",
+			graphql: "graphql",
+			proto: "protobuf",
+			tf: "hcl",
+			hcl: "hcl",
+		}),
+	);
+
+	return extToLang.get(ext);
+}

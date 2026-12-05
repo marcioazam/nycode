@@ -1,13 +1,12 @@
 import type {
-	Api,
 	AssistantMessage,
 	ImageContent,
 	Message,
-	Model,
 	TextContent,
 	ToolCall,
 	ToolResultMessage,
-} from "../types.ts";
+} from "../types/messages.ts";
+import type { Api, Model } from "../types/model-types.ts";
 
 const NON_VISION_USER_IMAGE_PLACEHOLDER = "(image omitted: model does not support images)";
 const NON_VISION_TOOL_IMAGE_PLACEHOLDER = "(tool image omitted: model does not support images)";
@@ -131,16 +130,14 @@ export function enforceProviderImageBudget<TApi extends Api>(messages: Message[]
 	let keptRequestBytes = 0;
 	const updated = [...messages];
 
-	for (let msgIndex = updated.length - 1; msgIndex >= 0; msgIndex--) {
-		const msg = updated[msgIndex]!;
+	for (const [msgIndex, msg] of [...updated.entries()].reverse()) {
 		if ((msg.role !== "user" && msg.role !== "toolResult") || !Array.isArray(msg.content)) continue;
 		const content = msg.content;
 		let keptInMessage = 0;
 		let messageChanged = false;
 		const nextBlocks: (TextContent | ImageContent)[] = new Array(content.length);
 
-		for (let blockIndex = content.length - 1; blockIndex >= 0; blockIndex--) {
-			const block = content[blockIndex]!;
+		for (const [blockIndex, block] of [...content.entries()].reverse()) {
 			if (block.type !== "image") {
 				nextBlocks[blockIndex] = block;
 				continue;
@@ -202,7 +199,7 @@ export function transformMessages<TApi extends Api>(
 
 		// Assistant messages need transformation check
 		if (msg.role === "assistant") {
-			const assistantMsg = msg as AssistantMessage;
+			const assistantMsg = msg;
 			const isSameModel =
 				assistantMsg.provider === model.provider &&
 				assistantMsg.api === model.api &&
@@ -230,12 +227,12 @@ export function transformMessages<TApi extends Api>(
 				}
 
 				if (block.type === "toolCall") {
-					const toolCall = block as ToolCall;
+					const toolCall = block;
 					let normalizedToolCall: ToolCall = toolCall;
 
 					if (!isSameModel && toolCall.thoughtSignature) {
-						normalizedToolCall = { ...toolCall };
-						delete (normalizedToolCall as { thoughtSignature?: string }).thoughtSignature;
+						const { thoughtSignature: _foreignSignature, ...withoutSignature } = toolCall;
+						normalizedToolCall = withoutSignature;
 					}
 
 					if (!isSameModel && normalizeToolCallId) {
@@ -282,7 +279,7 @@ export function transformMessages<TApi extends Api>(
 						content: [{ type: "text", text: "No result provided" }],
 						isError: true,
 						timestamp: Date.now(),
-					} as ToolResultMessage);
+					});
 				}
 			}
 			pendingToolCalls = [];
@@ -292,9 +289,7 @@ export function transformMessages<TApi extends Api>(
 		heldSystemMessages.length = 0;
 	};
 
-	for (let i = 0; i < transformed.length; i++) {
-		const msg = transformed[i];
-
+	for (const msg of transformed) {
 		if (msg.role === "assistant") {
 			// If we have pending orphaned tool calls from a previous assistant, insert synthetic results now
 			closePendingToolCalls();
@@ -304,13 +299,13 @@ export function transformMessages<TApi extends Api>(
 			// - May have partial content (reasoning without message, incomplete tool calls)
 			// - Replaying them can cause API errors (e.g., OpenAI "reasoning without following item")
 			// - The model should retry from the last valid state
-			const assistantMsg = msg as AssistantMessage;
+			const assistantMsg = msg;
 			if (assistantMsg.stopReason === "error" || assistantMsg.stopReason === "aborted") {
 				continue;
 			}
 
 			// Track tool calls from this assistant message
-			const toolCalls = assistantMsg.content.filter((b) => b.type === "toolCall") as ToolCall[];
+			const toolCalls = assistantMsg.content.filter((b): b is ToolCall => b.type === "toolCall");
 			if (toolCalls.length > 0) {
 				pendingToolCalls = toolCalls;
 				openToolCallIds = new Set(toolCalls.map((tc) => tc.id));

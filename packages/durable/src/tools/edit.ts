@@ -1,20 +1,20 @@
+import type { Context } from "@nycode/chord/context";
 import { arr, obj, type Static, str } from "@nycode/schema";
-import type { FileError } from "../env/index.ts";
-import { defineTool } from "../harness/define.ts";
+import type { ExecutionEnv, FileError, Result } from "../env/index.ts";
+import { defineTool } from "../harness/extensions/define.ts";
 import type { ToolRegistration } from "../harness/types.ts";
+import { requireEnv } from "./env.ts";
 import {
 	applyEditsToNormalizedContent,
-	detectLineEnding,
+	applyReplacementsToOriginal,
 	type Edit,
 	generateDiffString,
 	generateUnifiedPatch,
 	normalizeToLF,
-	restoreLineEndings,
 	stripBom,
-} from "./edit-diff.ts";
-import { requireEnv } from "./env.ts";
-import { withFileMutationQueue } from "./file-mutation-queue.ts";
-import { resolveToolPath } from "./path-utils.ts";
+} from "./file-operations/edit-diff.ts";
+import { withFileMutationQueue } from "./file-operations/file-mutation-queue.ts";
+import { resolveToolPath } from "./file-operations/path-utils.ts";
 
 const replaceEditSchema = obj(
 	{
@@ -63,7 +63,9 @@ function prepareEditArguments(input: unknown): EditToolInput {
 			} else if (isSingleEditInput(parsed)) {
 				args.edits = [parsed];
 			}
-		} catch {}
+		} catch {
+			// Not JSON: the arguments stay as sent, and validation reports `edits` as invalid.
+		}
 	} else if (isSingleEditInput(args.edits)) {
 		args.edits = [args.edits];
 	}
@@ -93,6 +95,46 @@ function editAccessError(path: string, error: FileError): Error {
 	return new Error(`Could not edit file: ${path}. Error code: ${error.code}.`, { cause: error });
 }
 
+function fileValue<T>(result: Result<T, FileError>, path: string): T {
+	if (!result.ok) throw editAccessError(path, result.error);
+	return result.value;
+}
+
+/**
+ * The file's bytes, read through one handle. Opening refuses what is not a regular file, such as a link to a FIFO or a
+ * device, and a file that changed while it was read is an error: writing back a partial read would lose data.
+ */
+async function readRegularFile(
+	env: ExecutionEnv,
+	absolutePath: string,
+	path: string,
+	context: Context,
+): Promise<Uint8Array> {
+	const reader = fileValue(await env.openBinaryReader(absolutePath, undefined, context), path);
+	try {
+		const before = fileValue(await reader.info(context), path);
+		const bytes = fileValue(await reader.read(0, before.size, context), path);
+		const after = fileValue(await reader.info(context), path);
+		if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) {
+			throw new Error(`Could not edit file: ${path}. It changed while it was read.`);
+		}
+		return bytes;
+	} finally {
+		await reader.close(context);
+	}
+}
+
+/** The file's text. Text the edit would not write back as it read it is refused, not decoded with replacement characters. */
+function decodeEditable(bytes: Uint8Array, path: string): string {
+	if (bytes.includes(0)) throw new Error(`Cannot edit binary file ${path} (contains null bytes).`);
+	try {
+		// ignoreBOM keeps a byte-order mark in the text, for `stripBom`.
+		return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+	} catch (error) {
+		throw new Error(`Cannot edit non-UTF-8 file: ${path}`, { cause: error });
+	}
+}
+
 export function createEditTool(): ToolRegistration<typeof editSchema, EditToolDetails> {
 	return defineTool({
 		name: "edit",
@@ -115,17 +157,23 @@ export function createEditTool(): ToolRegistration<typeof editSchema, EditToolDe
 						throw new Error(`Could not edit file: ${path}. Path is not a file.`);
 					}
 
-					const readResult = await env.readTextFile(absolutePath, context);
-					if (!readResult.ok) throw editAccessError(path, readResult.error);
+					const bytes = await readRegularFile(env, absolutePath, path, context);
 					if (context.abortSignal?.aborted) throw new Error("Operation aborted");
 
-					const { bom, text: content } = stripBom(readResult.value);
-					const originalEnding = detectLineEnding(content);
+					const { bom, text: content } = stripBom(decodeEditable(bytes, path));
 					const normalizedContent = normalizeToLF(content);
-					const { baseContent, newContent } = applyEditsToNormalizedContent(normalizedContent, edits, path);
+					const { baseContent, newContent, replacements } = applyEditsToNormalizedContent(
+						normalizedContent,
+						edits,
+						path,
+					);
 					if (context.abortSignal?.aborted) throw new Error("Operation aborted");
 
-					const finalContent = bom + restoreLineEndings(newContent, originalEnding);
+					// Splice into the original text, so untouched lines keep their line endings. Without any CR the original
+					// is the normalized text, and the normalized result is already final.
+					const finalContent =
+						bom +
+						(content === normalizedContent ? newContent : applyReplacementsToOriginal(content, replacements));
 					const writeResult = await env.writeFile(absolutePath, finalContent, context);
 					if (!writeResult.ok) throw editAccessError(path, writeResult.error);
 					if (context.abortSignal?.aborted) throw new Error("Operation aborted");

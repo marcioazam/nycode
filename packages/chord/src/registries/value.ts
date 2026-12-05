@@ -223,6 +223,7 @@ export class RegistryValueSource extends FollowedSource<unknown> {
 		map: (current: never) => unknown,
 	): NativeStart<unknown> {
 		if (current.kind === "failed" && current.last === undefined) return current;
+		// The check above leaves a value start or a failure with a last good one.
 		const from = current.kind === "value" ? current.value : current.last!.value;
 		// `undefined` is a composition too: the records, not their fields, say whether there is one.
 		// A mapping built from a contribution that left is no last good value any more (decision 5).
@@ -246,6 +247,7 @@ export class RegistryValueSource extends FollowedSource<unknown> {
 		const last = this.#mapped === undefined ? undefined : { value: this.#mapped.value };
 		if (this.#mapFailure !== undefined) return { kind: "failed", error: this.#mapFailure.error, last };
 		if (current.kind === "failed") return { kind: "failed", error: current.error, last };
+		// Without a failure the mapping above either hit its cache or just ran: there is a value.
 		return { kind: "value", value: last!.value };
 	}
 }

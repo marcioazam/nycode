@@ -9,7 +9,7 @@ import { type Context, BACKGROUND_CONTEXT as context } from "../../../src/contex
 import * as chord from "../../../src/index.ts";
 import { defineFacet, int, local, str } from "../../../src/index.ts";
 import { testPlugin } from "../../../src/node/plugins/index.ts";
-import { rejection } from "../../support.ts";
+import { rejection } from "../../support/observation.ts";
 import { tempRoot, writeFiles, writePlugin } from "./support.ts";
 
 /** The app's API v3 for the tests: Chord's surface re-exported, and a worker module with the app's `Panels`. */

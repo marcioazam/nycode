@@ -165,11 +165,11 @@ writes that once.
 forward(store, Remote, variant, own?)   // => { variant, members }
 
 host.serve(Sessions, (_params, principal, self) => {
-	if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
-	const store = self.get(SessionsStore, {});
-	return forward(store, Sessions, "owner", {
-		create: ({ title }, ctx) => store.create({ title: title ?? "", creator: { kind: "owner" } }, ctx),
-	});
+ if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
+ const store = self.get(SessionsStore, {});
+ return forward(store, Sessions, "owner", {
+  create: ({ title }, ctx) => store.create({ title: title ?? "", creator: { kind: "owner" } }, ctx),
+ });
 });
 ```
 
@@ -202,28 +202,28 @@ export const SessionState = oneOf("working", "waiting", "settled", "failed");
 export const Title = str({ max: 200 });
 export const CODING = "coding";                 // every session's app until apps exist (slice 5)
 export const SessionRow = obj({ id: str(), title: Title, app: str(), creator: Creator, createdAt: num(),
-	state: SessionState, lastTouch: num(), archivedAt: union([num(), nul()]) });
+ state: SessionState, lastTouch: num(), archivedAt: union([num(), nul()]) });
 
 /** What the owner does with sessions. */
 export const Sessions = remote("sessions.sessions", { version: 1, params: {}, hostAddress: () => Server(),
-	variants: { owner: { methods: { create: method(obj({ title: opt(Title) }), str()),
-		rename: method(obj({ id: str(), title: Title })), archive: method(obj({ id: str() })),
-		restore: method(obj({ id: str() })) } } } });
+ variants: { owner: { methods: { create: method(obj({ title: opt(Title) }), str()),
+  rename: method(obj({ id: str(), title: Title })), archive: method(obj({ id: str() })),
+  restore: method(obj({ id: str() })) } } } });
 /** One screen's list of an app's sessions, active or archived: `view` is the screen's own id. */
 export const SessionsList = remote("sessions.list", { version: 1,
-	params: { app: str(), set: oneOf("active", "archived"), view: str() }, hostAddress: () => Server(),
-	variants: { owner: { state: { list: obj({ rows: arr(SessionRow), moreAfter: bool() }) }, methods: { more: method() } } } });
+ params: { app: str(), set: oneOf("active", "archived"), view: str() }, hostAddress: () => Server(),
+ variants: { owner: { state: { list: obj({ rows: arr(SessionRow), moreAfter: bool() }) }, methods: { more: method() } } } });
 /** A session's row for its own worker, which holds it as itself; `null` for a session the server does not know. */
 export const SessionFacts = remote("sessions.facts", { version: 1, params: {}, hostAddress: () => Server(),
-	variants: { worker: { state: { session: union([SessionRow, nul()]) } } } });
+ variants: { worker: { state: { session: union([SessionRow, nul()]) } } } });
 /** A session's worker as the owner sees it: the row it follows. */
 export const SessionWorker = remote("sessions.worker", { version: 1, params: { session: str() },
-	hostAddress: ({ session }) => Session({ id: session }),
-	variants: { owner: { state: { session: union([SessionRow, nul()]) } } } });
+ hostAddress: ({ session }) => Session({ id: session }),
+ variants: { owner: { state: { session: union([SessionRow, nul()]) } } } });
 
 // src/api/v1/server.ts: owned by the API, because the route (base code, never reloaded) reads it
 export const SessionRoute = local("p3.session-route", { version: 1, params: { session: str() },
-	members: { exists: bool() } });
+ members: { exists: bool() } });
 ```
 
 One audience per contract: `Sessions` and `SessionsList` are the owner's, `SessionFacts` a worker's, `SessionWorker`
@@ -232,52 +232,52 @@ the owner's on a worker; each has one variant, named after its audience. A perso
 ```ts
 // plugins/sessions/server.ts
 const Rows = defineTable("sessions.rows", { version: 1,
-	columns: { id: host(Session), title: str(), app: str(), creator: json(Creator, { version: 1 }), createdAt: int(),
-		state: str(), lastTouch: int(), archivedAt: int() },                   // 0: not archived
-	key: ["id"], indexes: { active: ["app", "archivedAt", "lastTouch"], archived: ["app", "archivedAt"] } });
+ columns: { id: host(Session), title: str(), app: str(), creator: json(Creator, { version: 1 }), createdAt: int(),
+  state: str(), lastTouch: int(), archivedAt: int() },                   // 0: not archived
+ key: ["id"], indexes: { active: ["app", "archivedAt", "lastTouch"], archived: ["app", "archivedAt"] } });
 
 // plugins/sessions/contract.server.ts
 export const SessionsStore = local("sessions.store", { version: 1, params: {}, members: {
-	sessions: queries(SessionRow, { active: obj({ app: str() }), archived: obj({ app: str() }), one: obj({ id: str() }) }),
-	create: method(obj({ title: str(), creator: Creator }), str()), rename: …, archive: …, restore: … } });
+ sessions: queries(SessionRow, { active: obj({ app: str() }), archived: obj({ app: str() }), one: obj({ id: str() }) }),
+ create: method(obj({ title: str(), creator: Creator }), str()), rename: …, archive: …, restore: … } });
 
 host.serve(SessionsStore, (_params, self) => {
-	const rows = self.table(Rows);
-	const sessions = self.queries(rows, { map: shown }, {
-		// index active: app and archivedAt fixed, ordered by lastTouch, then the key
-		active: ({ app }) => query(Rows).where((s) => and(eq(s.app, app), eq(s.archivedAt, 0))).orderBy((s) => s.lastTouch, "desc"),
-		// index archived: app fixed, a range of archivedAt in its order, then the key
-		archived: ({ app }) => query(Rows).where((s) => and(eq(s.app, app), gt(s.archivedAt, 0))).orderBy((s) => s.archivedAt, "desc"),
-		// the key
-		one: ({ id }) => query(Rows).where((s) => eq(s.id, Session({ id }))),
-	});
-	return { sessions, create: …tx.put…, rename: …tx.update(rows, key, { title })…, archive: …{ archivedAt: now }…, restore: …{ archivedAt: 0 }… };
+ const rows = self.table(Rows);
+ const sessions = self.queries(rows, { map: shown }, {
+  // index active: app and archivedAt fixed, ordered by lastTouch, then the key
+  active: ({ app }) => query(Rows).where((s) => and(eq(s.app, app), eq(s.archivedAt, 0))).orderBy((s) => s.lastTouch, "desc"),
+  // index archived: app fixed, a range of archivedAt in its order, then the key
+  archived: ({ app }) => query(Rows).where((s) => and(eq(s.app, app), gt(s.archivedAt, 0))).orderBy((s) => s.archivedAt, "desc"),
+  // the key
+  one: ({ id }) => query(Rows).where((s) => eq(s.id, Session({ id }))),
+ });
+ return { sessions, create: …tx.put…, rename: …tx.update(rows, key, { title })…, archive: …{ archivedAt: now }…, restore: …{ archivedAt: 0 }… };
 });
 host.serve(Sessions, …forward(store, Sessions, "owner", { create }));                          // above
 host.serve(SessionsList, ({ app, set }, principal, self) => {                                  // the owner's
-	const list = self.list("sessions", [[self.get(SessionsStore, {}).sessions[set], { app }]], { first: 50 });
-	return { variant: "owner", members: { list: list.value, more: (ctx) => list.more(ctx) } };
+ const list = self.list("sessions", [[self.get(SessionsStore, {}).sessions[set], { app }]], { first: 50 });
+ return { variant: "owner", members: { list: list.value, more: (ctx) => list.more(ctx) } };
 });
 host.serve(SessionFacts, (_params, principal, self) => {                                       // a worker's
-	const found = self.liveQuery(self.get(SessionsStore, {}).sessions.one, { id: principal.session }, { first: 1 });
-	return { variant: "worker", members: { session: self.derive([found], ([f]) => f.rows[0] ?? null) } };
+ const found = self.liveQuery(self.get(SessionsStore, {}).sessions.one, { id: principal.session }, { first: 1 });
+ return { variant: "worker", members: { session: self.derive([found], ([f]) => f.rows[0] ?? null) } };
 });
 host.serve(SessionRoute, ({ session }, self) => {                                              // local, per session
-	const found = self.liveQuery(self.get(SessionsStore, {}).sessions.one, { id: session }, { first: 1 });
-	return { exists: self.derive([found], ([f]) => f.rows.length === 1) };
+ const found = self.liveQuery(self.get(SessionsStore, {}).sessions.one, { id: session }, { first: 1 });
+ return { exists: self.derive([found], ([f]) => f.rows.length === 1) };
 });
 
 // plugins/sessions/worker.ts
 host.serve(SessionWorker, (_params, principal, self) => {
-	if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
-	return forward(self.get(SessionFacts, {}), SessionWorker, "owner");
+ if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
+ return forward(self.get(SessionFacts, {}), SessionWorker, "owner");
 });
 
 // src/session-route.ts: the session route's admission (the kit gives it to `createWorkers`, the test topology to
 // `host.route`)
 export function sessionExists(_principal: P3Principal, address: Address<typeof Session>, self: AdmitSelf) {
-	const route = self.get(SessionRoute, { session: address.params.id });
-	return self.derive([route.exists], ([exists]) => (exists ? allow(null) : deny("no such session")));
+ const route = self.get(SessionRoute, { session: address.params.id });
+ return self.derive([route.exists], ([exists]) => (exists ? allow(null) : deny("no such session")));
 }
 ```
 
@@ -286,7 +286,7 @@ export function sessionExists(_principal: P3Principal, address: Address<typeof S
 - **The row is the session.** One table row per session, keyed by its address (a `host(Session)` column, so a later
   export, import or delete of a session carries it). No facts document: nothing is written twice.
 - **`archivedAt` is 0 while a session is not archived.** Key, index and order columns are non-`opt` `str` or `int`
-  (`packages/chord/src/store/table.ts`), and both lists need `archivedAt` in the index: `active` fixes it at 0 and
+  (`packages/chord/src/store/tables/table.ts`), and both lists need `archivedAt` in the index: `active` fixes it at 0 and
   walks `lastTouch`, `archived` walks it. Each list has its own index, because Chord ends every order with the key
   and a list's whole order must be its index's: `active (app, archivedAt, lastTouch)` and `archived (app,
   archivedAt)`, each followed by the key. With one index for both, SQLite sorted every archived page (review round 1,

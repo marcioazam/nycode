@@ -4,7 +4,7 @@
  * demais chaves por ctx.reload() quando ocioso (o reload do Nycode relê as configurações); tuiMode ao vivo pelo controlador ui-controls (setTuiMode), senão no próximo início.
  */
 import type { ExtensionAPI, ExtensionCommandContext } from "../../../../core/extensions/types.ts";
-import { type Controls, getControls } from "../../interface/controls.ts";
+import { type Controls, echo, getControls } from "../../interface/controls.ts";
 import {
 	getSetting,
 	KEYS,
@@ -16,22 +16,24 @@ import {
 	type Thinking,
 } from "./store.ts";
 
-type Ctx = Pick<ExtensionCommandContext, "ui" | "cwd" | "isIdle" | "reload">;
-type Levels = Pick<ExtensionAPI, "getThinkingLevel" | "setThinkingLevel">;
+export type ConfigContext = Pick<ExtensionCommandContext, "ui" | "cwd" | "isIdle" | "reload">;
+type Ctx = ConfigContext;
+export type ConfigLevels = Pick<ExtensionAPI, "getThinkingLevel" | "setThinkingLevel">;
+type Levels = ConfigLevels;
 export interface Deps {
 	open?: Opener;
 	nycode?: Levels;
 	controls?: () => Controls | undefined;
 }
 const openerOf = (d?: Deps) => d?.open ?? realOpener;
-const isLevel = (s: unknown): s is Thinking => (THINKING_LEVELS as readonly string[]).includes(s as string);
+const isLevel = (s: unknown): s is Thinking => THINKING_LEVELS.some((level) => level === s);
 
 function setLevel(nycode: Levels, level: Thinking, ctx: Pick<Ctx, "ui">): void {
 	nycode.setThinkingLevel(level);
 	const got = nycode.getThinkingLevel();
 	if (got === level) return void ctx.ui.notify(`Esforço aplicado agora: ${got}`, "info");
 	// clampThinkingLevel (@nycode/ai) tries the next level up first: a raised level is not a limit.
-	const raised = THINKING_LEVELS.indexOf(got as Thinking) > THINKING_LEVELS.indexOf(level);
+	const raised = THINKING_LEVELS.indexOf(got) > THINKING_LEVELS.indexOf(level);
 	ctx.ui.notify(
 		raised
 			? `Esforço pedido ${level}, mas o modelo não tem esse nível: aplicado ${got}.`
@@ -64,7 +66,7 @@ async function apply(key: string, raw: string, ctx: Ctx, d?: Deps): Promise<bool
 		const name = raw.trim();
 		const names = ctx.ui.getAllThemes().map((t) => t.name);
 		if (!names.includes(name)) {
-			ctx.ui.notify(`Tema "${name}" não existe. Disponíveis: ${names.join(", ")}`, "error");
+			ctx.ui.notify(`Tema "${echo(name, 60)}" não existe. Disponíveis: ${names.join(", ")}`, "error");
 			return false;
 		}
 	}
@@ -113,7 +115,8 @@ export async function configCommand(args: string, ctx: Ctx, d?: Deps): Promise<v
 	}
 	const eq = a.indexOf("=");
 	if (eq < 0) {
-		if (!Object.hasOwn(KEYS, a)) return void ctx.ui.notify(`chave "${a}" não é configurável aqui.`, "error");
+		if (!Object.hasOwn(KEYS, a))
+			return void ctx.ui.notify(`chave "${echo(a, 60)}" não é configurável aqui.`, "error");
 		return show(a, ctx, d, null);
 	}
 	await apply(a.slice(0, eq).trim(), a.slice(eq + 1), ctx, d);
@@ -162,11 +165,18 @@ export async function effortCommand(nycode: Levels, args: string, ctx: Ctx, d?: 
 		level = isLevel(def) ? def : "medium";
 	}
 	if (!isLevel(level))
-		return void ctx.ui.notify(`Nível "${a}" inválido. Use auto ou ${THINKING_LEVELS.join(", ")}.`, "error");
+		return void ctx.ui.notify(`Nível "${echo(a, 60)}" inválido. Use auto ou ${THINKING_LEVELS.join(", ")}.`, "error");
 	setLevel(nycode, level, ctx);
 }
 
-export function registerConfig(nycode: ExtensionAPI, d: Deps = {}): void {
+export interface ConfigRegisterAPI extends ConfigLevels {
+	registerCommand(
+		name: string,
+		options: { description?: string; handler: (args: string, ctx: ConfigContext) => Promise<void> },
+	): void;
+}
+
+export function registerConfig(nycode: ConfigRegisterAPI, d: Deps = {}): void {
 	const dd: Deps = { ...d, nycode };
 	nycode.registerCommand("config-set", {
 		description: "Lista/mostra/grava configurações suportadas (chave=valor)",

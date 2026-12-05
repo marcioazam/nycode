@@ -1,4 +1,4 @@
-import type { ProviderEnv } from "../types.ts";
+import type { ProviderEnv } from "../types/request-options.ts";
 
 let procEnvCache: Map<string, string> | null = null;
 
@@ -49,4 +49,14 @@ export function getProviderEnvValue(name: string, env?: ProviderEnv): string | u
 		getBunSandboxEnvValue(name) ||
 		undefined
 	);
+}
+
+/**
+ * Whether a `NYCODE_OFFLINE` value asks for offline mode: "1", "true" or "yes" in any case. Anything else, "0" and
+ * "false" included, leaves the network on. The one reading of the variable: the CLI's offline check delegates here.
+ */
+export function isOfflineEnvValue(value: string | undefined): boolean {
+	if (!value) return false;
+	const lower = value.toLowerCase();
+	return lower === "1" || lower === "true" || lower === "yes";
 }

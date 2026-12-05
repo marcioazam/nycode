@@ -60,6 +60,18 @@ export interface RecordedTelemetryMeasurement {
 	readonly context: Readonly<TelemetryCarrier> | null;
 }
 
+/** This adapter's carrier: the recorder scope, the span's number in it and the inherited trace ID. */
+type InMemoryCarrier = {
+	"nycode-memory-scope": string;
+	"nycode-memory-span": string;
+	"nycode-memory-trace": string;
+};
+
+interface InMemoryLink {
+	context: InMemoryCarrier;
+	attributes: SpanAttributes;
+}
+
 interface MutableRecordedTelemetryEvent {
 	timeMs: number;
 	name: string;
@@ -72,9 +84,9 @@ interface MutableRecordedTelemetrySpan {
 	endedMs?: number;
 	id: number;
 	parentId: number | null;
-	context: TelemetryCarrier;
-	parentContext: TelemetryCarrier | null;
-	links: RecordedTelemetryLink[];
+	context: InMemoryCarrier;
+	parentContext: InMemoryCarrier | null;
+	links: InMemoryLink[];
 	name: string;
 	attributes: SpanAttributes;
 	events: MutableRecordedTelemetryEvent[];
@@ -85,12 +97,12 @@ interface MutableRecordedTelemetrySpan {
 }
 
 interface InMemoryParent {
-	context: TelemetryCarrier;
+	context: InMemoryCarrier;
 	localId: number | null;
 	span?: MutableRecordedTelemetrySpan;
 }
 
-function carrierId(carrier: Readonly<TelemetryCarrier>): string {
+function carrierId(carrier: InMemoryCarrier): string {
 	return `${carrier["nycode-memory-scope"]}:${carrier["nycode-memory-span"]}`;
 }
 
@@ -126,7 +138,7 @@ function microseconds(ms: number): number {
 }
 
 // Identity survives settlement without exposing backend IDs on the generic context contract.
-const contextCarriers = new WeakMap<TelemetryContext, TelemetryCarrier>();
+const contextCarriers = new WeakMap<TelemetryContext, InMemoryCarrier>();
 
 interface InMemoryTelemetryState {
 	metrics: TelemetryMetrics;
@@ -138,6 +150,25 @@ interface InMemoryTelemetryState {
 	nextEndSequence: number;
 }
 
+/** The `[first start, trace ID]` pair of a cursor this store issued; anything else is the caller's mistake. */
+function parseCursor(cursor: string): [number, string] {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(cursor);
+	} catch {
+		throw new Error("Invalid trace cursor");
+	}
+	if (
+		!Array.isArray(parsed) ||
+		parsed.length !== 2 ||
+		typeof parsed[0] !== "number" ||
+		typeof parsed[1] !== "string"
+	) {
+		throw new Error("Invalid trace cursor");
+	}
+	return [parsed[0], parsed[1]];
+}
+
 function copyAttributes(attributes?: SpanAttributes): SpanAttributes {
 	return Object.fromEntries(
 		Object.entries(attributes ?? {})
@@ -146,7 +177,7 @@ function copyAttributes(attributes?: SpanAttributes): SpanAttributes {
 	);
 }
 
-function copyLink(link: SpanLink): RecordedTelemetryLink | undefined {
+function copyLink(link: SpanLink): InMemoryLink | undefined {
 	const context = contextCarriers.get(link.context);
 	return context ? { context: { ...context }, attributes: copyAttributes(link.attributes) } : undefined;
 }
@@ -165,7 +196,7 @@ function createSpan(
 ): MutableRecordedTelemetrySpan {
 	const name = options.name;
 	const attributes = copyAttributes(options.attributes);
-	const links: RecordedTelemetryLink[] = [];
+	const links: InMemoryLink[] = [];
 	for (const link of options.links ?? []) {
 		const copy = copyLink(link);
 		if (copy) links.push(copy);
@@ -341,7 +372,11 @@ export class InMemoryTelemetryContext
 		const span = carrier?.["nycode-memory-span"];
 		const traceId = carrier?.["nycode-memory-trace"];
 		if (typeof scope !== "string" || typeof span !== "string" || typeof traceId !== "string") return this;
-		const context = { "nycode-memory-scope": scope, "nycode-memory-span": span, "nycode-memory-trace": traceId };
+		const context: InMemoryCarrier = {
+			"nycode-memory-scope": scope,
+			"nycode-memory-span": span,
+			"nycode-memory-trace": traceId,
+		};
 		const localId = scope === this.state.scope ? Number(span) : null;
 		const parent: TelemetryContext = {
 			metrics: this,
@@ -365,16 +400,18 @@ export class InMemoryTelemetryContext
 		return { record: createMeasurementRecorder(this.state, "histogram", name, options) };
 	}
 
+	/** Settled spans (the ones with an end time), earliest start first, span ID breaking ties. */
 	private storedSpans(): StoredSpan[] {
-		return this.state.spans
-			.filter((span) => span.settled)
-			.map((span) => ({
+		const stored: StoredSpan[] = [];
+		for (const span of this.state.spans) {
+			if (span.endedMs === undefined) continue;
+			stored.push({
 				id: carrierId(span.context),
-				traceId: span.context["nycode-memory-trace"]!,
+				traceId: span.context["nycode-memory-trace"],
 				...(span.parentContext ? { parentId: carrierId(span.parentContext) } : {}),
 				name: span.name,
 				startedMs: span.startedMs,
-				endedMs: span.endedMs!,
+				endedMs: span.endedMs,
 				attributes: copyAttributes(span.attributes),
 				events: span.events.map((event) => ({
 					name: event.name,
@@ -382,13 +419,14 @@ export class InMemoryTelemetryContext
 					attributes: copyAttributes(event.attributes),
 				})),
 				links: span.links.map((link) => ({
-					traceId: link.context["nycode-memory-trace"]!,
+					traceId: link.context["nycode-memory-trace"],
 					spanId: carrierId(link.context),
 					attributes: copyAttributes(link.attributes),
 				})),
 				status: copyStatus(span.status),
-			}))
-			.sort((a, b) => a.startedMs - b.startedMs || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+			});
+		}
+		return stored.sort((a, b) => a.startedMs - b.startedMs || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 	}
 
 	async getTrace(traceId: string): Promise<StoredTrace | undefined> {
@@ -398,41 +436,37 @@ export class InMemoryTelemetryContext
 
 	async findTraces(query: TraceQuery = {}): Promise<{ traces: readonly StoredTrace[]; cursor?: string }> {
 		const limit = query.limit ?? 20;
-		const after = query.cursor === undefined ? undefined : (JSON.parse(query.cursor) as [number, string]);
-		const grouped = new Map<string, { traceId: string; spans: StoredSpan[] }>();
+		const after = query.cursor === undefined ? undefined : parseCursor(query.cursor);
+		const attributes = query.attributes === undefined ? undefined : Object.entries(query.attributes);
+		// `first` is the trace's earliest stored span: storedSpans() yields them in that order.
+		const grouped = new Map<string, { traceId: string; first: StoredSpan; spans: StoredSpan[] }>();
 		for (const span of this.storedSpans()) {
-			let trace = grouped.get(span.traceId);
-			if (!trace) {
-				trace = { traceId: span.traceId, spans: [] };
-				grouped.set(span.traceId, trace);
-			}
-			trace.spans.push(span);
+			const trace = grouped.get(span.traceId);
+			if (trace) trace.spans.push(span);
+			else grouped.set(span.traceId, { traceId: span.traceId, first: span, spans: [span] });
 		}
 		const matches = [...grouped.values()]
-			.filter((trace) => {
-				const first = trace.spans[0]!;
-				return (
+			.filter(
+				({ traceId, first, spans }) =>
 					(query.name === undefined || first.name === query.name) &&
 					(query.startMin === undefined || first.startedMs >= query.startMin) &&
 					(query.startMax === undefined || first.startedMs <= query.startMax) &&
-					(!after || first.startedMs < after[0] || (first.startedMs === after[0] && trace.traceId > after[1])) &&
-					(!query.errors || trace.spans.some((span) => span.status.status === "error")) &&
-					(!query.attributes ||
-						trace.spans.some((span) =>
-							Object.entries(query.attributes!).every(([key, value]) => span.attributes[key] === value),
-						))
-				);
-			})
+					(!after || first.startedMs < after[0] || (first.startedMs === after[0] && traceId > after[1])) &&
+					(!query.errors || spans.some((span) => span.status.status === "error")) &&
+					(!attributes ||
+						spans.some((span) => attributes.every(([key, value]) => span.attributes[key] === value))),
+			)
 			.sort(
 				(a, b) =>
-					b.spans[0]!.startedMs - a.spans[0]!.startedMs ||
-					(a.traceId < b.traceId ? -1 : a.traceId > b.traceId ? 1 : 0),
+					b.first.startedMs - a.first.startedMs || (a.traceId < b.traceId ? -1 : a.traceId > b.traceId ? 1 : 0),
 			);
-		const traces = matches.slice(0, limit);
-		const last = traces.at(-1)!;
+		const page = matches.slice(0, limit);
+		const last = page.at(-1);
 		return {
-			traces,
-			...(matches.length > limit ? { cursor: JSON.stringify([last.spans[0]!.startedMs, last.traceId]) } : {}),
+			traces: page.map(({ traceId, spans }) => ({ traceId, spans })),
+			...(last !== undefined && matches.length > limit
+				? { cursor: JSON.stringify([last.first.startedMs, last.traceId]) }
+				: {}),
 		};
 	}
 

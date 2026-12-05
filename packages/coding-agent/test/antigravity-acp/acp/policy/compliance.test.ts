@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadLocalEnv } from "../../../../src/core/local-env.ts";
+import { loadLocalEnv } from "../../../../src/core/lifecycle/local-env.ts";
 import {
 	AGENT_PLATFORM_MARKER,
 	type AuthMethod,

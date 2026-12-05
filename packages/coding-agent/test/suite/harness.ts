@@ -1,4 +1,8 @@
-import { createInMemoryModelRegistry, createModelRegistry, getModelRuntime } from "../model-runtime-test-utils.ts";
+import {
+	createInMemoryModelRegistry,
+	createModelRegistry,
+	getModelRuntime,
+} from "../session-builders/in-memory-model-registry.ts";
 /**
  * Local test harness for the new coding-agent test suite.
  */
@@ -17,21 +21,22 @@ import type {
 	ToolResultMessage,
 } from "@nycode/ai/compat";
 import { registerFauxProvider, streamSimple } from "@nycode/ai/compat";
-import { AgentSession, type AgentSessionEvent } from "../../src/core/agent-session.ts";
-import { AuthStorage } from "../../src/core/auth-storage.ts";
+import { AgentSession } from "../../src/core/agent-session/agent-session.ts";
+import type { AgentSessionEvent } from "../../src/core/agent-session/agent-session-types.ts";
+import { AuthStorage } from "../../src/core/auth/auth-storage.ts";
 import type { ExtensionRunner, ExtensionUIContext } from "../../src/core/extensions/index.ts";
-import { convertToLlm } from "../../src/core/messages.ts";
-import { SessionManager } from "../../src/core/session-manager.ts";
-import type { Settings } from "../../src/core/settings-manager.ts";
-import { SettingsManager } from "../../src/core/settings-manager.ts";
+import { convertToLlm } from "../../src/core/session/messages.ts";
+import { SessionManager } from "../../src/core/session/session-manager.ts";
+import type { Settings } from "../../src/core/settings/settings-manager.ts";
+import { SettingsManager } from "../../src/core/settings/settings-manager.ts";
 import type { InlineExtension, ResourceLoader } from "../../src/index.ts";
-import { theme } from "../../src/modes/interactive/theme/theme.ts";
+import { theme } from "../../src/modes/interactive/theme/instance/theme-instance.ts";
 import {
 	type CreateTestExtensionsResultInput,
 	createTestExtensionsResult,
 	createTestResourceLoader,
-} from "../utilities.ts";
-import { checkPromptTrajectoryContinuity } from "./prefix-continuity.ts";
+} from "../session-builders/session-builders.ts";
+import { checkPromptTrajectoryContinuity } from "./prefix-cache/prefix-continuity.ts";
 
 type MessageTextPart = { type: "text"; text: string };
 

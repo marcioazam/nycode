@@ -9,18 +9,17 @@ export interface PlanControl {
 }
 
 export function getPlanControl(): PlanControl | undefined {
-	const slot = (globalThis as Record<symbol, unknown>)[PLAN_CONTROLLER_SLOT] as
-		| { active?: unknown; set?: unknown }
-		| undefined;
-	if (!slot || typeof slot.active !== "function" || typeof slot.set !== "function") return undefined;
-	const active = slot.active as () => unknown;
-	const set = slot.set as (enabled: boolean) => unknown;
+	const slot: unknown = Reflect.get(globalThis, PLAN_CONTROLLER_SLOT);
+	if (!slot || typeof slot !== "object") return undefined;
+	const active: unknown = Reflect.get(slot, "active");
+	const set: unknown = Reflect.get(slot, "set");
+	if (typeof active !== "function" || typeof set !== "function") return undefined;
 	return {
 		active: () => {
-			const v = active.call(slot);
+			const v: unknown = Reflect.apply(active, slot, []);
 			if (typeof v !== "boolean") throw new Error("plan controller: active() não devolveu boolean");
 			return v;
 		},
-		set: (enabled) => set.call(slot, enabled) === true,
+		set: (enabled) => Reflect.apply(set, slot, [enabled]) === true,
 	};
 }

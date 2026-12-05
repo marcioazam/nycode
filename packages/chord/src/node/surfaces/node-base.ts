@@ -10,9 +10,9 @@ import { isAbsolute, resolve, sep } from "node:path";
 import type { Plugin } from "esbuild";
 import type { Context } from "../../context/index.ts";
 import { esbuildBuild } from "../esbuild.ts";
-import { type BaseInputs, recordedSources } from "../plugins/base-inputs.ts";
+import { type BaseInputs, recordedSources } from "../plugins/scripts/base-inputs.ts";
 import { type BaseAnswer, failureOf, inBaseChild } from "./base-process.ts";
-import { processConditions } from "./bundle.ts";
+import { processConditions } from "./serving/bundle.ts";
 
 /**
  * The files of the static import graph of Node code started from `entry` with `conditions`, with their bytes' hashes,

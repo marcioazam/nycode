@@ -7,12 +7,17 @@
  * untrusted-data envelope (`<subagent_report ...>`).
  */
 
-import { escapeXmlAttr } from "./xml-escape.ts";
+import { escapeXmlAttr } from "../../../text/xml-escape.ts";
 
 const RESERVED_TAG_RE =
-	/<(\/?)(system-reminder|available-deferred-tools|fast_mode_info|memory|command-message)(\b[^>]*)>/gi;
+	/<(\/?)(system-reminder|available-deferred-tools|fast_mode_info|memory|command-message|subagent_report)(\b[^>]*)>/gi;
 
 const FORGED_ROLE_RE = /^(Human|Assistant):/gm;
+
+const WRAPPED_REPORT_RE =
+	/^(<subagent_report(?:\s+agent="[^"\n<>]*")?(?:\s+run_id="[^"\n<>]*")?\s+trust="untrusted-tool-data">)\n([\s\S]*)\n(<\/subagent_report>)$/;
+
+const SUBAGENT_REPORT_TAG_RE = /<\/?subagent_report\b/i;
 
 export interface SanitizeOutputMeta {
 	agent: string;
@@ -42,7 +47,9 @@ export function sanitizeSubagentText(raw: string): SanitizedOutput {
 
 	const matchedPatterns = [...matched];
 	if (matchedPatterns.length > 0) {
-		const notice = `[harness: subagent output matched instruction-shaped pattern(s): ${matchedPatterns.join(", ")}]`;
+		// Names escaped like the tags themselves: a raw `</subagent_report>` here would close the envelope.
+		const named = matchedPatterns.map((pattern) => pattern.replaceAll("<", "&lt;")).join(", ");
+		const notice = `[harness: subagent output matched instruction-shaped pattern(s): ${named}]`;
 		sanitized = sanitized ? `${sanitized}\n${notice}` : notice;
 	}
 
@@ -54,13 +61,24 @@ export function sanitizeSubagentText(raw: string): SanitizedOutput {
  * Idempotent on already-wrapped reports so double wrapping cannot occur across handoff layers.
  */
 export function sanitizeSubagentOutput(raw: string, meta?: SanitizeOutputMeta): SanitizedOutput {
-	const { text, matchedPatterns } = sanitizeSubagentText(raw);
 	if (!meta || meta.wrapXml === false) {
-		return { text, matchedPatterns };
+		return sanitizeSubagentText(raw);
 	}
-	if (text.trimStart().startsWith("<subagent_report ") && text.trimEnd().endsWith("</subagent_report>")) {
-		return { text, matchedPatterns };
+	const trimmed = raw.trim();
+	const wrapped = WRAPPED_REPORT_RE.exec(trimmed);
+	if (wrapped !== null) {
+		const openTag = wrapped[1] ?? "";
+		const inner = wrapped[2] ?? "";
+		const closeTag = wrapped[3] ?? "";
+		if (!SUBAGENT_REPORT_TAG_RE.test(inner)) {
+			const sanitizedInner = sanitizeSubagentText(inner);
+			return {
+				text: `${openTag}\n${sanitizedInner.text}\n${closeTag}`,
+				matchedPatterns: sanitizedInner.matchedPatterns,
+			};
+		}
 	}
+	const { text, matchedPatterns } = sanitizeSubagentText(raw);
 	const agentAttr = escapeXmlAttr(meta.agent);
 	const runAttr = meta.runId ? ` run_id="${escapeXmlAttr(meta.runId)}"` : "";
 	return {

@@ -1,5 +1,5 @@
-import type { McpFetch } from "../auth-provider.ts";
-import { createSameOriginFetch } from "../transports/redirect.ts";
+import type { McpFetch } from "../transports/http/auth-provider.ts";
+import { createSameOriginFetch } from "../transports/http/same-origin-fetch.ts";
 import type { OAuthClientMetadataDocument, OAuthClientProvider } from "./flow.ts";
 import type {
 	AuthorizationServerMetadata,
@@ -35,13 +35,13 @@ export interface McpOAuthProviderOptions {
 	redirectUrl: string | URL;
 	clientMetadata: Omit<OAuthClientMetadata, "redirect_uris"> & { redirect_uris?: string[] };
 	/** See `OAuthClientProvider.clientMetadataDocument`. */
-	clientMetadataDocument?: (
-		metadata: AuthorizationServerMetadata | undefined,
-	) => OAuthClientMetadataDocument | undefined;
-	clientId?: string;
-	clientSecret?: string;
-	store?: McpOAuthStateStore;
-	fetch?: McpFetch;
+	clientMetadataDocument?:
+		| ((metadata: AuthorizationServerMetadata | undefined) => OAuthClientMetadataDocument | undefined)
+		| undefined;
+	clientId?: string | undefined;
+	clientSecret?: string | undefined;
+	store?: McpOAuthStateStore | undefined;
+	fetch?: McpFetch | undefined;
 	onRedirect(url: URL): void | Promise<void>;
 }
 
@@ -83,7 +83,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
 			token_endpoint_auth_method:
 				options.clientMetadata.token_endpoint_auth_method ?? (options.clientSecret ? "client_secret_post" : "none"),
 		};
-		this.clientMetadataDocument = options.clientMetadataDocument;
+		if (options.clientMetadataDocument) this.clientMetadataDocument = options.clientMetadataDocument;
 		this.configuredClient = options.clientId
 			? { client_id: options.clientId, ...(options.clientSecret ? { client_secret: options.clientSecret } : {}) }
 			: undefined;
@@ -196,10 +196,12 @@ export class McpOAuthProvider implements OAuthClientProvider {
 	}
 
 	private async update(update: (state: McpOAuthState) => McpOAuthState): Promise<void> {
-		this.writes = this.writes.then(async () => {
+		const write = this.writes.then(async () => {
 			await this.store.save(update(this.own(await this.store.load())));
 		});
-		await this.writes;
+		// This caller gets the failure through `write`; the queue stays usable for later writes and loads.
+		this.writes = write.catch(() => {});
+		await write;
 	}
 
 	/** Stored state for another server URL is ignored so credentials never leak across servers. */

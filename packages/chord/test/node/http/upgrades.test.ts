@@ -14,7 +14,7 @@ import { createHost, defineFacet } from "../../../src/host/index.ts";
 import { webSocketLink } from "../../../src/link/index.ts";
 import { Http, type HttpContribution } from "../../../src/node/http/index.ts";
 import { limitedSocket } from "../../../src/node/http/upgrades.ts";
-import { expectCollected, settledHeap } from "../../support.ts";
+import { expectCollected, settledHeap } from "../../support/observation.ts";
 import { closeOf, context, contributing, nextMessage, send, served, socketTo, type TestPrincipal } from "./support.ts";
 
 const Server = hostKind("server");

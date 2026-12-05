@@ -107,4 +107,6 @@ python3 bench/contract/speed.py --arms nycode,pi-vanilla --reps 5 --cold
 Limitações: é a sobrecarga de um roteiro pequeno nesta máquina, não o tempo de uma tarefa real; o cache de
 páginas do SO não é descartado (precisa de root), então o "frio" cobre só o cache do jiti e o stage; `boot_s`
 inclui o script do braço (leitura do token, ~dezenas de ms); só a máquina parada dá números comparáveis (rode
-sob o `flock` do bench quando um gate estiver ativo); a 1ª requisição é a primeira de qualquer tipo.
+sob o `flock` do bench quando um gate estiver ativo); a 1ª requisição é a primeira do roteiro (marcada com o
+caso `speed`): pedidos sem a marca, como uma checagem de modelo antes do primeiro turno, não entram em `boot_s` nem
+no tamanho do primeiro pedido.

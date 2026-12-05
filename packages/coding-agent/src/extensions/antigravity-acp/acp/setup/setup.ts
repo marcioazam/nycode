@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { Open, type File as ZipFile } from "unzipper";
 
+import { atomicWriteFileSync } from "../../../../fs/atomic-write.ts";
 import { loadConfig, type RuntimeUpdateMode } from "../../config.ts";
 import { type AntigravityLaunch, resolveAntigravityAcpLaunch } from "../process/antigravity.ts";
 import { fileBackedAcpEnvironment, providerAcpDirectory } from "../process/credential-storage.ts";
@@ -359,7 +360,8 @@ async function extractRuntimeArchive(
 		[release.harnessName, release.harnessBytes],
 	]);
 	for (const entry of archive.files) {
-		const size = expected.get(entry.path)!;
+		const size = expected.get(entry.path);
+		if (size === undefined) throw new Error(`Unexpected ACP archive entry: ${entry.path}`);
 		await pipeline(
 			entry.stream(),
 			fs.createWriteStream(path.join(destination, entry.path), { flags: "wx", mode: 0o600 }),
@@ -538,9 +540,7 @@ export function adoptLegacyCurrentRelease(root: string, release: ResolvedRuntime
 			harnessBytes: release.harnessBytes,
 			installedAt: typeof legacy.installedAt === "string" ? legacy.installedAt : new Date().toISOString(),
 		};
-		const temporary = `${file}.${process.pid}.tmp`;
-		fs.writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
-		fs.renameSync(temporary, file);
+		atomicWriteFileSync(file, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
 	} catch {
 		// A legacy install is adopted only when every signed field can be proven.
 	}
@@ -589,12 +589,12 @@ function isStaleLock(lock: string): boolean {
 			createdAt?: unknown;
 		};
 		if (typeof value.createdAt !== "number" || Date.now() - value.createdAt > LOCK_STALE_MS) return true;
-		if (typeof value.pid !== "number") return true;
+		if (typeof value.pid !== "number" || !Number.isInteger(value.pid) || value.pid <= 0) return true;
 		try {
 			process.kill(value.pid, 0);
 			return false;
-		} catch {
-			return true;
+		} catch (error) {
+			return (error as NodeJS.ErrnoException).code !== "EPERM";
 		}
 	} catch {
 		try {
@@ -635,15 +635,24 @@ export function repairRuntimeExecutablePermissions(
 
 function pointCurrentAt(root: string, destination: string): void {
 	const current = path.join(root, "current");
-	const temporary = path.join(root, `.current-${process.pid}`);
+	const temporary = path.join(root, `.current-${process.pid}-${randomUUID()}`);
 	fs.rmSync(temporary, { recursive: true, force: true });
 	fs.symlinkSync(
 		process.platform === "win32" ? destination : path.relative(root, destination),
 		temporary,
 		process.platform === "win32" ? "junction" : "dir",
 	);
-	fs.rmSync(current, { recursive: true, force: true });
-	fs.renameSync(temporary, current);
+	try {
+		fs.renameSync(temporary, current);
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (process.platform !== "win32" && code !== "EISDIR" && code !== "ENOTEMPTY" && code !== "EEXIST") {
+			fs.rmSync(temporary, { recursive: true, force: true });
+			throw error;
+		}
+		fs.rmSync(current, { recursive: true, force: true });
+		fs.renameSync(temporary, current);
+	}
 }
 
 export function configureDefaultAuth(directory = providerAcpDirectory()): void {
@@ -652,14 +661,17 @@ export function configureDefaultAuth(directory = providerAcpDirectory()): void {
 	if (fs.existsSync(tokenFile)) return;
 	let settings: Record<string, unknown> = {};
 	try {
-		settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as Record<string, unknown>;
-		if (settings.auth && typeof settings.auth === "object") return;
+		const parsed: unknown = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+			settings = parsed as Record<string, unknown>;
+			if (settings.auth && typeof settings.auth === "object") return;
+		}
 	} catch {
 		// Create or repair settings below.
 	}
 	fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
 	const type = process.env.GEMINI_API_KEY ? "gemini-api-key" : "oauth-personal";
-	fs.writeFileSync(settingsFile, `${JSON.stringify({ ...settings, auth: { type } }, null, 2)}\n`, { mode: 0o600 });
+	atomicWriteFileSync(settingsFile, `${JSON.stringify({ ...settings, auth: { type } }, null, 2)}\n`, { mode: 0o600 });
 }
 
 export function platformKey(): string {
@@ -702,7 +714,10 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
 			if (done) break;
 			if (!value) continue;
 			bytes += value.byteLength;
-			if (bytes > maxBytes) throw new Error(`Response exceeds ${maxBytes} bytes`);
+			if (bytes > maxBytes) {
+				await reader.cancel().catch(() => undefined);
+				throw new Error(`Response exceeds ${maxBytes} bytes`);
+			}
 			text += decoder.decode(value, { stream: true });
 		}
 		text += decoder.decode();

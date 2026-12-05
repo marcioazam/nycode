@@ -19,20 +19,38 @@ const COLLAPSED_ITEM_COUNT = 10;
 const safeLine = (text: string): string => sanitizarTextoPlano(text).replace(/\s+/g, " ").trim();
 const safeText = (text: string): string => sanitizarTextoPlano(text);
 
-function sanitizeValue(value: unknown): unknown {
+function sanitizeObject(record: object, seen: WeakSet<object>): Record<string, unknown> {
+	if (seen.has(record)) return {};
+	seen.add(record);
+	const out: Record<string, unknown> = Object.create(null);
+	for (const [k, v] of Object.entries(record)) {
+		Object.defineProperty(out, sanitizarTextoPlano(k), {
+			value: sanitizeValue(v, seen),
+			enumerable: true,
+			writable: true,
+			configurable: true,
+		});
+	}
+	seen.delete(record);
+	return out;
+}
+
+function sanitizeValue(value: unknown, seen: WeakSet<object>): unknown {
 	if (typeof value === "string") return sanitizarTextoPlano(value);
-	if (Array.isArray(value)) return value.map(sanitizeValue);
-	if (value && typeof value === "object") {
-		const out: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value)) out[sanitizarTextoPlano(k)] = sanitizeValue(v);
+	if (Array.isArray(value)) {
+		if (seen.has(value)) return [];
+		seen.add(value);
+		const out = value.map((item) => sanitizeValue(item, seen));
+		seen.delete(value);
 		return out;
 	}
+	if (value && typeof value === "object") return sanitizeObject(value, seen);
 	return value;
 }
 
 function safeFormatToolCall(name: string, args: Record<string, unknown>, theme: Theme): string {
 	const safeFg: Theme["fg"] = (color, text) => theme.fg(color, sanitizarTextoPlano(text));
-	return formatToolCall(sanitizarTextoPlano(name), sanitizeValue(args) as Record<string, unknown>, safeFg);
+	return formatToolCall(sanitizarTextoPlano(name), sanitizeObject(args, new WeakSet()), safeFg);
 }
 
 interface CallItem {
@@ -45,8 +63,7 @@ export function renderChainCall(chain: CallItem[], scope: AgentScope | undefined
 		theme.fg("toolTitle", theme.bold("subagent ")) +
 		theme.fg("accent", `chain (${chain.length} steps)`) +
 		scopeTag(scope, theme);
-	for (let i = 0; i < Math.min(chain.length, 3); i++) {
-		const step = chain[i];
+	for (const [i, step] of chain.slice(0, 3).entries()) {
 		// Clean up {previous} placeholder for display
 		const cleanTask = safeLine(step.task.replaceAll("{previous}", ""));
 		const preview = cleanTask.length > 40 ? `${cleanTask.slice(0, 40)}...` : cleanTask;
@@ -212,13 +229,16 @@ function renderSingleCollapsed(r: SingleResult, isError: boolean, icon: string, 
 	return new Text(text, 0, 0);
 }
 
+const isResultError = (r: SingleResult): boolean =>
+	r.exitCode !== 0 || r.stopReason === "error" || r.stopReason === "aborted";
+
 export function renderSingleResult(
 	r: SingleResult,
 	expanded: boolean,
 	theme: Theme,
 	mdTheme: MarkdownTheme,
 ): Container | Text {
-	const isError = r.exitCode !== 0 || r.stopReason === "error" || r.stopReason === "aborted";
+	const isError = isResultError(r);
 	const icon = isError ? theme.fg("error", "✗") : theme.fg("success", "✓");
 	if (expanded) return renderSingleExpanded(r, isError, icon, theme, mdTheme);
 	return renderSingleCollapsed(r, isError, icon, theme, expanded);
@@ -235,13 +255,13 @@ function renderChainExpanded(
 	const summary = theme.fg("accent", `${successCount}/${results.length} steps`);
 	container.addChild(new Text(`${icon} ${theme.fg("toolTitle", theme.bold("chain "))}${summary}`, 0, 0));
 
-	for (const r of results) {
-		const rIcon = r.exitCode === 0 ? theme.fg("success", "✓") : theme.fg("error", "✗");
+	for (const [idx, r] of results.entries()) {
+		const rIcon = isResultError(r) ? theme.fg("error", "✗") : theme.fg("success", "✓");
 		const displayItems = getDisplayItems(r.messages);
 		const finalOutput = safeText(getFinalOutput(r.messages));
 
 		container.addChild(new Spacer(1));
-		const stepLabel = theme.fg("muted", `─── Step ${r.step}: `) + theme.fg("accent", safeLine(r.agent));
+		const stepLabel = theme.fg("muted", `─── Step ${r.step ?? idx + 1}: `) + theme.fg("accent", safeLine(r.agent));
 		container.addChild(new Text(`${stepLabel} ${rIcon}`, 0, 0));
 		container.addChild(new Text(theme.fg("muted", "Task: ") + theme.fg("dim", safeText(r.task)), 0, 0));
 
@@ -269,10 +289,10 @@ function renderChainCollapsed(
 ): Text {
 	const summary = theme.fg("accent", `${successCount}/${results.length} steps`);
 	let text = `${icon} ${theme.fg("toolTitle", theme.bold("chain "))}${summary}`;
-	for (const r of results) {
-		const rIcon = r.exitCode === 0 ? theme.fg("success", "✓") : theme.fg("error", "✗");
+	for (const [idx, r] of results.entries()) {
+		const rIcon = isResultError(r) ? theme.fg("error", "✗") : theme.fg("success", "✓");
 		const displayItems = getDisplayItems(r.messages);
-		const stepLabel = theme.fg("muted", `─── Step ${r.step}: `);
+		const stepLabel = theme.fg("muted", `─── Step ${r.step ?? idx + 1}: `);
 		text += `\n\n${stepLabel}${theme.fg("accent", safeLine(r.agent))} ${rIcon}`;
 		if (displayItems.length === 0) text += `\n${theme.fg("muted", "(no output)")}`;
 		else text += `\n${renderDisplayItems(displayItems, expanded, theme, 5)}`;
@@ -292,7 +312,7 @@ export function renderChainResult(
 	theme: Theme,
 	mdTheme: MarkdownTheme,
 ): Container | Text {
-	const successCount = results.filter((r) => r.exitCode === 0).length;
+	const successCount = results.filter((r) => !isResultError(r)).length;
 	const icon = successCount === results.length ? theme.fg("success", "✓") : theme.fg("error", "✗");
 	if (expanded) return renderChainExpanded(results, successCount, icon, theme, mdTheme);
 	return renderChainCollapsed(results, successCount, icon, theme, expanded);
@@ -310,7 +330,7 @@ function renderParallelExpanded(
 	container.addChild(new Text(`${icon} ${theme.fg("toolTitle", theme.bold("parallel "))}${summary}`, 0, 0));
 
 	for (const r of results) {
-		const rIcon = r.exitCode === 0 ? theme.fg("success", "✓") : theme.fg("error", "✗");
+		const rIcon = isResultError(r) ? theme.fg("error", "✗") : theme.fg("success", "✓");
 		const displayItems = getDisplayItems(r.messages);
 		const finalOutput = safeText(getFinalOutput(r.messages));
 
@@ -345,9 +365,9 @@ function renderParallelCollapsed(
 	const summary = theme.fg("accent", status);
 	let text = `${icon} ${theme.fg("toolTitle", theme.bold("parallel "))}${summary}`;
 	for (const r of results) {
-		let rIcon = theme.fg("error", "✗");
+		let rIcon = theme.fg("success", "✓");
 		if (r.exitCode === -1) rIcon = theme.fg("warning", "⏳");
-		else if (r.exitCode === 0) rIcon = theme.fg("success", "✓");
+		else if (isResultError(r)) rIcon = theme.fg("error", "✗");
 		const displayItems = getDisplayItems(r.messages);
 		text += `\n\n${theme.fg("muted", "─── ")}${theme.fg("accent", safeLine(r.agent))} ${rIcon}`;
 		if (displayItems.length === 0) {
@@ -373,8 +393,8 @@ export function renderParallelResult(
 	mdTheme: MarkdownTheme,
 ): Container | Text {
 	const running = results.filter((r) => r.exitCode === -1).length;
-	const successCount = results.filter((r) => r.exitCode === 0).length;
-	const failCount = results.filter((r) => r.exitCode > 0).length;
+	const failCount = results.filter((r) => r.exitCode !== -1 && isResultError(r)).length;
+	const successCount = results.length - running - failCount;
 	const isRunning = running > 0;
 
 	let icon = theme.fg("success", "✓");

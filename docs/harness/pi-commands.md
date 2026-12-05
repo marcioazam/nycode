@@ -83,7 +83,7 @@ skill equivalente.
 
 Antes, `nycode -p "/command"` terminava sem rodar ("turn_end could not resolve the persisted assistant entry ID", "ctx is
 stale"): o print mode descarta o runtime quando o handler do command volta, e o handler só disparava
-`sendUserMessage`. Corrigido por `packages/coding-agent/src/extensions/commands/` (reaplicado pelo wrapper; original
+`sendUserMessage`. Corrigido por `packages/coding-agent/src/extensions/claude-commands/` (reaplicado pelo wrapper; original
 em `patches/pi-code/orig/commands.ts`): sem UI, o handler espera a execução assentar (`agent_settled`), e um span que
 falha vai para o stderr com saída 1 (antes o erro sumia e a saída era 0). A extensão do ponytail tem o mesmo conserto.
 Outras extensões que mandam mensagem num command continuam sujeitas ao bug do Nycode.

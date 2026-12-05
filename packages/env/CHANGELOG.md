@@ -8,7 +8,17 @@
 
 ### Fixed
 
-- Daemon children on Windows start suspended until they are assigned to the Job Object, and Linux kills verify the `/proc/<pid>/stat` start time before `SIGKILL` (ZCode audit finding 20)
+- Daemon children on Windows start suspended until they are assigned to the Job Object (ZCode audit finding 20)
+- `RemoteExecutionEnv` connections over SSH to a Windows host whose profile path contains a typographic apostrophe (`O’Brien`) start the daemon: PowerShell also ends a single-quoted string at U+2018 to U+201B, which the launch and deployment commands did not escape
+- The daemon refuses an `exec` request whose `timeoutMs` or `window.minIntervalMs` is negative or too large with `EINVAL` instead of a panic that left the request unanswered
+- `Connection` refuses a `hello` answer whose fields have the wrong types, as a lost connection, instead of keeping values that later failed elsewhere
+- `acceptHostKey` refuses a host key line that carries a line break, which would have written a second known-hosts entry
+- Reading a directory whose entries need more than a frame (tens of thousands of long names) no longer ends the connection: the daemon now answers `readdir` in pages of about 1 MiB
+- Killing a program whose process group is already gone no longer signals the bare pid, which may by then name an unrelated process; on Windows the daemon keeps the reaped program's handle until the request is settled, so its pid cannot be reused
+- Programs started while a terminal opens no longer inherit the terminal's descriptors, which kept the terminal open after its program exited
+- An `exec` output window with sizes near 2^64 no longer overflows the daemon's counts (a panic that left the request unanswered)
+- On Windows, a string command run through legacy WSL `bash.exe` (command on stdin) larger than the pipe buffer no longer deadlocks: the daemon writes it while reading the output
+- SSH targets whose known-hosts or identity file path contains `${` are refused: OpenSSH expands environment variables there, even quoted, so the path used was not the one given
 
 ## [2.0.3] - 2026-11-26
 

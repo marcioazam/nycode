@@ -16,50 +16,50 @@ import { broken } from "../data/index.ts";
 import { createHost, defineFacet, sleep } from "./index.ts";
 
 const facet = defineFacet<AppPrincipal>((host) => {     // a facet declares only: types to serve
-	host.serve(Notes, (_, self) => {                       // empty params: activated at load, lives until close
-		const notes = self.document(NotesDoc);
-		const info = self.get(SessionInfo, {});
-		const watcher = self.open(                          // a native: opened during activation, closed at the end
-			async (ctx) => watchDir(info.dataDir.value, ctx.abortSignal),
-			async (w, reason) => w.close(),
-		);
-		self.on(info.dataDir, async ({ value: dir }, ctx) => watcher.value.follow(dir, ctx));   // first the current value; never a failure
-		self.onLive(async (ctx) => {                        // once live; its ctx is aborted when the object ends
-			for (;;) { await sleep(HOUR, ctx); await compact(ctx); }
-		});
-		return {
-			notes,
-			count: self.derive([notes], ([n]) => n.list.length),
-			add: async ({ text }, ctx) => {
-				await self.tx(async (tx) => { (await tx.draft(notes)).list.push({ text }); }, ctx);
-				return null;
-			},
-			rescan: async (ctx) => watcher.value.rescan(ctx),
-		};
-	});
-	host.serve(Remote, (_, self) => {
-		self.open(async (ctx) => {
-			const config = readConfig();
-			if (!config) throw broken(new Error("no remote configured"));   // retrying is pointless
-			return connect(config, ctx.abortSignal);                        // a throw here is retried with backoff
-		}, (c) => c.close());
-		return {};
-	});
-	host.serve(Draft, ({ conversation }, self) => {        // params: lives while referenced
-		const store = self.get(Notes, {});                  // live before this object is
-		return { summary: self.derive([store.count], ([c]) => `${conversation}: ${c}`) };
-	});
-	host.serve(NotesView, (_, _principal, _admitted, self) => {   // remote: one object per principal key
-		const store = self.get(Notes, {});
-		return { count: store.count, add: (args, ctx) => store.add(args, ctx) };   // `add` given by `write`: owners
-	}, { admit: (_, principal) => constant(principal.kind === "guest" ? allow({}) : allow({ granted: ["write"] })) });
+ host.serve(Notes, (_, self) => {                       // empty params: activated at load, lives until close
+  const notes = self.document(NotesDoc);
+  const info = self.get(SessionInfo, {});
+  const watcher = self.open(                          // a native: opened during activation, closed at the end
+   async (ctx) => watchDir(info.dataDir.value, ctx.abortSignal),
+   async (w, reason) => w.close(),
+  );
+  self.on(info.dataDir, async ({ value: dir }, ctx) => watcher.value.follow(dir, ctx));   // first the current value; never a failure
+  self.onLive(async (ctx) => {                        // once live; its ctx is aborted when the object ends
+   for (;;) { await sleep(HOUR, ctx); await compact(ctx); }
+  });
+  return {
+   notes,
+   count: self.derive([notes], ([n]) => n.list.length),
+   add: async ({ text }, ctx) => {
+    await self.tx(async (tx) => { (await tx.draft(notes)).list.push({ text }); }, ctx);
+    return null;
+   },
+   rescan: async (ctx) => watcher.value.rescan(ctx),
+  };
+ });
+ host.serve(Remote, (_, self) => {
+  self.open(async (ctx) => {
+   const config = readConfig();
+   if (!config) throw broken(new Error("no remote configured"));   // retrying is pointless
+   return connect(config, ctx.abortSignal);                        // a throw here is retried with backoff
+  }, (c) => c.close());
+  return {};
+ });
+ host.serve(Draft, ({ conversation }, self) => {        // params: lives while referenced
+  const store = self.get(Notes, {});                  // live before this object is
+  return { summary: self.derive([store.count], ([c]) => `${conversation}: ${c}`) };
+ });
+ host.serve(NotesView, (_, _principal, _admitted, self) => {   // remote: one object per principal key
+  const store = self.get(Notes, {});
+  return { count: store.count, add: (args, ctx) => store.add(args, ctx) };   // `add` given by `write`: owners
+ }, { admit: (_, principal) => constant(principal.kind === "guest" ? allow({}) : allow({ granted: ["write"] })) });
 });
 
 const host = createHost<AppPrincipal>({
-	principal: { kind: "server" },                         // what this host's own requests act as
-	onError: (error) => log(error),
-	closeTimeout: 30_000,
-	readyTimeout: 60_000,
+ principal: { kind: "server" },                         // what this host's own requests act as
+ onError: (error) => log(error),
+ closeTimeout: 30_000,
+ readyTimeout: 60_000,
 });
 await host.load([{ name: "@app/notes", facet }], ctx);    // published, then every host-lifetime object's first outcome
 const notes = await host.get(Notes, {}, ctx);             // live and hydrated; waits through loading, transient, waiting
@@ -79,18 +79,18 @@ Addressable hosts and routes (slice 4a): a server routes holds of worker types t
 export const Server = hostKind("server");
 export const Session = hostKind("session", { id: str() });
 export const Notes = remote("notes", { version: 1, params: { session: str() },
-	hostAddress: ({ session }) => Session({ id: session }), state: { … }, methods: { … } });
+ hostAddress: ({ session }) => Session({ id: session }), state: { … }, methods: { … } });
 
 const server = createHost<P>({ address: Server(), principal: { kind: "server" }, onError });
 server.route(Session, {                                   // before load, one route per kind
-	authorize: (principal, address) => principal.kind === "owner" || principal.session === address.params.id,
-	resolve: async (address, context) => {                // once at a time per address; context aborted at close
-		// No `signal: context.abortSignal`: it aborts at host close and would kill the worker (an `error` on the child);
-		// the worker exits when its link closes.
-		const child = fork("worker.ts", [], { serialization: "advanced" });
-		child.send({ id: address.params.id });             // the app's own start message
-		return { link: ipcLink(child), principal: { kind: "worker", session: address.params.id }, trusted: true };
-	},
+ authorize: (principal, address) => principal.kind === "owner" || principal.session === address.params.id,
+ resolve: async (address, context) => {                // once at a time per address; context aborted at close
+  // No `signal: context.abortSignal`: it aborts at host close and would kill the worker (an `error` on the child);
+  // the worker exits when its link closes.
+  const child = fork("worker.ts", [], { serialization: "advanced" });
+  child.send({ id: address.params.id });             // the app's own start message
+  return { link: ipcLink(child), principal: { kind: "worker", session: address.params.id }, trusted: true };
+ },
 }, ctx);                                                  // ctx: the parent of the route's work
 await server.load(serverFacets, ctx);
 wss.on("connection", (ws, req) => server.accept(webSocketLink(ws), { principal: authenticate(req) }, ctx));
@@ -109,14 +109,14 @@ Authority and housekeeping (slice 4b):
 ```ts
 type Revocation = { grant: string } | { session: string };
 const server = createHost<P, Revocation>({
-	address: Server(), principal: { kind: "server" }, onError,
-	revokedBy: (p) => (p.kind === "guest" ? [{ grant: p.grant }, { session: p.session }] : []),   // the same on every host
-	compression: nodeCompression,                          // Node only: `src/node/compression.ts`
+ address: Server(), principal: { kind: "server" }, onError,
+ revokedBy: (p) => (p.kind === "guest" ? [{ grant: p.grant }, { session: p.session }] : []),   // the same on every host
+ compression: nodeCompression,                          // Node only: `src/node/compression.ts`
 });
 server.revoke({ grant: "g1" }, ctx);                    // ends g1's objects here and on every worker, closes g1's links
 host.serve(Notes, ({ session }, principal, self) => {   // in a facet: `host.references` is the facet's host's too
-	const viewers = self.derive([host.references(Notes)], ([refs]) => refs.filter((r) => r.params.session === session).length);
-	…
+ const viewers = self.derive([host.references(Notes)], ([refs]) => refs.filter((r) => r.params.session === session).length);
+ …
 });
 (await worker.activity.watch(ctx)).start(async (call) => call.kind === "value" && supervise(call.value)); // { references, calls, jobs, lingering }
 server.accept(webSocketLink(ws), { principal, limits: { part: 16 * MiB, decoded: 64 * MiB } }, ctx);
@@ -433,11 +433,11 @@ server.accept(webSocketLink(ws), { principal, limits: { part: 16 * MiB, decoded:
   reads again, D125) is no failure: the reader waits for the next move; a failed provider or reference on the path
   and a builder's own error fail it, and a failure ends the gap.
 - Lists (slice 14, decision "A list is its query's rows through one end"; `list.ts`, `list-window.ts`,
-  `store/window.ts`): `self.list(name, [[namedQuery, args]], { first })` returns `{ value, more }` for a state
+  `store/windows/window.ts`): `self.list(name, [[namedQuery, args]], { first })` returns `{ value, more }` for a state
   member of `{ rows, moreAfter }` and a method. A list is the query's rows from the start of its order through one
   end position (all of them while it has none; `moreAfter` is "it has an end"): one read of the store, a window,
   which follows each commit by the rows it wrote (the query's statement restricted to what a written row pairs
-  with) and changes only those rows, as splices its frame sends as ops (`store/window-rows.ts`, D61), or runs through
+  with) and changes only those rows, as splices its frame sends as ops (`store/windows/window-rows.ts`, D61), or runs through
   its end for a write it cannot follow. `more` moves the end `first` rows on. The object keeps
   a list's end by its name across attempts (`ChordObject.listMemory`): the same query, order and arguments open
   through it, other arguments a first page. One source for now. The ops of a splice (rows of a key put back sending

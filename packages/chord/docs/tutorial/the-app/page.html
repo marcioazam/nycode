@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A Page · Together: build a shared todo app with Chord</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="routes.html">&larr; Routes</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="terminal.html">A Terminal &rarr;</a></nav>
+<section class="chapter" id="page"><header class="opener"><div class="numeral">IV</div><h2>A Page</h2><p class="lede">A web entry, a web facet with React, the panels registry, and why a watch starts at the current value.</p></header>
+<p class="dropcap">A page is a client host in the browser. The kit builds its <strong>base bundle</strong> from the app&#39;s web entry right after the
+server listens (Chord, React, the app&#39;s web modules; the page&#39;s first request waits for it), serves the plugins&#39; web facets as small scripts beside it, and serves the page through
+the app&#39;s template (design §23, &quot;Web and TUI&quot;).</p>
+<h3 id="the-page-39-s-registry">The page&#39;s registry</h3>
+<p>Plugins put panels on the page through a registry the API&#39;s web module declares, with Chord&#39;s React hooks re-exported
+for them:</p>
+<!-- quote: src/api/v1/web.ts -->
+<pre><code><span class="tk-k">import</span> <span class="tk-k">type</span> { <span class="tk-t">ComponentType</span> } <span class="tk-k">from</span> <span class="tk-s">"react"</span>;
+<span class="tk-k">import</span> { defineRegistry } <span class="tk-k">from</span> <span class="tk-s">"../../../../../../src/index.ts"</span>;
+
+<span class="tk-k">export</span> { useHold, useHost, useLive, useMessages, usePageState, useWatch } <span class="tk-k">from</span> <span class="tk-s">"../../../../../../src/react/index.ts"</span>;
+
+<span class="tk-c">/** A panel of the page: its name (a key, never shown) and its React component, which shows its own title. */</span>
+<span class="tk-k">export</span> <span class="tk-k">type</span> <span class="tk-t">Panel</span> = { <span class="tk-k">readonly</span> name: string; <span class="tk-k">readonly</span> <span class="tk-t">Component</span>: <span class="tk-t">ComponentType</span> };
+
+<span class="tk-c">/** The page's panels, one per contributing plugin, in plugin-name order. */</span>
+<span class="tk-k">export</span> <span class="tk-k">const</span> <span class="tk-t">Panels</span> = <span class="tk-f">defineRegistry</span>&lt;<span class="tk-t">Panel</span>, <span class="tk-k">readonly</span> <span class="tk-t">Panel</span>[]&gt;(<span class="tk-s">"todo.panels"</span>, { version: <span class="tk-n">1</span> });</code></pre>
+<p>A panel shows its own title, in the page&#39;s language; its <code>name</code> is only a key. The web entry serves <code>Panels</code> (its
+<code>compose</code> keeps the contributions in plugin-name order), renders every panel, and starts the page&#39;s connection:</p>
+<!-- quote: src/web/main.ts -->
+<pre><code><span class="tk-c">/** The page's own facet: it serves `Panels`, composing the contributions in plugin-name order. */</span>
+<span class="tk-k">const</span> core = <span class="tk-f">defineFacet</span>((host) =&gt; host.<span class="tk-f">serve</span>(v1web.<span class="tk-t">Panels</span>, { compose: (table) =&gt; table.<span class="tk-f">map</span>(({ value }) =&gt; value) }));
+
+<span class="tk-k">function</span> <span class="tk-t">Page</span>() {
+	<span class="tk-k">const</span> panels = <span class="tk-f">useRegistry</span>(v1web.<span class="tk-t">Panels</span>) ?? [];
+	<span class="tk-c">// The page's one other path (`start.ts` serves the page at `/` and `/traces`).</span>
+	<span class="tk-k">if</span> (location.pathname === <span class="tk-s">"/traces"</span>) <span class="tk-k">return</span> <span class="tk-f">h</span>(<span class="tk-s">"main"</span>, { className: <span class="tk-s">"wide"</span> }, <span class="tk-f">h</span>(<span class="tk-s">"h1"</span>, <span class="tk-k">null</span>, <span class="tk-s">"Todo"</span>), <span class="tk-f">h</span>(<span class="tk-t">TraceViewer</span>));
+	<span class="tk-k">return</span> <span class="tk-f">h</span>(
+		<span class="tk-s">"main"</span>,
+		<span class="tk-k">null</span>,
+		<span class="tk-f">h</span>(<span class="tk-s">"h1"</span>, <span class="tk-k">null</span>, <span class="tk-s">"Todo"</span>),
+		...panels.<span class="tk-f">map</span>(({ name, <span class="tk-t">Component</span> }) =&gt; <span class="tk-f">h</span>(<span class="tk-s">"section"</span>, { key: name }, <span class="tk-f">h</span>(<span class="tk-t">Component</span>))),
+	);
+}
+
+<span class="tk-k">void</span> <span class="tk-f">startPage</span>({
+	connect: () =&gt; <span class="tk-k">new</span> <span class="tk-t">WebSocket</span>(<span class="tk-s">`${location.origin.replace(/^http/, "ws")}/chord`</span>),
+	modules: { <span class="tk-s">"@todo/app/v1"</span>: v1, <span class="tk-s">"@todo/app/v1/web"</span>: v1web, react: <span class="tk-t">React</span>, <span class="tk-s">"react/jsx-runtime"</span>: jsx },
+	core: [{ name: <span class="tk-s">"@todo/web"</span>, facet: core }],
+	<span class="tk-c">// The page records its clicks and the calls under them, and sends them to the server every few seconds.</span>
+	telemetry: <span class="tk-k">true</span>,
+	render: (host) =&gt; <span class="tk-f">createRoot</span>(document.<span class="tk-f">getElementById</span>(<span class="tk-s">"root"</span>)!).<span class="tk-f">render</span>(<span class="tk-f">h</span>(<span class="tk-t">HostProvider</span>, { host }, <span class="tk-f">h</span>(<span class="tk-t">Page</span>))),
+});</code></pre>
+<p>The path <code>/traces</code> is the owner&#39;s trace viewer, and <code>telemetry</code> what it shows (chapter XI). <code>startPage</code> makes the page&#39;s host, connects it to <code>/chord</code>
+(reconnecting after drops), loads the current plugin scripts with the entry&#39;s core facets, and keeps them current.
+<code>HostProvider</code> gives the React tree that host.</p>
+<h3 id="the-web-facet">The web facet</h3>
+<p><code>plugins/lists/web.ts</code> contributes a panel. Its component holds the list&#39;s <code>Todos</code> while it is mounted and re-renders
+when its items change:</p>
+<!-- quote: plugins/lists/web.ts -->
+<pre><code><span class="tk-k">function</span> <span class="tk-t">TodoList</span>() {
+	<span class="tk-k">const</span> { t } = <span class="tk-f">useMessages</span>(messages);
+	<span class="tk-k">const</span> host = <span class="tk-f">useHost</span>();
+	<span class="tk-k">const</span> list = location.hash.<span class="tk-f">slice</span>(<span class="tk-n">1</span>) || <span class="tk-s">"groceries"</span>;
+	<span class="tk-c">// Live or nothing: `clear` comes and goes with what the list's admission grants, in the same render.</span>
+	<span class="tk-k">const</span> todos = <span class="tk-f">useLive</span>(<span class="tk-f">useHold</span>(<span class="tk-t">Todos</span>, { list }));
+	<span class="tk-k">const</span> items = <span class="tk-f">useWatch</span>(todos?.items) ?? [];
+	<span class="tk-k">const</span> notice = <span class="tk-f">useWatch</span>(todos?.notice);
+	<span class="tk-c">// Kept by the page, not the component: the new code's component finds the half-typed todo.</span>
+	<span class="tk-k">const</span> [text, setText] = <span class="tk-f">usePageState</span>(<span class="tk-s">`lists.draft.${list}`</span>, <span class="tk-s">""</span>);
+	<span class="tk-k">const</span> add = (event: { <span class="tk-f">preventDefault</span>(): <span class="tk-k">void</span> }) =&gt; {
+		event.<span class="tk-f">preventDefault</span>();
+		<span class="tk-c">// An empty todo too: the list's store refuses it, and the click's trace shows where.</span>
+		<span class="tk-k">if</span> (todos === <span class="tk-k">undefined</span>) <span class="tk-k">return</span>;
+		<span class="tk-c">// The click is a trace of its own: a root span of the page, the call to the list's worker under it.</span>
+		<span class="tk-k">const</span> trace = { name: <span class="tk-s">"page.add"</span>, attributes: { chars: text.length } };
+		<span class="tk-k">void</span> host.<span class="tk-f">root</span>((ctx) =&gt; todos.<span class="tk-f">add</span>(text, ctx), context, { trace }).<span class="tk-k">catch</span>(() =&gt; {});
+		<span class="tk-f">setText</span>(<span class="tk-s">""</span>);
+	};
+	<span class="tk-k">return</span> <span class="tk-f">h</span>(
+		<span class="tk-s">"div"</span>,
+		{ className: <span class="tk-s">"lists-panel"</span> },
+		<span class="tk-f">h</span>(<span class="tk-s">"h2"</span>, <span class="tk-k">null</span>, <span class="tk-f">t</span>(<span class="tk-s">"title"</span>)),
+		<span class="tk-f">h</span>(
+			<span class="tk-s">"ul"</span>,
+			<span class="tk-k">null</span>,
+			...items.<span class="tk-f">map</span>((item) =&gt;
+				<span class="tk-f">h</span>(
+					<span class="tk-s">"li"</span>,
+					{
+						key: item.id,
+						className: item.done ? <span class="tk-s">"lists-done"</span> : <span class="tk-k">undefined</span>,
+						onClick: () =&gt; <span class="tk-k">void</span> todos?.<span class="tk-f">tick</span>({ id: item.id, done: !item.done }, context),
+					},
+					item.text,
+					<span class="tk-f">h</span>(<span class="tk-s">"span"</span>, { className: <span class="tk-s">"lists-by"</span> }, item.by),
+				),
+			),
+		),
+		<span class="tk-f">h</span>(
+			<span class="tk-s">"form"</span>,
+			{ onSubmit: add },
+			<span class="tk-f">h</span>(<span class="tk-s">"input"</span>, {
+				value: text,
+				placeholder: <span class="tk-f">t</span>(<span class="tk-s">"placeholder"</span>),
+				onChange: (event: { target: { value: string } }) =&gt; <span class="tk-f">setText</span>(event.target.value),
+			}),
+		),
+		todos?.clear === <span class="tk-k">undefined</span>
+			? <span class="tk-k">null</span>
+			: <span class="tk-f">h</span>(<span class="tk-s">"button"</span>, { <span class="tk-k">type</span>: <span class="tk-s">"button"</span>, onClick: () =&gt; <span class="tk-k">void</span> todos.clear?.(context) }, <span class="tk-f">t</span>(<span class="tk-s">"clearDone"</span>)),
+		notice === <span class="tk-k">undefined</span> || notice === <span class="tk-k">null</span> ? <span class="tk-k">null</span> : <span class="tk-f">h</span>(<span class="tk-s">"p"</span>, { className: <span class="tk-s">"lists-notice"</span> }, t.<span class="tk-f">render</span>(notice)),
+	);
+}
+
+<span class="tk-k">export</span> <span class="tk-k">default</span> <span class="tk-f">defineFacet</span>((_host, self) =&gt; {
+	self.<span class="tk-f">contribute</span>(<span class="tk-t">Translations</span>, messages.translations);
+	self.<span class="tk-f">contribute</span>(<span class="tk-t">Panels</span>, { name: <span class="tk-s">"groceries"</span>, <span class="tk-t">Component</span>: <span class="tk-t">TodoList</span> });
+});</code></pre>
+<p><code>useMessages(messages)</code> gives the plugin&#39;s texts in the page&#39;s language (chapter VIII; <code>messages</code> is the plugin&#39;s
+<code>messages.ts</code>, and the facet contributes its catalogs to the page&#39;s <code>Translations</code>). <code>useHold</code> holds a reference while
+the component is mounted and releases it on unmount; it is <code>undefined</code> on the first render. <code>useWatch</code> follows a member. <code>usePageState</code> is <code>useState</code> whose value the page keeps under a key instead of the
+component: chapter IX shows why the half-typed todo needs it. Clicks call methods with <code>BACKGROUND_CONTEXT</code>, which never ends, so a click&#39;s call
+is not cancelled when the handler returns; adding a todo runs in <code>host.root</code> (<code>useHost</code> gives the page&#39;s host), which
+makes the click a trace of its own (chapter XI). <code>useLive</code> gives the reference while it is live and <code>clear</code> is
+there only when the list granted it (the owner&#39;s), so the check is the button&#39;s condition; TypeScript makes the code
+check, and the button comes and goes in the same render as the grant. The panel&#39;s look reads the active theme&#39;s CSS variables, with class names prefixed
+by the plugin&#39;s name (a <code>*.module.css</code> file would scope them instead):</p>
+<!-- quote: plugins/lists/styles/lists.css -->
+<pre class="plain"><code>.lists-panel input { width: 100%; box-sizing: border-box; padding: 0.4rem; background: var(--bg); color: var(--fg);
+	border: 1px solid var(--accent); border-radius: var(--radius, 0); }</code></pre>
+<p>The template in <code>start.ts</code> puts the assets the kit made into the app&#39;s own HTML:</p>
+<!-- quote: start.ts -->
+<pre><code><span class="tk-k">function</span> <span class="tk-f">page</span>(request: { <span class="tk-k">readonly</span> nonce: string }, assets: <span class="tk-t">PageAssets</span>): string {
+	<span class="tk-k">return</span> <span class="tk-s">`&lt;!doctype html&gt;&lt;html lang="en"&gt;&lt;head&gt;&lt;meta charset="utf-8"&gt;&lt;title&gt;Todo&lt;/title&gt;${pageScripts(assets, request.nonce)}&lt;/head&gt;&lt;body&gt;&lt;div id="root"&gt;&lt;/div&gt;&lt;/body&gt;&lt;/html&gt;`</span>;
+}</code></pre>
+<h3 id="running-it">Running it</h3>
+<p>Step 4 reads the page as a browser gets it and watches the list from the server:</p>
+<!-- quote: main.ts -->
+<pre><code><span class="tk-k">const</span> html = <span class="tk-k">await</span> (<span class="tk-k">await</span> <span class="tk-f">fetch</span>(url, { headers: cli })).<span class="tk-f">text</span>();
+console.<span class="tk-f">log</span>(<span class="tk-s">"4. the page loads:"</span>);
+<span class="tk-k">for</span> (<span class="tk-k">const</span> [, asset] <span class="tk-k">of</span> html.<span class="tk-f">matchAll</span>(/(?:src|href)=<span class="tk-s">"([^"</span>]+)"/g)) console.<span class="tk-f">log</span>(<span class="tk-s">`   ${hashless(asset!)}`</span>);
+<span class="tk-k">const</span> groceries = <span class="tk-k">await</span> app.host.<span class="tk-f">get</span>(<span class="tk-t">Todos</span>, { list: <span class="tk-s">"groceries"</span> }, context);
+<span class="tk-k">const</span> watch = <span class="tk-k">await</span> groceries.items.<span class="tk-f">watch</span>(context);
+console.<span class="tk-f">log</span>(<span class="tk-s">"   watch.value:"</span>, <span class="tk-f">done</span>(watch.value), <span class="tk-s">"done"</span>);
+<span class="tk-k">const</span> changed = <span class="tk-t">Promise</span>.<span class="tk-f">withResolvers</span>&lt;<span class="tk-k">readonly</span> <span class="tk-t">Item</span>[]&gt;();
+watch.<span class="tk-f">start</span>(<span class="tk-k">async</span> (call) =&gt; {
+	<span class="tk-k">if</span> (call.kind === <span class="tk-s">"value"</span>) changed.<span class="tk-f">resolve</span>(call.value);
+});
+<span class="tk-k">await</span> groceries.<span class="tk-f">tick</span>({ id: <span class="tk-n">2</span>, done: <span class="tk-k">true</span> }, context);
+console.<span class="tk-f">log</span>(<span class="tk-s">"   the listener's first call:"</span>, <span class="tk-f">done</span>(<span class="tk-k">await</span> changed.promise), <span class="tk-s">"done"</span>);
+<span class="tk-k">await</span> watch.<span class="tk-f">stop</span>();</code></pre>
+<!-- output: main -->
+<pre class="plain"><code>4. the page loads:
+   /_chord/web/base.&lt;hash&gt;.css
+   /_chord/web/plugin/@todo~lists.&lt;hash&gt;.&lt;hash&gt;.css
+   /_chord/web/plugins.&lt;hash&gt;.js
+   /_chord/web/base.&lt;hash&gt;.js
+   watch.value: 1 done
+   the listener's first call: 2 done</code></pre>
+<p>The page is the template, the base bundle (<code>base.&lt;hash&gt;.js</code> and <code>.css</code>), one combined file with every plugin&#39;s web
+script and one stylesheet per plugin with CSS: two scripts on a cold load, cacheable forever by their hashes. After the
+owner opened the owner link in Chromium, the page shows the list:</p>
+<figure class="fig"><p><img src="../screens/page.png" alt="The todo page"></p>
+<figcaption><span class="fignum">Figure 1.</span> The page after the owner signed in: the groceries list, live, each todo with who added it; the owner, granted <code>clear</code>, sees &quot;Clear done&quot;.</figcaption></figure>
+<h3 id="trap-a-watch-starts-at-the-current-value">Trap: a watch starts at the current value</h3>
+<p><code>watch.value</code> was the value when the watch was taken (one todo done); the listener&#39;s first call was the change after
+it (two done). <strong>A watch&#39;s listener gets only changes.</strong> Code that renders from a listener alone draws nothing until
+the first change. Read <code>handle.value</code> first, then <code>start</code> (design §11, &quot;Watchables&quot;). <code>useWatch</code> and the terminal&#39;s
+<code>TuiScope.watch</code> do this for you; <code>self.on</code>, an object&#39;s routine, is the one consumer whose first call is the current
+value.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="routes.html">&larr; Routes</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="terminal.html">A Terminal &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

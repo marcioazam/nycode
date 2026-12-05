@@ -17,37 +17,49 @@ export const TURN_CHECK_TYPE = "todo-turn-check";
 const MIN_CALLS = 3;
 const MAX_LISTED = 8;
 
-type Entry = Record<string, any>;
+type LooseRecord = Record<string, unknown>;
 type Decision = { kind: "list" | "step"; message: string } | undefined;
 
-const isUser = (e: Entry): boolean => e.type === "message" && e.message?.role === "user";
-const blocksOf = (e: Entry): Entry[] =>
-	e.type === "message" && e.message?.role === "assistant" && Array.isArray(e.message.content) ? e.message.content : [];
+const isRecord = (v: unknown): v is LooseRecord => typeof v === "object" && v !== null;
+
+const isUser = (e: LooseRecord): boolean => isRecord(e.message) && e.type === "message" && e.message.role === "user";
+
+const blocksOf = (e: LooseRecord): LooseRecord[] => {
+	if (e.type !== "message" || !isRecord(e.message) || e.message.role !== "assistant") return [];
+	if (!Array.isArray(e.message.content)) return [];
+	return e.message.content.filter(isRecord);
+};
 
 /** Items of the last todo snapshot written before `index`. */
-function itemsBefore(branch: readonly Entry[], index: number): TodoSyncItem[] {
+function itemsBefore(branch: readonly LooseRecord[], index: number): TodoSyncItem[] {
 	const snap = branch.slice(0, index).findLast((e) => e.type === "custom" && e.customType === "nycode:todo");
-	const todos: Entry[] = Array.isArray(snap?.data?.todos) ? snap.data.todos : [];
-	return todos.map((t) => ({
-		id: t.id,
-		text: String(t.text ?? ""),
-		status: toStatus(t.status),
-		planStep: t.planStep,
-	}));
+	const rawTodos = snap && isRecord(snap.data) && Array.isArray(snap.data.todos) ? snap.data.todos : [];
+	const out: TodoSyncItem[] = [];
+	for (const raw of rawTodos) {
+		if (!isRecord(raw) || typeof raw.id !== "number" || !Number.isFinite(raw.id)) continue;
+		out.push({
+			id: raw.id,
+			text: String(raw.text ?? ""),
+			status: toStatus(raw.status),
+			...(typeof raw.planStep === "number" ? { planStep: raw.planStep } : {}),
+		});
+	}
+	return out;
 }
 
 /** Pure decision over the branch, the drafts of this settle and the current items. */
 export function decideTurnCheck(
-	branch: readonly Entry[],
-	drafts: readonly Entry[],
+	branch: readonly LooseRecord[],
+	drafts: readonly LooseRecord[],
 	items: readonly TodoSyncItem[],
 ): Decision {
 	let start = 0;
 	let planMode = false;
-	for (let i = 0; i < branch.length; i++) {
-		if (isUser(branch[i])) start = i + 1;
-		if (branch[i].type === "custom" && branch[i].customType === "plan-mode")
-			planMode = branch[i].data?.enabled === true;
+	for (const [i, entry] of branch.entries()) {
+		if (isUser(entry)) start = i + 1;
+		if (entry.type === "custom" && entry.customType === "plan-mode") {
+			planMode = isRecord(entry.data) && entry.data.enabled === true;
+		}
 	}
 	if (planMode) return undefined;
 	const turn = [...branch.slice(start), ...drafts];
@@ -55,8 +67,8 @@ export function decideTurnCheck(
 		turn.some((e) => e.customType === type && (e.type === "custom" || e.type === "custom_message"));
 	if (marked("completion-gate") || marked("plan-gate") || marked(TURN_CHECK_TYPE)) return undefined;
 
-	const calls = turn.flatMap(blocksOf).filter((b) => b?.type === "toolCall");
-	const confirmed = calls.some((b) => b.name === "todo" && b.arguments?.action === "confirm");
+	const calls = turn.flatMap(blocksOf).filter((b) => b.type === "toolCall");
+	const confirmed = calls.some((b) => b.name === "todo" && isRecord(b.arguments) && b.arguments.action === "confirm");
 	if (confirmed) return undefined;
 
 	if (modelOwnClosedWithoutStepAdvance(itemsBefore(branch, start), items)) {
@@ -87,8 +99,8 @@ export function registerTurnCheck(nycode: ExtensionAPI): void {
 			const state = readTodoTurnState(nycode.events);
 			if (!state) return;
 			const decision = decideTurnCheck(
-				ctx.sessionManager.getBranch() as Entry[],
-				event.entries as Entry[],
+				ctx.sessionManager.getBranch() as unknown as LooseRecord[],
+				event.entries as unknown as LooseRecord[],
 				state.items,
 			);
 			if (!decision) return;

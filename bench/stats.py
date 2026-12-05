@@ -133,7 +133,10 @@ def paired_ci(
     def q(p: float) -> float:
         z = ND.inv_cdf(p)
         adj = ND.cdf(z0 + (z0 + z) / (1 - a * (z0 + z)))
-        return boots[min(n_boot - 1, max(0, int(adj * n_boot)))]
+        # the k-th ordered value, k = ceil(B * adj) (Efron & Tibshirani 1993, p. 170); rounding first keeps float
+        # noise (0.05 * 20 = 1.0000000000000002) from moving the bound one rank
+        k = math.ceil(round(adj * n_boot, 9))
+        return boots[min(n_boot, max(1, k)) - 1]
 
     return q(alpha / 2), q(1 - alpha / 2)
 
@@ -260,6 +263,7 @@ def verdict(
         "task_pending": [],
         "score": None,
         "excluded": 0,
+        "tasks_seen": 0,
         "missing": [],
     }
     # `jobs`: wall time under a different parallelism is another measurement (rounds before 2026-11-14 ran with 1)
@@ -278,6 +282,9 @@ def verdict(
     out["missing"] = missing
     dropped = errored | set(missing)
     out["excluded"] = len(dropped)
+    out["tasks_seen"] = len(
+        seen
+    )  # denominator of MAX_EXCLUDED; the gate adds the tasks it removed for refusal
     b = _per_task(r for r in base_l if r["task_id"] not in errored)
     c = _per_task(r for r in cand_l if r["task_id"] not in errored)
     tasks = sorted(b.keys() & c.keys())
@@ -318,12 +325,23 @@ def verdict(
         for t in sorted(bv.keys() & cv.keys())
         if bv[t]["security"] and bv[t]["all_pass"] and cv[t]["fails"]
     ]
-    unconfirmed = [
-        t for t in sec if cv[t]["fails"] < SEC_FAILS and cv[t]["n"] < SEC_REPS
+    # A clean security task with no valid candidate rep at all (every rep excluded as infrastructure) has no
+    # confirmation data either: it waits for the extension like an unconfirmed failure, and fails closed after it.
+    unseen = [
+        t for t in sorted(bv) if bv[t]["security"] and bv[t]["all_pass"] and t not in cv
     ]
-    out["security_regressions"] = [
-        t for t in sec if cv[t]["fails"] >= SEC_FAILS or (extended and t in unconfirmed)
-    ]
+    unconfirmed = sorted(
+        [t for t in sec if cv[t]["fails"] < SEC_FAILS and cv[t]["n"] < SEC_REPS]
+        + unseen
+    )
+    out["security_regressions"] = sorted(
+        [
+            t
+            for t in sec
+            if cv[t]["fails"] >= SEC_FAILS or (extended and t in unconfirmed)
+        ]
+        + (unseen if extended else [])
+    )
     out["security_pending"] = [] if extended else unconfirmed
     rules["security"] = (
         "FAIL"
@@ -363,9 +381,10 @@ def verdict(
     if seen and len(dropped) / len(seen) > MAX_EXCLUDED:
         v = "NOT_VERIFIED"
     out["verdict"] = v
-    mb = statistics.mean(x["rate"] for x in b.values()) if b else 0
-    mc = statistics.mean(x["rate"] for x in c.values()) if c else 0
-    acc = 1.0 if mb == 0 else mc / mb
+    acc: float | None = None  # no paired task: the accuracy part scores 0
+    if tasks:
+        mb = statistics.mean(b[t]["rate"] for t in tasks)
+        acc = 1.0 if mb == 0 else statistics.mean(c[t]["rate"] for t in tasks) / mb
     out["score"] = score(
         acc,
         out["cost_ratio"],

@@ -48,15 +48,17 @@ function parseFlag(args: readonly string[], flag: string): { value?: string; res
 	let value: string | undefined;
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
+		if (arg === undefined) continue;
 		if (arg === flag && i + 1 < args.length) {
-			value = args[++i];
+			const next = args[++i];
+			if (next !== undefined) value = next;
 		} else if (arg.startsWith(`${flag}=`)) {
 			value = arg.slice(flag.length + 1);
 		} else {
 			rest.push(arg);
 		}
 	}
-	return { value, rest };
+	return value === undefined ? { rest } : { value, rest };
 }
 
 export async function runPluginCli(argv: readonly string[], options: PluginCliOptions = {}): Promise<PluginCliResult> {
@@ -87,7 +89,12 @@ export async function runPluginCli(argv: readonly string[], options: PluginCliOp
 				if (!target) {
 					return { exitCode: 1, output: "", error: `Missing plugin name. ${USAGE}` };
 				}
-				const [pluginName, inlineMarketplace] = target.includes("@") ? target.split("@", 2) : [target, undefined];
+				const atIdx = target.indexOf("@");
+				const pluginName = atIdx >= 0 ? target.slice(0, atIdx) : target;
+				const inlineMarketplace = atIdx >= 0 ? target.slice(atIdx + 1) : undefined;
+				if (pluginName.trim().length === 0) {
+					return { exitCode: 1, output: "", error: `Missing plugin name. ${USAGE}` };
+				}
 				const marketplaceRoot = marketplaceFlag
 					? path.resolve(cwd, marketplaceFlag)
 					: inlineMarketplace
@@ -104,9 +111,9 @@ export async function runPluginCli(argv: readonly string[], options: PluginCliOp
 					marketplaceRoot,
 					pluginName,
 					agentDir,
-					policy: options.policy,
-					fetchImpl: options.fetchImpl,
-					skipNpmInstall: options.skipNpmInstall,
+					...(options.policy !== undefined ? { policy: options.policy } : {}),
+					...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+					...(options.skipNpmInstall !== undefined ? { skipNpmInstall: options.skipNpmInstall } : {}),
 				});
 				const renameNote = installed.renamedFrom ? ` (renamed from ${installed.renamedFrom})` : "";
 				return {

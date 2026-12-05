@@ -1,10 +1,11 @@
 import { globSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import { defineTool } from "@nycode/coding-agent";
 import { Type } from "typebox";
 import { expect } from "vitest";
 import { describeEval, toolCalls } from "vitest-evals";
 import { createNycodeCodingAgentHarness } from "../src/harness.ts";
+import { relativeInside } from "../src/input-validation.ts";
 
 const TOOL_NAME = "submit_documentation_audit";
 const submitAudit = defineTool({
@@ -65,8 +66,8 @@ Call ${TOOL_NAME} exactly once as your final action. Do not return prose.`);
 		expect(readPaths).toContain(documentationPath);
 		expect(
 			readPaths.some((readPath) => {
-				const sourceRelative = relative(sourceRoot, readPath);
-				return sourceRelative !== "" && !sourceRelative.startsWith("..") && !isAbsolute(sourceRelative);
+				const sourceRelative = relativeInside(sourceRoot, readPath);
+				return sourceRelative !== undefined && sourceRelative !== "";
 			}),
 		).toBe(true);
 

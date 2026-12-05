@@ -12,10 +12,10 @@ The brief is filled out when the slice is next.
 
 **Also read (docs audit, 2026-11-14; "Chord dec." is `packages/chord/docs/decisions.md` by entry title and line, "archive" is `../archive/`, "research" is `/home/badlogic/chord-notes/research/p3-people-2026-11-13/` on slayer):**
 
--  `accounts/book.md` (Stored on the Server :337, Models :442); `resources-code/book.md:141-217`;
+- `accounts/book.md` (Stored on the Server :337, Models :442); `resources-code/book.md:141-217`;
   `handoff.md:76-77`; `model-stress/report.md:829-863`; `resource-model/book.md:1393-1397` (Bedrock/Vertex);
   `map/book.md:290-295`; `merged.md` §2 #5 (model wraps cover nycode-ai callbacks).
-- **source:** `packages/ai/src/auth/types.ts`, `packages/ai/src/models.ts`; p2 `plugins/login/`,
+- **source:** `packages/ai/src/auth/types.ts`, `packages/ai/src/models/models.ts`; p2 `plugins/login/`,
   `plugins/cache-warming/`, `src/runtime/settings.ts` (defaultModel).
 
 **Open or to carry (docs audit):**
@@ -55,7 +55,7 @@ path about 4; data under 1.
    at run time. Chord's worker base leaves every `node_modules` package external today (design §23, "The worker
    base"), so this needs a Chord option naming packages to bundle: a Chord decision of its own, in this slice.
 
-**Kept:** npm undici as coding-agent configures it (`packages/coding-agent/src/core/http-dispatcher.ts`: proxies,
+**Kept:** npm undici as coding-agent configures it (`packages/coding-agent/src/core/http/http-dispatcher.ts`: proxies,
 idle timeouts, connection attempts, the error listener); a `fetch` over `node:https` was ruled out for it.
 **Not done:** narrower SDK imports (no saving: each client constructs every resource); nycode-ai without the SDKs (500 to
 700 lines for −1 to −6 MiB); a shared process making all provider requests (each turn would carry the whole context,

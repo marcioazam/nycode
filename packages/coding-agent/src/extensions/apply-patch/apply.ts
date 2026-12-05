@@ -4,8 +4,8 @@
 import { mkdir, readFile, stat, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { TextDecoder } from "node:util";
-import type { FileStamp } from "../../core/tools/file-read-state.ts";
-import { atomicWriteFile } from "../../utils/atomic-write.ts";
+import type { FileStamp } from "../../core/tools/read/file-read-state.ts";
+import { atomicWriteFile } from "../../fs/atomic-write.ts";
 import type { ResolvedOp } from "../_shared/patch/calls.ts";
 import { applyChunks } from "./hunks.ts";
 
@@ -93,7 +93,10 @@ export async function commitChanges(changes: FileChange[]): Promise<void> {
 			}
 		}
 	} catch (error) {
-		for (const step of undo.reverse()) await step().catch(() => {});
+		for (const step of undo.reverse()) {
+			// Best-effort rollback: preserve the original write failure.
+			await step().catch(() => {});
+		}
 		throw error;
 	}
 }

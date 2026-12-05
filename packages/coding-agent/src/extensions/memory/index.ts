@@ -8,23 +8,23 @@
  * memories through the memory tool (save / read / delete / list).
  */
 
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Type } from "typebox";
+import { isBareMode } from "../../cli/args/bare-mode.ts";
 import { getAgentDir } from "../../config.ts";
 import { StringEnum } from "../../core/extensions/nycode-ai-extension-view.ts";
 import type { ExtensionAPI, ExtensionCommandContext } from "../../core/extensions/types.ts";
 import { scanBlockMessage, scanMemoryContent } from "../../core/memory/content-scanner.ts";
 import { redactPrivate, sectionOf } from "../../core/memory/fts-index.ts";
 import { readStanding, STANDING_FILE, standingCommand, standingPromptText } from "../../core/memory/standing.ts";
-import { SettingsManager } from "../../core/settings-manager.ts";
-import { experimentalEnabled } from "../../core/settings-nycode.ts";
-import { withOrderedFileMutationQueues } from "../../core/tools/file-mutation-queue.ts";
-import { isBareMode } from "../../utils/bare-mode.ts";
-import { escapeSystemReminderTags } from "../../utils/sanitize-invisible.ts";
+import { SettingsManager } from "../../core/settings/settings-manager.ts";
+import { experimentalEnabled } from "../../core/settings/settings-nycode.ts";
+import { withOrderedFileMutationQueues } from "../../core/tools/file-mutation/file-mutation-queue.ts";
+import { spawnProcess } from "../../process/child-process.ts";
+import { escapeSystemReminderTags } from "../../text/sanitize-invisible.ts";
 import { addPromptSection } from "../_shared/commands/prompt-options.ts";
 import { isProjectApprovedSilently } from "../_shared/project/project-approval.ts";
 import { repoRoot } from "../_shared/project/project-root.ts";
@@ -125,7 +125,7 @@ export function autoMemoryEnabled(setting: unknown, env: NodeJS.ProcessEnv): boo
 export function stampModified(content: string, iso: string): string {
 	const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
 	if (!match) return content;
-	const inner = match[1];
+	const inner = match[1] ?? "";
 	const rest = content.slice(match[0].length);
 	const withoutModified = inner
 		.split("\n")
@@ -364,7 +364,7 @@ export function upsertIndexLine(index: string, name: string, description: string
 	// One line per memory: a newline in the description would break line-based matching.
 	const line = `${entryPrefix(name)} ${description.replace(/\s+/g, " ").trim()}`;
 	const lines = index.split("\n").filter((l) => l.trim().length > 0 && !l.startsWith(entryPrefix(name)));
-	if (lines.length === 0 || !lines[0].startsWith("#")) lines.unshift("# Memory index");
+	if (!lines[0]?.startsWith("#")) lines.unshift("# Memory index");
 	lines.push(line);
 	return `${lines.join("\n")}\n`;
 }
@@ -737,6 +737,23 @@ function pickerEntry({ label, file }: { label: string; file: string }): string {
 	return `${label}: ${file}`;
 }
 
+// Windows editor words split on whitespace outside double quotes; backslashes are literal (unlike POSIX shlex).
+function windowsEditorCommandWords(command: string): string[] {
+	const words: string[] = [];
+	let word = "";
+	let inQuotes = false;
+	for (const ch of command) {
+		if (ch === '"') inQuotes = !inQuotes;
+		else if (!inQuotes && /\s/.test(ch) && word !== "") {
+			words.push(word);
+			word = "";
+		} else if (inQuotes || !/\s/.test(ch)) word += ch;
+	}
+	if (inQuotes) return command.split(" ");
+	if (word !== "") words.push(word);
+	return words;
+}
+
 /**
  * /memory edit: open a memory file in the user's editor, as Claude does. The editor gets the
  * terminal (Nycode's TUI stopped and restarted around it, as Nycode's own external editor does) and
@@ -771,11 +788,10 @@ async function editMemoryFile(ctx: ExtensionCommandContext, store: string): Prom
 			tui.requestRender(true);
 			done(exit);
 		};
-		const [editor, ...editorArgs] = command.split(" ");
-		// nosemgrep: javascript.lang.security.audit.spawn-shell-true.spawn-shell-true -- the editor comes from the user's own $VISUAL/$EDITOR; the shell is only used on win32, as in modes/interactive/external-editor.ts
-		const child = spawn(editor, [...editorArgs, picked.file], {
+		const words = process.platform === "win32" ? windowsEditorCommandWords(command) : command.split(" ");
+		const [editor = "", ...editorArgs] = words;
+		const child = spawnProcess(editor, [...editorArgs, picked.file], {
 			stdio: "inherit",
-			shell: process.platform === "win32",
 		});
 		child.on("error", () => finish(null));
 		child.on("close", (exit) => finish(exit));

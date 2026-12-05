@@ -46,7 +46,9 @@ export function readPage(dir: string, url: string, now = Date.now()): string | u
 		const named = fs.lstatSync(file);
 		// The file read must be the one the path names now: a swap between open and check is refused.
 		if (!opened.isFile() || opened.dev !== named.dev || opened.ino !== named.ino) return undefined;
-		const entry = JSON.parse(fs.readFileSync(fd, "utf8")) as Partial<Entry>;
+		const parsed: unknown = JSON.parse(fs.readFileSync(fd, "utf8"));
+		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+		const entry = parsed as Partial<Entry>;
 		if (entry.url !== url || typeof entry.text !== "string" || typeof entry.expires !== "number") return undefined;
 		return entry.expires > now ? entry.text : undefined;
 	} catch {
@@ -63,26 +65,31 @@ export function writePage(dir: string, url: string, text: string, ttlMs: number,
 	const flags = fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW;
 	const fd = fs.openSync(tmp, flags, 0o600);
 	try {
-		fs.writeSync(fd, JSON.stringify({ url, expires: now + ttlMs, text } satisfies Entry));
-		fs.fsyncSync(fd);
-	} finally {
-		fs.closeSync(fd);
+		try {
+			fs.writeSync(fd, JSON.stringify({ url, expires: now + ttlMs, text } satisfies Entry));
+			fs.fsyncSync(fd);
+		} finally {
+			fs.closeSync(fd);
+		}
+		fs.renameSync(tmp, file);
+	} catch (err) {
+		fs.rmSync(tmp, { force: true });
+		throw err;
 	}
-	fs.renameSync(tmp, file);
 	trim(dir, ttlMs, now);
 }
 
 /** Drops expired entries (written more than `ttlMs` ago), then the oldest until the cache fits its bounds. */
 function trim(dir: string, ttlMs: number, now: number): void {
-	const entries = fs
-		.readdirSync(dir)
-		.filter((name) => name.endsWith(".json"))
-		.map((name) => {
-			const file = path.join(dir, name);
-			const stat = fs.lstatSync(file);
-			return { file, size: stat.size, mtime: stat.mtimeMs };
-		})
-		.sort((a, b) => b.mtime - a.mtime);
+	const entries: Array<{ file: string; size: number; mtime: number }> = [];
+	for (const name of fs.readdirSync(dir)) {
+		if (!name.endsWith(".json")) continue;
+		const file = path.join(dir, name);
+		const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+		if (!stat || !stat.isFile()) continue;
+		entries.push({ file, size: stat.size, mtime: stat.mtimeMs });
+	}
+	entries.sort((a, b) => b.mtime - a.mtime);
 	let bytes = 0;
 	entries.forEach((entry, index) => {
 		bytes += entry.size;
@@ -93,8 +100,10 @@ function trim(dir: string, ttlMs: number, now: number): void {
 
 /** A slice of `text`: from `offset`, or from the first match of `find` (case-insensitive), `limit` chars long. */
 export function slicePage(text: string, options: { offset?: number; limit?: number; find?: string }): PageSlice {
-	const limit = Math.max(1, Math.floor(options.limit ?? DEFAULT_SLICE_CHARS));
-	let start = Math.max(0, Math.floor(options.offset ?? 0));
+	const rawLimit = options.limit ?? DEFAULT_SLICE_CHARS;
+	const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.floor(rawLimit)) : DEFAULT_SLICE_CHARS;
+	const rawOffset = options.offset ?? 0;
+	let start = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
 	if (options.find) {
 		const at = text.toLowerCase().indexOf(options.find.toLowerCase(), start);
 		if (at === -1) return { slice: "", totalChars: text.length };

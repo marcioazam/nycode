@@ -1,11 +1,14 @@
 """Per-arm and paired aggregation, flags per run and the CLI, on tiny synthetic rounds."""
 
+import glob
 import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from bench import stats
-from bench.metrics import summary
+from bench.metrics import summary, trace
 from bench.metrics.test_trace import p_asst, p_call, p_res, pi_text, text, with_usage
 
 
@@ -91,6 +94,56 @@ def test_arm_aggregates(tmp_path: Path) -> None:
     assert ny["tool_calls"] == 4 and ny["tool_err_rate"] == 1.0
     assert ny["cost_p90"] > 0.1 and ny["timeouts"] == 0 and ny["overruns"] == 0
     assert out["arms"]["pi-vanilla@m"]["pass_k"] == 0.5
+
+
+def test_tokens_per_solved_counts_only_runs_with_tokens(tmp_path: Path) -> None:
+    """U14B-002: a solved run with no token record must not dilute the tokens of the runs that have one."""
+    d = make_round(
+        tmp_path,
+        "nycode",
+        [run("t1", 0, True), run("t2", 0, True, tokens=None)],
+        {},
+    )
+    arm = summary.compute([d])["arms"]["nycode@m"]
+    assert (arm["solved"], arm["runs_with_tokens"]) == (2, 1)
+    assert (
+        arm["tokens_per_solved"] == 105
+    )  # 10 + 5 + 80 + 10 of the one solved run that has tokens
+
+
+def test_boot_needs_only_the_agent_start_of_the_harbor_window(tmp_path: Path) -> None:
+    """U14B-024: a result.json with `started_at` but no `finished_at` dropped the start, and with it boot."""
+    (tmp_path / "result.json").write_text(
+        json.dumps({"agent_execution": {"started_at": "1970-01-01T00:00:03Z"}})
+    )
+    tr = trace.parse(pi_text(p_asst([text("x")], ts=5000, dur=1000)))
+    assert summary._speed({"logs": {"trial": tmp_path}}, tr)["boot"] == 2.0
+    assert (
+        summary._speed({"logs": {"trial": tmp_path / "none"}}, tr).get("boot") is None
+    )
+
+
+def test_claude_session_file_is_chosen_in_sorted_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """U14B-024: the first of several session files decided the speed, in whatever order glob listed them."""
+    (tmp_path / "result.json").write_text(
+        json.dumps({"agent_execution": {"started_at": "1970-01-01T00:00:01Z"}})
+    )
+    folder = tmp_path / "agent/sessions/projects/p"
+    folder.mkdir(parents=True)
+    for name, reply in (("a.jsonl", 4), ("b.jsonl", 10)):
+        rows: list[dict[str, Any]] = [
+            {"type": "api-request", "timestamp": "1970-01-01T00:00:02Z"},
+            {"type": "assistant", "timestamp": f"1970-01-01T00:00:{reply:02d}Z", "message": {"id": "m", "content": []}},
+        ]  # fmt: skip
+        (folder / name).write_text(pi_text(*rows))
+    real = glob.glob
+    monkeypatch.setattr(
+        glob, "glob", lambda pattern: sorted(real(pattern), reverse=True)
+    )
+    speed = summary._speed({"logs": {"trial": tmp_path}}, trace.Trace())
+    assert speed["model_s"] == 2.0  # a.jsonl: request at 2 s, reply at 4 s
 
 
 def test_paired_vs_reference(tmp_path: Path) -> None:

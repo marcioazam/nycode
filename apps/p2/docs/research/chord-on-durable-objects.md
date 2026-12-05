@@ -815,7 +815,7 @@ to the authoritative decisions.
 | Revision assumes one coordinator | Allow immutable builds plus platform rollout status |
 
 **[Repo]** Durable already avoids cache-expiry timers where timers
-cannot be unreferenced (`harness/scheduler.ts` and
+cannot be unreferenced (`harness/scheduling/` and
 `session/session.ts`). Its document retention can sweep on commits
 instead. Chord's proposed one-timer keyed-document eviction should
 similarly be a policy, not a mandatory background wake-up. Whole

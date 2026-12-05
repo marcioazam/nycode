@@ -1,6 +1,8 @@
 import type { ElicitationCreateParams, ElicitationResult } from "@nycode/mcp";
+import { openBrowser } from "../../../browser/open-browser.ts";
 import type { ExtensionContext } from "../../../core/extensions/types.ts";
-import { openBrowser } from "../../../utils/open-browser.ts";
+import { sanitizarTextoPlano } from "../../_shared/ui/a11y.ts";
+import { isRecord } from "../../_shared/util/values.ts";
 
 export const MAX_ELICITATION_URL_LENGTH = 8_000;
 
@@ -54,8 +56,22 @@ export interface HandleElicitationOptions {
 	readonly signal?: AbortSignal;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
+const safeLine = (text: string): string => sanitizarTextoPlano(text).replace(/[\t\n]+/g, " ");
+
+function sanitizeEnumChoices(values: readonly string[]): { labels: string[]; labelToValue: Map<string, string> } {
+	const labels: string[] = [];
+	const labelToValue = new Map<string, string>();
+	for (const raw of values) {
+		const base = safeLine(raw);
+		let label = base;
+		let suffix = 2;
+		while (labelToValue.has(label)) {
+			label = `${base} (${suffix++})`;
+		}
+		labels.push(label);
+		labelToValue.set(label, raw);
+	}
+	return { labels, labelToValue };
 }
 
 async function promptFormFields(
@@ -64,9 +80,9 @@ async function promptFormFields(
 	ctx: ExtensionContext,
 	signal: AbortSignal | undefined,
 ): Promise<ElicitationResult> {
-	const banner = `[MCP: ${serverName}] ${params.message}`;
-	const schema = isPlainObject(params.requestedSchema) ? params.requestedSchema : undefined;
-	const props = schema && isPlainObject(schema.properties) ? schema.properties : undefined;
+	const banner = `[MCP: ${safeLine(serverName)}] ${sanitizarTextoPlano(params.message)}`;
+	const schema = isRecord(params.requestedSchema) ? params.requestedSchema : undefined;
+	const props = schema && isRecord(schema.properties) ? schema.properties : undefined;
 	const entries = props ? Object.entries(props) : [];
 
 	if (entries.length === 0) {
@@ -77,26 +93,30 @@ async function promptFormFields(
 	const content: Record<string, unknown> = {};
 	for (const [key, rawField] of entries) {
 		if (signal?.aborted) return { action: "cancel" };
-		const field = isPlainObject(rawField) ? rawField : {};
-		const title = typeof field.title === "string" ? field.title : key;
-		const desc = typeof field.description === "string" ? field.description : "";
+		const field = isRecord(rawField) ? rawField : {};
+		const safeKey = safeLine(key);
+		const title = typeof field.title === "string" ? safeLine(field.title) : safeKey;
+		const desc = typeof field.description === "string" ? sanitizarTextoPlano(field.description) : "";
 		const promptLabel = desc ? `${banner}\n${title} — ${desc}` : `${banner}\n${title}`;
 
 		if (field.type === "boolean") {
-			content[key] = await ctx.ui.confirm(promptLabel, key);
+			content[key] = await ctx.ui.confirm(promptLabel, safeKey);
 			continue;
 		}
-		if (Array.isArray(field.enum) && field.enum.every((v) => typeof v === "string")) {
-			const choice = await ctx.ui.select(promptLabel, field.enum as string[]);
+		if (Array.isArray(field.enum) && field.enum.every((v): v is string => typeof v === "string")) {
+			const { labels, labelToValue } = sanitizeEnumChoices(field.enum);
+			const choice = await ctx.ui.select(promptLabel, labels);
 			if (choice === undefined) return { action: "cancel" };
-			content[key] = choice;
+			content[key] = labelToValue.get(choice) ?? choice;
 			continue;
 		}
-		const placeholder = field.default !== undefined ? String(field.default) : "";
-		const value = await ctx.ui.input(promptLabel, placeholder, { signal });
+		const placeholder = field.default !== undefined ? safeLine(String(field.default)) : "";
+		const value = await ctx.ui.input(promptLabel, placeholder, signal !== undefined ? { signal } : undefined);
 		if (value === undefined) return { action: "cancel" };
 		if (field.type === "number" || field.type === "integer") {
-			const num = Number(value.trim());
+			const trimmed = value.trim();
+			if (trimmed.length === 0) return { action: "cancel" };
+			const num = Number(trimmed);
 			if (!Number.isFinite(num)) return { action: "cancel" };
 			content[key] = field.type === "integer" ? Math.trunc(num) : num;
 		} else {
@@ -141,8 +161,8 @@ export async function handleElicitation(
 		const validated = validateElicitationUrl(params.url);
 		if (!validated.ok) return finish({ action: "decline" });
 		const approved = await ctx.ui.confirm(
-			`MCP server "${serverName}" wants to open a URL`,
-			`${params.message}\n\nDomain: ${validated.domain}\nURL: ${validated.url.href}`,
+			`MCP server "${safeLine(serverName)}" wants to open a URL`,
+			`${sanitizarTextoPlano(params.message)}\n\nDomain: ${safeLine(validated.domain)}\nURL: ${safeLine(validated.url.href)}`,
 		);
 		if (!approved) return finish({ action: "decline" });
 		(options.openUrl ?? openBrowser)(validated.url.href);

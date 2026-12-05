@@ -1,9 +1,9 @@
 // Path resolution of a patch and the per-file `edit`/`write` calls it stands for: the permission gate and the
 // PreToolUse/PostToolUse hooks cannot see inside a patch, so they judge each of these instead.
 
-import { realpath } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import { resolveToCwd } from "../../../core/tools/path-utils.ts";
+import { lstat, readlink, realpath } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { resolveToCwd } from "../../../core/tools/path-resolution.ts";
 import { type PatchOp, parsePatch } from "./parser.ts";
 
 /** A patch operation with its paths resolved to absolute ones; `display` paths are as the patch wrote them. */
@@ -37,13 +37,29 @@ export async function resolveOp(op: PatchOp, cwd: string, realCwd: string): Prom
 	return { op, abs: await inside(op.path), moveAbs };
 }
 
-/** `abs` with its nearest existing ancestor resolved through symlinks; the rest, not created yet, stays as written. */
-export async function canonical(abs: string): Promise<string> {
+const MAX_SYMLINK_HOPS = 40;
+
+/** `abs` with its nearest existing ancestor resolved through symlinks; dangling symlinks are followed
+ * up to a hop limit so a link targeting a missing path outside `cwd` cannot bypass confinement. */
+export async function canonical(abs: string, depth = 0): Promise<string> {
+	if (depth > MAX_SYMLINK_HOPS) {
+		throw new Error(`Too many levels of symbolic links while resolving "${abs}"`);
+	}
 	try {
 		return await realpath(abs);
 	} catch {
+		let linkTarget: string | undefined;
+		try {
+			const stat = await lstat(abs);
+			if (stat.isSymbolicLink()) linkTarget = await readlink(abs);
+		} catch {
+			// Path does not exist even as a dangling symlink; resolve its parent instead.
+		}
+		if (linkTarget !== undefined) {
+			return await canonical(resolve(dirname(abs), linkTarget), depth + 1);
+		}
 		const parent = dirname(abs);
-		return parent === abs ? abs : join(await canonical(parent), basename(abs));
+		return parent === abs ? abs : join(await canonical(parent, depth), basename(abs));
 	}
 }
 

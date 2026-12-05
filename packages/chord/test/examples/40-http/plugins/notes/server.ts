@@ -17,10 +17,10 @@ export default defineFacet((_host, self) =>
 					body: `<h1>Notes</h1><script nonce="${request.nonce}">console.log("hi")</script>`,
 				}),
 			},
-			// `:name` is one path segment, decoded.
+			// `:name` is one path segment, decoded; a handler of this route runs only once it was captured.
 			"GET /notes/:name": {
 				public: true,
-				handler: async (request) => ({ kind: "json", value: { note: request.params.name } }),
+				handler: async (request) => ({ kind: "json", value: { note: request.params.name! } }),
 			},
 			// A file of this plugin, saved under its name, with ranges.
 			"GET /notes/:name/download": {

@@ -1,0 +1,27 @@
+# L01A batch tools: packages/coding-agent/src/core layout (move only)
+packages/coding-agent/src/core/tools/bash.ts	packages/coding-agent/src/core/tools/shell/bash.ts
+packages/coding-agent/src/core/tools/bash-exit.ts	packages/coding-agent/src/core/tools/shell/bash-exit.ts
+packages/coding-agent/src/core/tools/bash-exit-semantics.ts	packages/coding-agent/src/core/tools/shell/bash-exit-semantics.ts
+packages/coding-agent/src/core/tools/bash-timeout.ts	packages/coding-agent/src/core/tools/shell/bash-timeout.ts
+packages/coding-agent/src/core/tools/output-accumulator.ts	packages/coding-agent/src/core/tools/shell/output-accumulator.ts
+packages/coding-agent/src/core/tools/powershell.ts	packages/coding-agent/src/core/tools/shell/powershell.ts
+packages/coding-agent/src/core/bash-minimizer.ts	packages/coding-agent/src/core/tools/shell/bash-minimizer.ts
+packages/coding-agent/src/core/tools/edit.ts	packages/coding-agent/src/core/tools/file-mutation/edit.ts
+packages/coding-agent/src/core/tools/edit-diff.ts	packages/coding-agent/src/core/tools/file-mutation/edit-diff.ts
+packages/coding-agent/src/core/tools/edit-line-prefix.ts	packages/coding-agent/src/core/tools/file-mutation/edit-line-prefix.ts
+packages/coding-agent/src/core/tools/edit-miss-hint.ts	packages/coding-agent/src/core/tools/file-mutation/edit-miss-hint.ts
+packages/coding-agent/src/core/tools/write.ts	packages/coding-agent/src/core/tools/file-mutation/write.ts
+packages/coding-agent/src/core/tools/atomic-write.ts	packages/coding-agent/src/core/tools/file-mutation/atomic-write.ts
+packages/coding-agent/src/core/tools/file-mutation-queue.ts	packages/coding-agent/src/core/tools/file-mutation/file-mutation-queue.ts
+packages/coding-agent/src/core/tools/read.ts	packages/coding-agent/src/core/tools/read/read.ts
+packages/coding-agent/src/core/tools/read-pdf.ts	packages/coding-agent/src/core/tools/read/read-pdf.ts
+packages/coding-agent/src/core/tools/file-read-state.ts	packages/coding-agent/src/core/tools/read/file-read-state.ts
+packages/coding-agent/src/core/tools/find.ts	packages/coding-agent/src/core/tools/search/find.ts
+packages/coding-agent/src/core/tools/grep.ts	packages/coding-agent/src/core/tools/search/grep.ts
+packages/coding-agent/src/core/tools/ls.ts	packages/coding-agent/src/core/tools/search/ls.ts
+packages/coding-agent/src/core/tools/path-utils.ts	packages/coding-agent/src/core/tools/path-resolution.ts
+packages/coding-agent/src/core/tools/render-utils.ts	packages/coding-agent/src/core/tools/renderers/format.ts
+packages/coding-agent/src/core/tools/renderers/find.ts	packages/coding-agent/src/core/tools/renderers/search/find.ts
+packages/coding-agent/src/core/tools/renderers/grep.ts	packages/coding-agent/src/core/tools/renderers/search/grep.ts
+packages/coding-agent/src/core/tools/renderers/ls.ts	packages/coding-agent/src/core/tools/renderers/search/ls.ts
+packages/coding-agent/src/core/session-wiring/tool-aliases.ts	packages/coding-agent/src/core/tools/tool-aliases.ts

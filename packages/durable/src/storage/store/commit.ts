@@ -23,15 +23,9 @@ import {
 import type { Context } from "@nycode/chord/context";
 import type { JsonValue } from "@nycode/chord/json";
 import { StorageRequestError } from "../../errors.ts";
-import type {
-	DocumentContent,
-	DocumentCopySource,
-	DocumentCreate,
-	DocumentId,
-	Id,
-	JsonObject,
-	StorageWrite,
-} from "../../types.ts";
+import { idFromNumber } from "../../ids.ts";
+import type { DocumentCreate, DocumentId, Id, JsonObject } from "../../types.ts";
+import type { DocumentContent, DocumentCopySource, StorageWrite } from "../types.ts";
 import { addressOf, durableRecord, engineRecord, readAt } from "./documents.ts";
 import { conversationRow, entryRow, submissionRow, taskRow } from "./tables.ts";
 
@@ -120,8 +114,9 @@ export class DurableCommit implements SeriesCommit, StagedWrite {
 	 */
 	async #resolveCopies(step: Step): Promise<void> {
 		for (const [id, action] of this.#actions) {
-			const source = action.copy;
-			if (source === undefined) continue;
+			const { copy: source, create } = action;
+			// Staging sets a copy's creation with its source.
+			if (source === undefined || create === undefined) continue;
 			if (this.#actions.has(source.id)) throw new Error(`Document copy ${id} source is changed in the copy batch`);
 			try {
 				const read = await readAt(step, source.id, source.at, this.#owner);
@@ -130,7 +125,6 @@ export class DurableCommit implements SeriesCommit, StagedWrite {
 				}
 				const stored = read.document;
 				if (stored === undefined) throw new Error(`Fork source document ${source.id} cannot be read`);
-				const create = action.create!;
 				if (
 					stored.record.scope.kind !== "conversation" ||
 					create.scope.kind !== "conversation" ||
@@ -151,7 +145,9 @@ export class DurableCommit implements SeriesCommit, StagedWrite {
 	/** The commit's writes, after its `check` in the same step. */
 	async apply(step: Step): Promise<readonly StoreWrite[]> {
 		const recorded: StoreWrite[] = [];
-		const { claimed, existing } = this.#checked!;
+		const checked = this.#checked;
+		if (checked === undefined) throw new Error("DurableCommit.apply() runs after its check()");
+		const { claimed, existing } = checked;
 		for (const write of this.#rows) {
 			if (claimed.get(write.id) === undefined) recorded.push(await this.#claim(step, write.id, write.type));
 			claimed.set(write.id, write.type);
@@ -159,11 +155,16 @@ export class DurableCommit implements SeriesCommit, StagedWrite {
 			recorded.push(await write.table.put(step, write.row, stamp));
 		}
 		// Existing documents first: a retirement frees its address before a creation of this commit takes it.
-		for (const [id, record] of existing) recorded.push(...(await this.#change(step, record, this.#actions.get(id)!)));
+		for (const [id, action] of this.#actions) {
+			const record = existing.get(id);
+			if (record !== undefined) recorded.push(...(await this.#change(step, record, action)));
+		}
 		for (const [id, action] of this.#actions) {
 			if (action.create === undefined) continue;
+			// Staging gives a creation its base; `check` gives a copy its source's.
+			if (action.base === undefined) throw new Error(`Document ${id} has no base`);
 			recorded.push(await this.#claim(step, id, "document"));
-			recorded.push(await this.#create(step, action.create, action.base!, action.retire));
+			recorded.push(await this.#create(step, action.create, action.base, action.retire));
 		}
 		return recorded;
 	}
@@ -279,13 +280,13 @@ export class DurableCommit implements SeriesCommit, StagedWrite {
 			if (action.create !== undefined) continue;
 			const stored = await readDocument(step, id);
 			const record = stored === undefined ? undefined : durableRecord(stored, this.#owner);
-			if (record === undefined) throw new Error(`Unknown document: ${id}`);
+			if (stored === undefined || record === undefined) throw new Error(`Unknown document: ${id}`);
 			if (record.retiredAt !== undefined) throw new Error(`Document ${id} is retired`);
 			const content = action.content?.content;
-			if (content?.kind === "delta" && content.version !== stored!.version) {
+			if (content?.kind === "delta" && content.version !== stored.version) {
 				throw new Error(`Document ${id} version transition requires a base`);
 			}
-			existing.set(id, stored!);
+			existing.set(id, stored);
 		}
 		/** Per address a live creation takes: its live incarnations after the commit so far. */
 		const live = new Map<string, number>();
@@ -297,7 +298,10 @@ export class DurableCommit implements SeriesCommit, StagedWrite {
 			if (count === undefined) {
 				// The incarnation live there now counts unless this commit retires it.
 				const current = await findDocument(step, address);
-				count = current === undefined || this.#actions.get(current.id as DocumentId)?.retire === true ? 0 : 1;
+				count =
+					current === undefined || this.#actions.get(idFromNumber<DocumentId>(current.id))?.retire === true
+						? 0
+						: 1;
 			}
 			if (++count > 1) throw new Error("Document address already has a current incarnation");
 			live.set(key, count);

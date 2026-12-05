@@ -27,11 +27,17 @@ type Target =
 /** The structured target a read path names, or undefined for an ordinary file. */
 export function parseStructuredPath(path: string): Target | undefined {
 	const sqlite = /^(.+\.(?:sqlite3?|db))(?::([A-Za-z_][\w$]*))?$/i.exec(path);
-	if (sqlite) return { kind: "sqlite", file: sqlite[1], table: sqlite[2] };
+	if (sqlite?.[1]) {
+		return { kind: "sqlite", file: sqlite[1], ...(sqlite[2] === undefined ? {} : { table: sqlite[2] }) };
+	}
 	const json = /^(.+\.json)(?:\?q=(.*))?$/i.exec(path);
-	if (json) return { kind: "json", file: json[1], query: json[2] };
+	if (json?.[1]) {
+		return { kind: "json", file: json[1], ...(json[2] === undefined ? {} : { query: json[2] }) };
+	}
 	const archive = /^(.+\.(?:zip|tar|tgz|tar\.gz))(?::(.+))?$/i.exec(path);
-	if (archive) return { kind: "archive", file: archive[1], member: archive[2] };
+	if (archive?.[1]) {
+		return { kind: "archive", file: archive[1], ...(archive[2] === undefined ? {} : { member: archive[2] }) };
+	}
 	return undefined;
 }
 

@@ -8,7 +8,7 @@ import {
 	samePrincipal,
 } from "../../src/data/internal.ts";
 import { isJsonValue } from "../../src/json.ts";
-import { counted, expectCollected, metered } from "../support.ts";
+import { counted, expectCollected, metered } from "../support/observation.ts";
 
 describe("canonicalJson", () => {
 	it("sorts object keys and writes -0 as 0", () => {

@@ -1,16 +1,9 @@
-import { clampThinkingLevel } from "../models.ts";
-import type {
-	Api,
-	Model,
-	ModelThinkingLevel,
-	SamplingParams,
-	SimpleStreamOptions,
-	StreamOptions,
-	ThinkingBudgets,
-	ThinkingLevel,
-	TranscriptContext,
-} from "../types.ts";
-import { estimateContextTokens } from "../utils/estimate.ts";
+import { clampThinkingLevel } from "../models/models.ts";
+import type { ModelThinkingLevel, ThinkingLevel } from "../providers/models/model-schema.ts";
+import type { Api, Model } from "../types/model-types.ts";
+import type { SamplingParams, SimpleStreamOptions, StreamOptions, ThinkingBudgets } from "../types/request-options.ts";
+import type { TranscriptContext } from "../types/tools-and-context.ts";
+import { estimateContextTokens } from "../utils/usage/estimate.ts";
 
 const CONTEXT_SAFETY_TOKENS = 4096;
 // OpenRouter counts the input with its own tokenizer and rejects input + max_tokens above the
@@ -80,54 +73,48 @@ export function buildBaseOptions(
 	options?: SimpleStreamOptions,
 	apiKey?: string,
 ): StreamOptions {
-	const samplingParams = resolveSamplingParams(model, options?.reasoning ?? "off", options?.samplingParams);
+	const simpleOptions: SimpleStreamOptions = options ?? {};
+	// The simple-only fields are consumed by each adapter itself and are not part of StreamOptions. Rest keeps an
+	// absent key absent, which `exactOptionalPropertyTypes` and later spreads over defaults depend on.
+	const {
+		toolChoice: _toolChoice,
+		reasoning,
+		deferred: _deferred,
+		thinkingBudgets: _thinkingBudgets,
+		fallbackModels: _fallbackModels,
+		contextManagement: _contextManagement,
+		...streamOptions
+	} = simpleOptions;
+	const samplingParams = resolveSamplingParams(model, reasoning ?? "off", simpleOptions.samplingParams);
+	const resolvedApiKey = apiKey || simpleOptions.apiKey;
 	return {
-		temperature: options?.temperature,
-		samplingParams,
-		maxTokens: fitOutputTokensToContextWindow(model, context, options?.maxTokens ?? model.maxTokens).maxTokens,
-		signal: options?.signal,
-		telemetry: options?.telemetry,
-		apiKey: apiKey || options?.apiKey,
-		fetch: options?.fetch,
-		transport: options?.transport,
-		cacheRetention: options?.cacheRetention,
-		sessionId: options?.sessionId,
-		disableContinuation: options?.disableContinuation,
-		headers: options?.headers,
-		identity: options?.identity,
-		onPayload: options?.onPayload,
-		onResponse: options?.onResponse,
-		onProviderStreamEvent: options?.onProviderStreamEvent,
-		timeoutMs: options?.timeoutMs,
-		websocketConnectTimeoutMs: options?.websocketConnectTimeoutMs,
-		maxRetries: options?.maxRetries,
-		maxRetryDelayMs: options?.maxRetryDelayMs,
-		onUnauthorized: options?.onUnauthorized,
-		metadata: options?.metadata,
-		outputSchema: options?.outputSchema,
-		textVerbosity: options?.textVerbosity,
-		env: options?.env,
+		...streamOptions,
+		...(samplingParams === undefined ? {} : { samplingParams }),
+		maxTokens: fitOutputTokensToContextWindow(model, context, simpleOptions.maxTokens ?? model.maxTokens).maxTokens,
+		...(resolvedApiKey === undefined ? {} : { apiKey: resolvedApiKey }),
 	};
 }
 
 /** Tokens always left for the answer when a thinking budget shares the response ceiling. */
 export const MIN_ANSWER_TOKENS = 1024;
 
-export const DEFAULT_THINKING_BUDGETS: ThinkingBudgets = {
+export const DEFAULT_THINKING_BUDGETS: Required<ThinkingBudgets> = {
 	minimal: 1024,
 	low: 2048,
 	medium: 8192,
 	high: 16384,
 };
 
+export function clampReasoning(effort: ThinkingLevel): Exclude<ThinkingLevel, "xhigh" | "max">;
+export function clampReasoning(effort: ThinkingLevel | undefined): Exclude<ThinkingLevel, "xhigh" | "max"> | undefined;
 export function clampReasoning(effort: ThinkingLevel | undefined): Exclude<ThinkingLevel, "xhigh" | "max"> | undefined {
 	return effort === "xhigh" || effort === "max" ? "high" : effort;
 }
 
 export function thinkingBudgetForLevel(reasoningLevel: ThinkingLevel, customBudgets?: ThinkingBudgets): number {
-	const budgets = { ...DEFAULT_THINKING_BUDGETS, ...customBudgets };
-	const level = clampReasoning(reasoningLevel)!;
-	return budgets[level]!;
+	const level = clampReasoning(reasoningLevel);
+	// `??` and not a spread: a custom level explicitly set to undefined falls back to its default.
+	return customBudgets?.[level] ?? DEFAULT_THINKING_BUDGETS[level];
 }
 
 /** Cap a thinking budget so at least MIN_ANSWER_TOKENS remain under a shared response ceiling. */

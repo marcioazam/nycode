@@ -4,21 +4,21 @@ import { getEventListeners } from "node:events";
 import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context, withAbortSignal, withCancel } from "../../src/context/index.ts";
 import { int, local, method, str } from "../../src/contracts/index.ts";
-import type { FollowObserver } from "../../src/host/follow.ts";
 import { createHost, defineFacet, type Native } from "../../src/host/index.ts";
-import { ChordObject } from "../../src/host/object.ts";
+import type { FollowObserver } from "../../src/host/object/follow/follow.ts";
+import { ChordObject } from "../../src/host/object/object.ts";
 import { defineRegistry, type Registry } from "../../src/registries/index.ts";
 import type { NativeWatchCall, WatchEnd } from "../../src/watch.ts";
+import { loadedPlugins } from "../support/hosts.ts";
 import {
 	expectCollected,
 	failures,
 	flushed,
 	instancesOf,
-	loadedPlugins,
 	metered,
 	rejection,
 	settledHeap,
-} from "../support.ts";
+} from "../support/observation.ts";
 
 const objects = instancesOf(ChordObject, "attempt");
 

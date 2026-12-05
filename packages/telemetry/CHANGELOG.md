@@ -7,6 +7,19 @@
 - Added OTLP/HTTP JSON serializers (`toOtlpTraces`, `toOtlpMetrics`, `toOtlpLogs`, `parseOtelResourceAttributes`, `parseOtelHeaders`) re-exported from `@nycode/telemetry/render`
 - Operational span attributes for retry, skill invocation and sandbox outcome (`createRetrySpanAttributes`, `createSkillInvocationAttributes`, `createSandboxOutcomeAttributes`) plus `OPERATIONAL_TELEMETRY_SCHEMA`
 
+### Changed
+
+- `toOtlpMetrics` exports a histogram that has no per-bucket counts (or whose counts do not fit its boundaries) as one `(-inf, +inf)` bucket with no `explicitBounds`, instead of placing the whole count in the overflow bucket of the declared boundaries
+
+### Fixed
+
+- `recordStructuredSpan` no longer drops `http.response.status_code`, `sandbox.exit_code` and other `status`/`exit` code attributes as sensitive; a `code` key is still dropped
+- Operational labels (`createRetrySpanAttributes`, `createSkillInvocationAttributes`, `createSandboxOutcomeAttributes`, `recordStructuredSpan`) strip C1 control characters and are never cut inside a surrogate pair; `recordStructuredSpan` generates an id when the given `id`, `traceId` or `parentId` is empty after sanitization
+- `renderTrace` escapes DEL and C1 control characters in attribute values (JSON escapes only C0), omits attributes whose value is `undefined`, and renders the spans of a parent cycle instead of dropping them
+- OTLP serializers keep the microsecond resolution of times instead of truncating to whole milliseconds, write integers outside the safe range as doubles instead of an exponent-form `intValue`/`asInt`, and write non-finite bucket counts as `0`
+- `InMemoryTelemetryContext.findTraces({ limit: 0 })` returns an empty page instead of throwing
+- `InMemoryTelemetryContext.findTraces` rejects a `cursor` it did not issue (`Invalid trace cursor`) instead of reading `null` as no cursor and other shapes as an empty page
+
 ## [2.0.3] - 2026-11-26
 
 ## [2.0.2] - 2026-11-23

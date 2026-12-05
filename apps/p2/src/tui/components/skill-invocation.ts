@@ -1,4 +1,4 @@
-// Copied from coding-agent interactive/components/skill-invocation-message.ts and core/agent-session.ts
+// Copied from coding-agent interactive/components/messages/skill-invocation-message.ts and core/agent-session/agent-session.ts
 // (`parseSkillBlock`): a user message that invokes a skill (`/skill:name`, p2-tui-port.md 10.8) shows the skill as a
 // collapsed block in the custom-message colors; the user's own text follows as a normal user message.
 import { Box, Container, Markdown, Text } from "@nycode/tui";

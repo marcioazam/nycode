@@ -45,7 +45,7 @@ const glyphGap = (env: Record<string, string | undefined>): string => {
 export interface QuestionView {
 	width: number;
 	question: string;
-	header?: string;
+	header?: string | undefined;
 	options: DisplayOption[];
 	optionIndex: number;
 	editMode: boolean;
@@ -55,17 +55,17 @@ export interface QuestionView {
 	theme: Theme;
 	/** Claude: "You see a countdown for the last 20 seconds." Undefined the rest of
 	 * the idle window, and always when there is no configured timeout at all. */
-	countdownSeconds?: number;
+	countdownSeconds?: number | undefined;
 	/** Batch of questions: tabs in the header and the ←→ footer hint. */
-	batch?: { tabs: Tab[]; current: number };
+	batch?: { tabs: Tab[]; current: number } | undefined;
 	/** `e` toggle: every option's description instead of the focused one's. */
-	expanded?: boolean;
+	expanded?: boolean | undefined;
 	/** What the editor is for; free text when unset. */
-	editKind?: EditKind;
+	editKind?: EditKind | undefined;
 	/** The row of the answer already confirmed (a revisited batch question): green with ✔. */
-	confirmed?: number;
+	confirmed?: number | undefined;
 	/** Collapsed to one line while the user scrolls the transcript; the key that expands it again. */
-	collapsed?: { key: string };
+	collapsed?: { key: string } | undefined;
 }
 
 /** How a focused option's preview is placed: beside the options from 100 columns, under them below that. */
@@ -84,14 +84,13 @@ function previewRows(options: readonly DisplayOption[], index: number, width: nu
 	const panels = options.map((o) =>
 		o.preview ? wrapTextWithAnsi(safeText(o.preview), Math.max(1, width)).slice(0, PREVIEW_MAX_ROWS) : [],
 	);
-	const height = Math.max(...panels.map((p) => p.length));
+	const height = Math.max(0, ...panels.map((p) => p.length));
 	const rows = panels[index] ?? [];
 	return Array.from({ length: height }, (_, r) => rows[r] ?? "");
 }
 
 export function buildQuestionLines(view: QuestionView): string[] {
 	const {
-		width,
 		question,
 		header,
 		options,
@@ -107,6 +106,7 @@ export function buildQuestionLines(view: QuestionView): string[] {
 		editKind = "free",
 		confirmed,
 	} = view;
+	const width = Math.max(0, Math.floor(view.width));
 	const lines: string[] = [];
 	const add = (s: string) => lines.push(truncateToWidth(s, width));
 	if (view.collapsed) {
@@ -152,21 +152,28 @@ export function buildQuestionLines(view: QuestionView): string[] {
 	const parts = options.map((opt) => {
 		const rawLabel = safeLine(opt.label);
 		const m = opt.isOther === true ? null : LABEL_TAG.exec(rawLabel);
-		return { label: opt.isOther === true ? OTHER_LABEL : m ? m[1] : rawLabel, tag: m ? tagOf(m[2]) : "" };
+		const matchedLabel = m?.[1];
+		const matchedTag = m?.[2];
+		return {
+			label: opt.isOther === true ? OTHER_LABEL : (matchedLabel ?? rawLabel),
+			tag: matchedTag !== undefined ? tagOf(matchedTag) : "",
+		};
 	});
 	const anyDescription = options.some((o) => o.description);
 	for (let i = 0; i < options.length; i++) {
 		const opt = options[i];
+		const part = parts[i];
+		if (!opt || !part) continue;
 		const focus = i === optionIndex;
 		const box = multiSelect && opt.isOther !== true && opt.isChat !== true ? checkbox(checked[i]) : "";
 		const edit = opt.isOther === true && editMode && editKind === "free" ? " ✎" : "";
-		const tag = parts[i].tag
-			? parts[i].tag.startsWith("recomendada")
-				? theme.fg("syntaxType", `★ ${parts[i].tag}`)
-				: theme.fg("dim", parts[i].tag)
+		const tag = part.tag
+			? part.tag.startsWith("recomendada")
+				? theme.fg("syntaxType", `★ ${part.tag}`)
+				: theme.fg("dim", part.tag)
 			: "";
 		const done = i === confirmed;
-		const label = `${box}${parts[i].label}${edit}${done ? " ✔" : ""}`;
+		const label = `${box}${part.label}${edit}${done ? " ✔" : ""}`;
 		const tone = done ? "success" : "accent";
 		const head = ` ${focus ? theme.fg(tone, theme.bold(`❯ ${i + 1}`)) : `  ${theme.fg("dim", String(i + 1))}`}  ${focus ? theme.fg(tone, theme.bold(label)) : theme.fg(done ? "success" : "text", label)}`;
 		const left = head;
@@ -177,7 +184,7 @@ export function buildQuestionLines(view: QuestionView): string[] {
 		// Recommended option: system-palette cyan (theme token syntaxType = vars.cyan) on the bluish toolPendingBg across the whole row, focused or not. A reset inside the
 		// row (truncation closes colors) would drop it, so it is reopened.
 		const paint =
-			parts[i].tag.startsWith("recomendada") && typeof theme.bg === "function"
+			part.tag.startsWith("recomendada") && typeof theme.bg === "function"
 				? (x: string) => theme.bg("toolPendingBg", x)
 				: undefined;
 		if (!paint) optionRows.push(row);
@@ -209,21 +216,26 @@ export function buildQuestionLines(view: QuestionView): string[] {
 
 	if (anyDescription && expanded) {
 		for (let i = 0; i < options.length; i++) {
-			if (!options[i].description) continue;
+			const opt = options[i];
+			const part = parts[i];
+			if (!opt?.description || !part) continue;
 			lines.push("");
-			add(` ${theme.fg("accent", parts[i].label)}`);
-			for (const row of wrapped(safeText(options[i].description as string), " ")) lines.push(theme.fg("text", row));
+			add(` ${theme.fg("accent", part.label)}`);
+			for (const row of wrapped(safeText(opt.description), " ")) lines.push(theme.fg("text", row));
 		}
 	} else if (anyDescription) {
 		const panels = options.map((o) => (o.description ? wrapped(safeText(o.description), " ") : []));
-		const height = Math.max(...panels.map((p) => p.length));
+		const height = Math.max(0, ...panels.map((p) => p.length));
 		const name = parts[optionIndex]?.label ?? "";
 		lines.push("");
 		add(
 			` ${theme.fg("dim", "─── ")}${theme.fg("accent", name)} ${theme.fg("dim", "─".repeat(Math.max(0, width - visibleWidth(name) - 7)))}`,
 		);
 		const rows = panels[optionIndex] ?? [];
-		for (let r = 0; r < height; r++) lines.push(r < rows.length ? theme.fg("text", rows[r]) : "");
+		for (let r = 0; r < height; r++) {
+			const row = rows[r];
+			lines.push(row !== undefined ? theme.fg("text", row) : "");
+		}
 	}
 
 	if (editMode) {
@@ -234,7 +246,7 @@ export function buildQuestionLines(view: QuestionView): string[] {
 				editKind === "free" ? " Sua resposta:" : editKind === "note" ? " Nota (opcional):" : " Motivo (opcional):",
 			),
 		);
-		for (const line of editor.render(width - 2)) {
+		for (const line of editor.render(Math.max(1, width - 2))) {
 			add(` ${line}`);
 		}
 	}
@@ -266,8 +278,8 @@ export function buildQuestionLines(view: QuestionView): string[] {
 function optionRow(label: string, mark: "on" | "off" | "pending", theme: Theme): string {
 	const safe = safeLine(label);
 	const m = LABEL_TAG.exec(safe);
-	const text = m ? m[1] : safe;
-	const suffix = m ? `  ${theme.fg("dim", tagOf(m[2]))}` : "";
+	const text = m?.[1] ?? safe;
+	const suffix = m?.[2] !== undefined ? `  ${theme.fg("dim", tagOf(m[2]))}` : "";
 	if (mark === "on") return `  ${theme.fg("success", "●")} ${theme.fg("text", text)}${suffix}`;
 	const tone = mark === "pending" ? "muted" : "dim";
 	return `  ${theme.fg(tone, "○")} ${theme.fg(tone, text)}${suffix}`;
@@ -275,19 +287,19 @@ function optionRow(label: string, mark: "on" | "off" | "pending", theme: Theme):
 
 export interface QuestionView1 {
 	question: string;
-	header?: string;
+	header?: string | undefined;
 	labels: string[];
-	multiSelect?: boolean;
+	multiSelect?: boolean | undefined;
 	/** Undefined while awaiting the answer; null when cancelled. */
-	answer?: string | null;
-	wasCustom?: boolean;
-	timedOut?: boolean;
-	skipped?: boolean;
-	delegated?: boolean;
-	note?: string;
-	pending?: boolean;
-	chat?: boolean;
-	selectedIndices?: number[];
+	answer?: string | null | undefined;
+	wasCustom?: boolean | undefined;
+	timedOut?: boolean | undefined;
+	skipped?: boolean | undefined;
+	delegated?: boolean | undefined;
+	note?: string | undefined;
+	pending?: boolean | undefined;
+	chat?: boolean | undefined;
+	selectedIndices?: number[] | undefined;
 }
 
 /** Result block of one question (variant A): state + icon + title + ANSWER on the header, the question below behind a
@@ -315,13 +327,16 @@ function questionBlock(v: QuestionView1, theme: Theme, expanded: boolean, hint: 
 						: failed
 							? `${theme.fg("warning", "tempo esgotado")} ${theme.fg("dim", "· seguiu sem resposta")}`
 							: theme.fg("success", shown) + (note ? theme.fg("dim", ` · nota: ${note}`) : "");
-	// Sem ícone de estado no chat: a resposta já diz o estado na cor dele; os 2 espaços mantêm o ícone na coluna das tools.
+	// No state icon in chat: the answer color conveys state; two leading spaces align the icon with the tool column.
 	const state = v.answer === undefined ? "" : "  ";
 	const rail = theme.fg("dim", "│");
 	const asked = safeText(v.question)
 		.split("\n")
 		.map((row) => `${rail} ${theme.fg("muted", row)}`);
-	asked[asked.length - 1] += theme.fg("dim", ` · ${hint} ${expanded ? "fecha" : "abre"}`);
+	const lastAsked = asked.at(-1);
+	if (lastAsked !== undefined) {
+		asked[asked.length - 1] = lastAsked + theme.fg("dim", ` · ${hint} ${expanded ? "fecha" : "abre"}`);
+	}
 	const lines = [
 		`${state}${theme.fg("accent", questionGlyph())}${glyphGap(process.env)}${title}  ${outcome}`,
 		...asked,
@@ -334,7 +349,8 @@ function questionBlock(v: QuestionView1, theme: Theme, expanded: boolean, hint: 
 				: matchMultiSelectIndices(v.labels, rawAnswer)
 			: undefined;
 	for (let i = 0; i < v.labels.length; i++) {
-		const label = v.labels[i]!;
+		const label = v.labels[i];
+		if (label === undefined) continue;
 		const hit = failed || v.wasCustom ? false : selectedSet !== undefined ? selectedSet.has(i) : rawAnswer === label;
 		lines.push(`${rail} ${optionRow(label, hit ? "on" : "off", theme).trimStart()}`);
 	}

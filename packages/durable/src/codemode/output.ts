@@ -6,8 +6,10 @@
  * too, with their path next to them, because a script has no other way to hand their bytes on.
  */
 import type { ImageContent, TextContent } from "@nycode/ai";
-import type { CodemodeOutputItem, CodemodeResult } from "@nycode/codemode/portable";
-import { fromBase64 } from "../tools/image-processor.ts";
+import type { JsonValue } from "@nycode/chord/json";
+import type { CodemodeOutcome, CodemodeOutputItem, CodemodeResult } from "@nycode/codemode/portable";
+import type { NestedToolExecutionResult } from "../harness/types.ts";
+import { fromBase64 } from "../tools/image-input/image-processor.ts";
 
 type Item = TextContent | ImageContent;
 
@@ -207,4 +209,36 @@ export async function formatResult(
 		content: [{ type: "text", text: header }, ...content],
 		...(truncated.fullOutputPath === undefined ? {} : { fullOutputPath: truncated.fullOutputPath }),
 	};
+}
+
+/**
+ * What a script gets for a nested call, as in the coding agent. A tool with a schema resolves with its value, also on
+ * an error result that carries one (`bash`'s `{ output, exitCode }` for a nonzero exit); a schema-less tool
+ * resolves with its text output, images left out, as its declaration says. Any other error rejects, with its text: a
+ * schema-less tool's output, else its error diagnostics.
+ */
+export function outcomeOf(name: string, structured: boolean, result: NestedToolExecutionResult): CodemodeOutcome {
+	const value = structured ? result.structuredOutput : textOf(result.structuredOutput);
+	if (!result.isError || (structured && value !== undefined)) return { ok: true, value };
+	const message = structured ? "" : (value as string);
+	const diagnostics = result.diagnostics
+		.filter((diagnostic) => diagnostic.severity === "error")
+		.map((diagnostic) => diagnostic.message)
+		.join("\n");
+	return {
+		ok: false,
+		message: message || diagnostics || `Tool ${name} failed`,
+		...(value === undefined ? {} : { properties: { structuredOutput: value } }),
+	};
+}
+
+/** The text of a schema-less tool's collapsed output: a string, one image, or an array of text and image blocks. */
+function textOf(value: JsonValue | undefined): string {
+	if (typeof value === "string") return value;
+	if (!Array.isArray(value)) return "";
+	return value.flatMap((item) => (isText(item) ? [item.text] : [])).join("\n");
+}
+
+function isText(item: unknown): item is TextContent {
+	return typeof item === "object" && item !== null && (item as TextContent).type === "text";
 }

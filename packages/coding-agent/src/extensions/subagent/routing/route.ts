@@ -79,14 +79,15 @@ export function autoEffort(input: Pick<RouteInput, "agent" | "brief" | "degree">
 	if (input.brief.length < 400) bump(-1, "short-brief");
 	else if (input.brief.length > 6000) bump(1, "long-brief");
 	if (input.degree > 1) bump(-(input.degree - 1), `degree${input.degree}`);
-	return { effort: LADDER[Math.min(LADDER.length - 1, Math.max(0, score))]!, notes };
+	const idx = Math.min(LADDER.length - 1, Math.max(0, score));
+	return { effort: LADDER[idx] ?? "low", notes };
 }
 
 /** Highest allowed effort <= ceiling, else the lowest allowed one. */
 function clampEffort(allowed: Effort[], target: number, cap: number | undefined): Effort {
 	const ceiling = Math.min(target, cap ?? Infinity);
 	const sorted = [...allowed].sort((a, b) => effortRank(a) - effortRank(b));
-	return [...sorted].reverse().find((e) => effortRank(e) <= ceiling) ?? sorted[0]!;
+	return [...sorted].reverse().find((e) => effortRank(e) <= ceiling) ?? sorted[0] ?? "low";
 }
 
 export function hasRisk(brief: string): boolean {
@@ -105,18 +106,24 @@ export function routeSpawn(input: RouteInput): RouteResult | undefined {
 	const capEffort = isEffort(input.parent.effort) ? effortRank(input.parent.effort) : undefined;
 	const byTier = (a: string, b: string): number => (tier(a) ?? Infinity) - (tier(b) ?? Infinity) || a.localeCompare(b);
 	const eligible = allowed.filter((key) => capTier === undefined || (tier(key) ?? Infinity) <= capTier).sort(byTier);
-	const nearest = (target: number | undefined): string => {
-		if (target === undefined) return eligible[0]!;
-		return [...eligible].sort(
-			(a, b) => Math.abs((tier(a) ?? Infinity) - target) - Math.abs((tier(b) ?? Infinity) - target) || byTier(a, b),
-		)[0]!;
+	const fallbackAllowed = [...allowed].sort(byTier)[0];
+	if (fallbackAllowed === undefined) return undefined;
+	const firstEligible = eligible[0];
+	const nearest = (target: number | undefined, fallback: string): string => {
+		if (target === undefined) return fallback;
+		return (
+			[...eligible].sort(
+				(a, b) =>
+					Math.abs((tier(a) ?? Infinity) - target) - Math.abs((tier(b) ?? Infinity) - target) || byTier(a, b),
+			)[0] ?? fallback
+		);
 	};
 	let clamped = false;
 	let unsatisfiable = false;
 	let model: string;
-	if (eligible.length === 0) {
+	if (firstEligible === undefined) {
 		// Nothing allowed fits under the parent's tier: the cheapest allowed model at its lowest effort.
-		model = [...allowed].sort(byTier)[0]!;
+		model = fallbackAllowed;
 		unsatisfiable = true;
 		clamped = true;
 		reasons.push("no allowed model within the parent ceiling: cheapest allowed");
@@ -124,7 +131,7 @@ export function routeSpawn(input: RouteInput): RouteResult | undefined {
 		if (eligible.includes(request.model)) model = request.model;
 		else {
 			clamped = true;
-			model = nearest(tier(request.model));
+			model = nearest(tier(request.model), firstEligible);
 			reasons.push(
 				allowed.includes(request.model)
 					? `${request.model} above the parent ceiling`
@@ -133,13 +140,14 @@ export function routeSpawn(input: RouteInput): RouteResult | undefined {
 		}
 	} else {
 		const base = hintTier(input.agent.pin, catalog, (k) => tier(k)) ?? capTier;
-		model = nearest(base);
+		model = nearest(base, firstEligible);
 		if (hasRisk(input.brief)) {
 			const up = eligible.find((key) => (tier(key) ?? -1) > (tier(model) ?? Infinity));
 			if (up) model = up;
 		}
 	}
-	const supported = policy.models[model]!;
+	const supported = policy.models[model];
+	if (!supported || supported.length === 0) return undefined;
 	let effort: Effort;
 	if (unsatisfiable) effort = clampEffort(supported, -1, undefined);
 	else if (request?.effort && isEffort(request.effort)) {

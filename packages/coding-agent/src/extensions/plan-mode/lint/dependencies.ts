@@ -1,4 +1,4 @@
-import type { PlanTask } from "../utils.ts";
+import type { PlanTask } from "../plan-tasks.ts";
 
 /** `after:` lines of plan tasks: self references, unknown task numbers and dependency cycles. */
 export function planDependencyProblems(tasks: readonly PlanTask[]): string[] {
@@ -11,6 +11,7 @@ export function planDependencyProblems(tasks: readonly PlanTask[]): string[] {
 			if (!raw || /^(?:\(?(?:nenhum|none|n\/a)\)?|-|—|–)$/i.test(raw)) continue;
 			const head = raw.replace(/\s*(?:\([^)]*\)|[—–-]\s+.*)$/g, "").trim();
 			for (const [, dep] of head.matchAll(/(?:^|[\s,;])(?:T|#)?(\d+)(?=$|[\s,;])/gi)) {
+				if (!dep) continue;
 				if (dep === task.num) problems.push(`task ${task.num} cannot depend on itself (after: ${dep})`);
 				else if (!validNums.has(dep)) problems.push(`task ${task.num} references unknown dependency task ${dep}`);
 				else deps.set(task.num, [...new Set([...(deps.get(task.num) ?? []), dep])]);

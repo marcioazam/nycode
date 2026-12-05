@@ -1,8 +1,10 @@
-import { calculateCost } from "../models.ts";
-import type { AnyModel, ProviderRequestOptions, Usage } from "../types.ts";
-import { headersToRecord, providerHeadersToRecord } from "../utils/headers.ts";
+import { calculateCost } from "../models/models.ts";
+import type { Usage } from "../types/messages.ts";
+import type { AnyModel } from "../types/model-types.ts";
+import type { ProviderRequestOptions } from "../types/request-options.ts";
+import { headersToRecord, providerHeadersToRecord } from "../utils/http/headers.ts";
 import { getIdentityHeaders } from "../utils/identity.ts";
-import { retryProviderRequest } from "../utils/provider-retry.ts";
+import { retryProviderRequest } from "../utils/retry/provider-retry.ts";
 
 /** An HTTP failure in the shape `retryProviderRequest` and `normalizeProviderError` understand. */
 export interface JsonHttpError extends Error {
@@ -15,21 +17,21 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function httpError(label: string, response: Response, body: string): JsonHttpError {
-	const error = new Error(`${label} returned ${response.status}`) as JsonHttpError;
-	error.status = response.status;
-	error.headers = response.headers;
-	error.body = body;
-	return error;
+export function httpError(label: string, response: Response, body: string): JsonHttpError {
+	return Object.assign(new Error(`${label} returned ${response.status}`), {
+		status: response.status,
+		headers: response.headers,
+		body,
+	});
 }
 
-function timeoutError(timeoutMs: number): JsonHttpError {
-	const error = new Error(`Request timed out after ${timeoutMs}ms`) as JsonHttpError;
-	error.name = "TimeoutError";
-	error.status = undefined;
-	error.headers = undefined;
-	error.body = "";
-	return error;
+export function timeoutError(timeoutMs: number): JsonHttpError {
+	return Object.assign(new Error(`Request timed out after ${timeoutMs}ms`), {
+		name: "TimeoutError",
+		status: undefined,
+		headers: undefined,
+		body: "",
+	});
 }
 
 function finiteNonNegative(value: unknown): number {
@@ -73,14 +75,16 @@ export async function postJsonRequest<TModel extends AnyModel>(
 							options.headers,
 						) ?? {},
 					body: JSON.stringify(payload),
-					signal,
+					signal: signal ?? null,
 				});
 				// Reported before the body is read, so a body that fails to arrive still reports its status.
 				await options.onResponse?.({ status: next.status, headers: headersToRecord(next.headers) }, model);
 				if (!next.ok) throw httpError(label, next, await next.text());
 				return (await next.json()) as unknown;
 			} catch (error) {
-				if (timeoutSignal?.aborted && !options.signal?.aborted) throw timeoutError(options.timeoutMs!);
+				if (options.timeoutMs !== undefined && timeoutSignal?.aborted && !options.signal?.aborted) {
+					throw timeoutError(options.timeoutMs);
+				}
 				throw error;
 			}
 		},

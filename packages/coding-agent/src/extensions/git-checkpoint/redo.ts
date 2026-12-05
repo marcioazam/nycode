@@ -88,8 +88,9 @@ export class RedoStore {
 		}
 		if (state.ref && !(await this.restoreFiles(ctx, state.ref))) return;
 		await this.removeRecreated(ctx, state);
-		if (state.leafId !== null && state.leafId !== ctx.sessionManager.getLeafId()) {
-			const navigated = await withRewinding(() => restoreConversation(ctx, state.leafId!));
+		const targetLeafId = state.leafId;
+		if (targetLeafId !== null && targetLeafId !== ctx.sessionManager.getLeafId()) {
+			const navigated = await withRewinding(() => restoreConversation(ctx, targetLeafId));
 			if (!navigated) return;
 		}
 		await this.discard();
@@ -136,10 +137,15 @@ export class RedoStore {
 	}
 
 	private async restoreFiles(ctx: Pick<ExtensionCommandContext, "ui">, ref: string): Promise<boolean> {
+		if (!this.shadow.workTree) return false;
 		const listed = await this.shadow.gitShadow(["ls-tree", "-r", "-z", "--name-only", "--end-of-options", ref]);
 		const files = listed.code === 0 ? listed.stdout.split("\0").filter(Boolean) : [];
 		if (files.length === 0) return true;
-		const result = await this.shadow.gitShadow(["checkout", "-f", "--end-of-options", ref, "--", ...files]);
+		const { safeFiles } = partitionSafeCheckpointFiles(this.shadow.workTree, files, (message, level) =>
+			ctx.ui.notify(message, level),
+		);
+		if (safeFiles.length === 0) return true;
+		const result = await this.shadow.gitShadow(["checkout", "-f", "--end-of-options", ref, "--", ...safeFiles]);
 		if (result.code === 0) return true;
 		ctx.ui.notify(`Não foi possível refazer o código: ${result.stderr.trim() || "git checkout failed"}`, "warning");
 		return false;

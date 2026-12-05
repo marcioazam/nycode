@@ -43,17 +43,30 @@ export type WorkflowJournalEntry =
 export type WorkflowCallResultRecord = Extract<WorkflowJournalEntry, { kind: "call_result" }>;
 export type WorkflowHeaderRecord = Extract<WorkflowJournalEntry, { kind: "header" }>;
 
-/** Deterministic canonical JSON serialization for stable argument hashing. */
-export function canonicalJson(value: unknown): string {
+function canonicalJsonInner(value: unknown, seen: Set<object>): string {
 	if (value === null || typeof value !== "object") {
 		return JSON.stringify(value) ?? "undefined";
 	}
-	if (Array.isArray(value)) {
-		return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+	if (seen.has(value)) {
+		throw new TypeError("Cannot canonicalize circular structure");
 	}
-	const keys = Object.keys(value as Record<string, unknown>).sort();
-	const parts = keys.map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`);
-	return `{${parts.join(",")}}`;
+	seen.add(value);
+	try {
+		if (Array.isArray(value)) {
+			return `[${value.map((item) => canonicalJsonInner(item, seen)).join(",")}]`;
+		}
+		const obj = value as Record<string, unknown>;
+		const keys = Object.keys(obj).sort();
+		const parts = keys.map((key) => `${JSON.stringify(key)}:${canonicalJsonInner(obj[key], seen)}`);
+		return `{${parts.join(",")}}`;
+	} finally {
+		seen.delete(value);
+	}
+}
+
+/** Deterministic canonical JSON serialization for stable argument hashing. */
+export function canonicalJson(value: unknown): string {
+	return canonicalJsonInner(value, new Set());
 }
 
 export function sha256Hex(text: string): string {
@@ -65,7 +78,58 @@ export function workflowJournalPath(agentDir: string, workflowId: string): strin
 	if (safeId.length === 0 || safeId === "." || safeId === "..") {
 		throw new Error(`Invalid workflowId: "${workflowId}"`);
 	}
-	return path.join(agentDir, "workflows", `${safeId}.jsonl`);
+	const baseDir = path.resolve(agentDir, "workflows");
+	const candidate = path.resolve(baseDir, `${safeId}.jsonl`);
+	if (path.dirname(candidate) !== baseDir) {
+		throw new Error(`Invalid workflowId: "${workflowId}"`);
+	}
+	return candidate;
+}
+
+const VALID_JOURNAL_STATES = new Set(["running", "paused_429", "completed", "failed", "aborted"]);
+
+function isValidJournalEntry(value: unknown): value is WorkflowJournalEntry {
+	if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+	const rec = value as Record<string, unknown>;
+	switch (rec.kind) {
+		case "header":
+			return (
+				typeof rec.workflowId === "string" &&
+				typeof rec.fingerprint === "string" &&
+				typeof rec.startedAt === "number" &&
+				Number.isFinite(rec.startedAt) &&
+				typeof rec.seed === "number" &&
+				Number.isFinite(rec.seed) &&
+				typeof rec.scriptHash === "string"
+			);
+		case "call_result":
+			return (
+				typeof rec.seq === "number" &&
+				Number.isFinite(rec.seq) &&
+				typeof rec.callId === "number" &&
+				Number.isFinite(rec.callId) &&
+				typeof rec.phasePath === "string" &&
+				typeof rec.name === "string" &&
+				typeof rec.argsHash === "string" &&
+				typeof rec.now === "number" &&
+				Number.isFinite(rec.now) &&
+				typeof rec.costUsd === "number" &&
+				Number.isFinite(rec.costUsd) &&
+				rec.outcome !== null &&
+				typeof rec.outcome === "object"
+			);
+		case "log":
+			return typeof rec.timestamp === "number" && Number.isFinite(rec.timestamp) && typeof rec.message === "string";
+		case "status":
+			return (
+				typeof rec.timestamp === "number" &&
+				Number.isFinite(rec.timestamp) &&
+				typeof rec.state === "string" &&
+				VALID_JOURNAL_STATES.has(rec.state)
+			);
+		default:
+			return false;
+	}
 }
 
 function callKey(callId: number, name: string, argsHash: string): string {
@@ -95,10 +159,23 @@ export class WorkflowJournal {
 	private loadExisting(): void {
 		if (!fs.existsSync(this.filePath)) return;
 		const raw = fs.readFileSync(this.filePath, "utf-8");
-		for (const line of raw.split("\n")) {
-			const trimmed = line.trim();
+		const hasTrailingNewline = raw.endsWith("\n");
+		const lines = raw.split("\n");
+		for (let i = 0; i < lines.length; i++) {
+			const trimmed = (lines[i] ?? "").trim();
 			if (trimmed.length === 0) continue;
-			const parsed = JSON.parse(trimmed) as WorkflowJournalEntry;
+			const isIncompleteTail = !hasTrailingNewline && i === lines.length - 1;
+			let parsed: unknown;
+			try {
+				parsed = JSON.parse(trimmed);
+			} catch (err) {
+				if (isIncompleteTail) break;
+				throw err;
+			}
+			if (!isValidJournalEntry(parsed)) {
+				if (isIncompleteTail) break;
+				throw new Error(`Invalid workflow journal entry at line ${i + 1}`);
+			}
 			this.ingest(parsed);
 		}
 	}
@@ -168,6 +245,13 @@ export class WorkflowJournal {
 	append(entry: WorkflowJournalEntry): void {
 		const dir = path.dirname(this.filePath);
 		fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+		try {
+			if (fs.lstatSync(this.filePath).isSymbolicLink()) {
+				throw new Error(`Refusing to append workflow journal through symlink: ${this.filePath}`);
+			}
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+		}
 		fs.appendFileSync(this.filePath, `${JSON.stringify(entry)}\n`, { encoding: "utf-8", mode: 0o600 });
 		fs.chmodSync(this.filePath, 0o600);
 		this.ingest(entry);

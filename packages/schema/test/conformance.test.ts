@@ -28,7 +28,7 @@ for (const file of suiteFiles()) {
 	const options = {
 		draft: file.draft,
 		schemas,
-		formats: file.name.includes("/optional/format/") ? formats : undefined,
+		...(file.name.includes("/optional/format/") ? { formats } : {}),
 	};
 	describe(file.name, () => {
 		for (const group of file.groups) {

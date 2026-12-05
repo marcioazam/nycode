@@ -6,9 +6,9 @@ import type { Address, KindShape } from "../contracts/index.ts";
 import type { Draft } from "../delta/index.ts";
 import type { Watch, Watchable, WatchHandle } from "../watch.ts";
 import type { DocumentDefinition, JsonObject } from "./definition.ts";
-import type { SealToken } from "./fence.ts";
-import type { KeyedSlot, KeySource } from "./keyed-slot.ts";
+import type { KeyedSlot, KeySource } from "./keyed/keyed-slot.ts";
 import type { SingletonSlot } from "./slot.ts";
+import type { SealToken } from "./transactions/fence.ts";
 
 /** A singleton document: a watchable that always has a value (`initial()` until written, and after a retire). */
 export interface SingletonHandle<T extends JsonObject> extends Watchable<T> {

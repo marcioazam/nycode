@@ -8,7 +8,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { createCloudflarePhotonImages } from "../src/images/cloudflare.ts";
 import { createCloudflareNycodeImages } from "../src/images/nycode-images/cloudflare.ts";
-import { DEFAULT_IMAGE_LIMITS, type ImageProcessor, toBase64 } from "../src/tools/image-processor.ts";
+import { DEFAULT_IMAGE_LIMITS, type ImageProcessor, toBase64 } from "../src/tools/image-input/image-processor.ts";
 
 /** A `width` by `height` gradient, encoded by Photon. */
 function encoded(width: number, height: number, format: "png" | "jpeg"): Uint8Array {

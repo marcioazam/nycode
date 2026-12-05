@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../../src/context/index.ts";
 import { SANDBOX_PROCESS } from "../../../src/node/tui/sandbox.ts";
 import { MARK } from "../fixtures/tui/escapes.ts";
-import { Launched, TUI_NODE, tuiApp } from "./support.ts";
+import { Launched, TUI_NODE, tuiApp } from "./harness/support.ts";
 
 const RUN = fileURLToPath(new URL("../fixtures/tui/sandbox-run.ts", import.meta.url));
 const OS_LAYER = fileURLToPath(new URL("../fixtures/tui/os-layer.ts", import.meta.url));

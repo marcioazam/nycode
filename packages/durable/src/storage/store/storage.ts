@@ -16,35 +16,36 @@ import type { JsonValue } from "@nycode/chord/json";
 import type { SqliteExecutor } from "@nycode/chord/sqlite";
 import { StorageRequestError } from "../../errors.ts";
 import { idFromNumber, seqFromNumber } from "../../ids.ts";
+import type { CommitResult } from "../../session-types.ts";
 import type {
-	CommitResult,
 	ConversationId,
-	ConversationQuery,
 	ConversationRecord,
-	Cursor,
-	DocumentAddress,
 	DocumentId,
-	DocumentPoint,
-	DocumentQuery,
 	DocumentRecord,
 	EntryId,
-	EntryQuery,
 	EntryRecord,
 	Id,
-	Page,
-	ScanOrder,
 	Seq,
+	SubmissionId,
+	SubmissionRecord,
+	TaskId,
+	TaskRecord,
+} from "../../types.ts";
+import { cursorId, type ScanStart, scanLimit, scanPage, scanStart } from "../scan.ts";
+import type {
+	ConversationQuery,
+	Cursor,
+	DocumentAddress,
+	DocumentPoint,
+	DocumentQuery,
+	EntryQuery,
+	Page,
 	Storage,
 	StorageWrite,
 	StoredDocument,
-	SubmissionId,
 	SubmissionQuery,
-	SubmissionRecord,
-	TaskId,
 	TaskQuery,
-	TaskRecord,
-} from "../../types.ts";
-import { nextCursor, type ScanStart, scanStart } from "../scan.ts";
+} from "../types.ts";
 import { type CommitTables, DurableCommit } from "./commit.ts";
 import { addressOf, type DocumentRead, namespaceOf, readAt, recordOfEntry, SCOPE_NAMESPACES } from "./documents.ts";
 import { applyStoreMigrations } from "./migrations.ts";
@@ -65,24 +66,6 @@ function scanFrom(start: ScanStart): Condition {
 	return start.order === "ascending"
 		? ["id", "gt", start.after ?? -1]
 		: ["id", "lt", start.after ?? Number.MAX_SAFE_INTEGER];
-}
-
-function page<T extends { readonly id: Id<string> }>(
-	values: readonly T[],
-	limit: number,
-	order: ScanOrder,
-): Page<T, Cursor> {
-	const items = values.slice(0, limit);
-	if (values.length <= limit) return { items };
-	return { items, next: nextCursor(items.at(-1)!.id, order) };
-}
-
-function cursorId(cursor: Cursor | undefined): number | undefined {
-	const after = cursor?.after;
-	if (after === undefined) return undefined;
-	if (typeof after !== "number" || !Number.isSafeInteger(after))
-		throw new StorageRequestError("Invalid storage cursor");
-	return after;
 }
 
 /**
@@ -201,6 +184,7 @@ export class StoreStorage implements Storage {
 		context: Context,
 	): Promise<Page<ConversationRecord, Cursor>> {
 		return this.#reading(() => {
+			scanLimit(limit);
 			const start = scanStart(query.order, cursor, "ascending");
 			const conditions: Condition[] = [scanFrom(start)];
 			if (query.ownerConversationId !== undefined) {
@@ -252,6 +236,7 @@ export class StoreStorage implements Storage {
 		context: Context,
 	): Promise<Page<EntryRecord, Cursor>> {
 		return this.#reading(() => {
+			scanLimit(limit);
 			const { order, after } = scanStart(query.order, cursor, "descending");
 			const read =
 				order === "ascending"
@@ -276,6 +261,7 @@ export class StoreStorage implements Storage {
 		context: Context,
 	): Promise<Page<StoredTask, Cursor>> {
 		return this.#reading(() => {
+			scanLimit(limit);
 			const start = scanStart(query.order, cursor, "ascending");
 			const conditions: Condition[] = [scanFrom(start)];
 			if (query.conversationId !== undefined) conditions.push(["conversation_id", "eq", query.conversationId]);
@@ -303,6 +289,7 @@ export class StoreStorage implements Storage {
 		context: Context,
 	): Promise<Page<SubmissionRecord, Cursor>> {
 		return this.#reading(() => {
+			scanLimit(limit);
 			const start = scanStart(query.order, cursor, "ascending");
 			const conditions: Condition[] = [scanFrom(start)];
 			if (query.conversationId !== undefined) conditions.push(["conversation_id", "eq", query.conversationId]);
@@ -348,6 +335,7 @@ export class StoreStorage implements Storage {
 		context: Context,
 	): Promise<Page<DocumentRecord, Cursor>> {
 		return this.#reading(() => {
+			scanLimit(limit);
 			const after = cursorId(cursor) ?? -1;
 			const scope = {
 				owner: this.#owner,
@@ -356,7 +344,7 @@ export class StoreStorage implements Storage {
 			};
 			return this.#store
 				.read((executor) => listDocumentEntries(executor, scope, query.at, after, limit + 1), context)
-				.then((found) => page(found.map(recordOfEntry), limit, "ascending"));
+				.then((found) => scanPage(found.map(recordOfEntry), limit, "ascending"));
 		});
 	}
 
@@ -421,6 +409,13 @@ export class StoreStorage implements Storage {
 		return row === undefined ? undefined : conversations.record<ConversationRecord>(row, context);
 	}
 
+	/** A fork's parent conversation: committed before the fork, so its absence is a damaged store. */
+	async #parent(executor: SqliteExecutor, id: ConversationId, context: Context): Promise<ConversationRecord> {
+		const parent = await this.#conversation(executor, id, context);
+		if (parent === undefined) throw new Error(`Missing parent conversation: ${id}`);
+		return parent;
+	}
+
 	#entry(executor: SqliteExecutor, id: EntryId, context: Context): Promise<StoredEntry | undefined> {
 		const entries = this.#queries.entries;
 		return entries.byId(executor, id).then((row) => {
@@ -444,7 +439,7 @@ export class StoreStorage implements Storage {
 		while (conversation.id !== stored.entry.conversationId) {
 			if (conversation.parent === undefined) return NOTHING_FOUND;
 			upper = Math.min(upper, conversation.parent.at);
-			conversation = (await this.#conversation(executor, conversation.parent.conversationId, context))!;
+			conversation = await this.#parent(executor, conversation.parent.conversationId, context);
 		}
 		return stored.entry.id > upper ? NOTHING_FOUND : { kind: "found", value: stored };
 	}
@@ -466,13 +461,14 @@ export class StoreStorage implements Storage {
 					: await executor.get<{ readonly id: number }>(latestHead.atOrBefore, conversation.id, upper);
 			if (head !== undefined) {
 				// Written with its entry, in the same commit.
-				const row = (await this.#queries.entries.byId(executor, head.id))!;
+				const row = await this.#queries.entries.byId(executor, head.id);
+				if (row === undefined) throw new Error(`Missing entry of head marker ${head.id}`);
 				const value = this.#queries.entries.record<EntryRecord & { readonly head: EntryId }>(row, context);
 				return { kind: "found", value };
 			}
 			if (conversation.parent === undefined) return NOTHING_FOUND;
 			upper = upper === undefined ? conversation.parent.at : Math.min(upper, conversation.parent.at);
-			conversation = (await this.#conversation(executor, conversation.parent.conversationId, context))!;
+			conversation = await this.#parent(executor, conversation.parent.conversationId, context);
 		}
 	}
 
@@ -496,9 +492,9 @@ export class StoreStorage implements Storage {
 			if (values.length > limit || conversation.parent === undefined) break;
 			upper = upper === undefined ? conversation.parent.at : Math.min(upper, conversation.parent.at);
 			if (query.minEntryId !== undefined && upper < query.minEntryId) break;
-			conversation = (await this.#conversation(executor, conversation.parent.conversationId, context))!;
+			conversation = await this.#parent(executor, conversation.parent.conversationId, context);
 		}
-		return { kind: "found", value: page(values, limit, "descending") };
+		return { kind: "found", value: scanPage(values, limit, "descending") };
 	}
 
 	/** Oldest first: the fork chain's segments from the root forward, each up to its fork point. */
@@ -518,7 +514,7 @@ export class StoreStorage implements Storage {
 			if (conversation.parent === undefined) break;
 			upper = upper === undefined ? conversation.parent.at : Math.min(upper, conversation.parent.at);
 			if (query.minEntryId !== undefined && upper < query.minEntryId) break;
-			conversation = (await this.#conversation(executor, conversation.parent.conversationId, context))!;
+			conversation = await this.#parent(executor, conversation.parent.conversationId, context);
 		}
 		let lower: number | undefined = query.minEntryId;
 		if (after !== undefined) lower = Math.max(lower ?? after + 1, after + 1);
@@ -529,7 +525,7 @@ export class StoreStorage implements Storage {
 			this.#queries.entries.records(rows, values, context);
 			if (values.length > limit) break;
 		}
-		return { kind: "found", value: page(values, limit, "ascending") };
+		return { kind: "found", value: scanPage(values, limit, "ascending") };
 	}
 
 	/** One conversation's entries with ids from `lower` to `upper` (inclusive, each optional). */
@@ -553,7 +549,7 @@ export class StoreStorage implements Storage {
 			.then((rows) => {
 				const values: T[] = [];
 				queries.records(rows, values, context);
-				return page(values, limit, start.order);
+				return scanPage(values, limit, start.order);
 			});
 	}
 }

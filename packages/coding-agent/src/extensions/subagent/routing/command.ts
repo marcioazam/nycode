@@ -6,6 +6,7 @@
 import { getSupportedThinkingLevels } from "@nycode/ai";
 import type { ExtensionAPI } from "../../../core/extensions/types.ts";
 import { isProjectApprovedSilently } from "../../_shared/project/project-approval.ts";
+import { errorMessage } from "../../_shared/util/values.ts";
 import { OVERLAY_OPTIONS } from "../fleet-ui/viewer.ts";
 import {
 	EFFORTS,
@@ -67,14 +68,14 @@ export function registerRoutingCommand(nycode: ExtensionAPI, onChange: () => voi
 			const inForce = policyFile(process.env, trustedCwd);
 			if (arg === "show") return ctx.ui.notify(formatPolicy(loadPolicy(inForce), inForce), "info");
 			if (project && !trustedCwd)
-				return ctx.ui.notify("/subagents-setup project needs a trusted project (/trust).", "error");
+				return ctx.ui.notify("/subagents-setup project needs a trusted project (/trust).", "warning");
 			const target = project ? projectPolicyFile(ctx.cwd) : policyFile();
 			if (arg === "off") {
 				let removed: boolean;
 				try {
 					removed = removePolicy(target);
 				} catch (error) {
-					return ctx.ui.notify(`Could not remove ${target}: ${(error as Error).message}`, "error");
+					return ctx.ui.notify(`Could not remove ${target}: ${errorMessage(error)}`, "error");
 				}
 				onChange();
 				return ctx.ui.notify(
@@ -92,7 +93,11 @@ export function registerRoutingCommand(nycode: ExtensionAPI, onChange: () => voi
 			if (models.length === 0) return ctx.ui.notify("No models available to choose from.", "error");
 			const policy = await runSetup(ctx, models, loadPolicy(target) ?? loadPolicy(inForce));
 			if (!policy) return ctx.ui.notify("Subagent routing unchanged.", "info");
-			savePolicy(policy, target);
+			try {
+				savePolicy(policy, target);
+			} catch (error) {
+				return ctx.ui.notify(`Could not save ${target}: ${errorMessage(error)}`, "error");
+			}
 			onChange();
 			ctx.ui.notify(`Saved.\n${formatPolicy(policy, target)}`, "info");
 		},

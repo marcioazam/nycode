@@ -5,11 +5,17 @@ import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types
 import { LateAdvisoryQueue, LSP_HOOK_WALL_BUDGET_MS, withWallBudget } from "../../core/lsp/budget.ts";
 import { dependentsOf } from "../../core/lsp/cascade.ts";
 import { type DiagnosticVerdict, verdictLine } from "../../core/lsp/verdict.ts";
-import { experimentalEnabled } from "../../core/settings-nycode.ts";
+import { experimentalEnabled } from "../../core/settings/settings-nycode.ts";
 import { hasConfiguredLspServers, loadLspConfig } from "./_shared/config/config.ts";
 import { isPathIncluded, matchesAnyGlob } from "./_shared/glob.ts";
-import { formatLspDiagnostics, formatWarnings, hasIssueOutput, joinSections } from "./_shared/output.ts";
-import { findProjectRoot, normalizeRelativePath, resolveCommand, toAbsolutePath } from "./_shared/paths.ts";
+import { formatLspDiagnostics, formatWarnings, joinSections } from "./_shared/output.ts";
+import {
+	findProjectRoot,
+	isSubPathOrSame,
+	normalizeRelativePath,
+	resolveCommand,
+	toAbsolutePath,
+} from "./_shared/paths.ts";
 import type { LspServerConfig } from "./_shared/types.ts";
 import { LspClient } from "./client.ts";
 import { DiagnosticsLedger, DiagnosticsStore } from "./diagnostics.ts";
@@ -86,8 +92,8 @@ class LspManager {
 				warnings.push(`${server.id}: root markers not found (${(server.rootMarkers ?? []).join(", ") || "none"})`);
 				continue;
 			}
+			if (!isSubPathOrSame(root, file)) continue;
 			const relFile = normalizeRelativePath(path.relative(root, file));
-			if (relFile.startsWith("..") || path.isAbsolute(relFile)) continue;
 			if (!isPathIncluded(relFile, server.include, server.exclude)) continue;
 			matches.push({ server, root, relFile });
 		}
@@ -126,7 +132,8 @@ class LspManager {
 			const previous = this.backoff.get(key);
 			const attempts = (previous?.attempts ?? 0) + 1;
 			const delayMs = Math.min(60_000, 1_000 * 2 ** Math.min(attempts, 6));
-			this.backoff.set(key, { attempts, retryAt: Date.now() + delayMs, reason: (error as Error).message });
+			const reason = error instanceof Error ? error.message : String(error);
+			this.backoff.set(key, { attempts, retryAt: Date.now() + delayMs, reason });
 			throw error;
 		}
 	}
@@ -170,8 +177,10 @@ class LspManager {
 				if (!(await fileSizeAllowed(file, maxFileSizeBytes))) continue;
 				const text = await readTextFile(file);
 				const { client, editedAt } = await this.syncMatchDiagnostics(match, file, workspace, text, ctx.signal);
-				if (this.v2 && !this.diagnostics.publishedSince(match.server.id, match.root, file, editedAt))
-					lines.push(verdictLine({ kind: "cold", server: match.server.id }, file) as string);
+				if (this.v2 && !this.diagnostics.publishedSince(match.server.id, match.root, file, editedAt)) {
+					const coldLine = verdictLine({ kind: "cold", server: match.server.id }, file);
+					if (coldLine) lines.push(coldLine);
+				}
 				if (this.v2) lines.push(...this.dependentErrors(client, match, file));
 				const entry = this.diagnostics.get(match.server.id, match.root, file);
 				const all = entry?.diagnostics ?? [];
@@ -181,7 +190,7 @@ class LspManager {
 				if (text2) lines.push(text2);
 			} catch (error) {
 				// A server failure is reported once per session.
-				const message = (error as Error).message;
+				const message = error instanceof Error ? error.message : String(error);
 				if (oncePerSession(this.reported, `${match.server.id}: ${message}`))
 					lines.push(`⚠️ ${match.server.id}: ${message}`);
 			}
@@ -218,14 +227,16 @@ class LspManager {
 	async ensureDocumentForTool(
 		ctx: ExtensionContext,
 		inputPath: string,
+		signal?: AbortSignal,
 	): Promise<{ file: string; match: MatchedServer; client: LspClient; workspace: string; text: string } | undefined> {
+		const effectiveSignal = signal ?? ctx.signal;
 		const file = toAbsolutePath(inputPath, ctx.cwd);
 		const { matches, workspace } = await this.matchingServers(ctx, file);
 		const match = matches[0];
 		if (!match) return undefined;
 		const text = await readTextFile(file);
-		const client = await this.getClient(match.server, match.root, file, workspace, ctx.signal);
-		await client.openOrChange(file, languageIdForFile(match.server, file), text, ctx.signal);
+		const client = await this.getClient(match.server, match.root, file, workspace, effectiveSignal);
+		await client.openOrChange(file, languageIdForFile(match.server, file), text, effectiveSignal);
 		return { file, match, client, workspace, text };
 	}
 
@@ -248,7 +259,8 @@ class LspManager {
 					!this.diagnostics.hasReceived(match.server.id, match.root, file);
 				if (!needsSync) continue;
 				await this.syncMatchDiagnostics(match, file, workspace, text, effectiveSignal);
-			} catch {
+			} catch (error) {
+				if (effectiveSignal?.aborted) throw error;
 				// Best-effort sync; fall back to any cached diagnostics for this file.
 			}
 		}
@@ -313,8 +325,14 @@ export default function lspExtension(nycode: ExtensionAPI) {
 			Type.Boolean({ default: false, description: "Include the declaration in references" }),
 		),
 	});
-	const characterOf = (target: { text: string }, params: { line: number; character: number }) =>
-		resolveCharacter(target.text, params.line, params.character, (params as { symbol?: string }).symbol);
+	// `symbol` exists in the schema only behind NYCODE_LSP_SYMBOL, so its static type is `unknown`.
+	const characterOf = (target: { text: string }, params: { line: number; character: number; symbol?: unknown }) =>
+		resolveCharacter(
+			target.text,
+			params.line,
+			params.character,
+			typeof params.symbol === "string" ? params.symbol : undefined,
+		);
 
 	let actionsRegistered = false;
 	nycode.on("session_start", async (_event, ctx) => {
@@ -345,13 +363,16 @@ export default function lspExtension(nycode: ExtensionAPI) {
 			const budget = LSP_HOOK_WALL_BUDGET_MS.tool_result_edit;
 			const outcome = await withWallBudget(work, budget);
 			if (outcome.kind === "late") {
-				void work.then((text) => late.add(file, `LSP diagnostics (late) for ${file}:\n${text}`)).catch(() => {});
-				summary = verdictLine({ kind: "degraded", budgetMs: budget }, file) as string;
+				void work
+					.then((text) => {
+						if (text.trim()) late.add(file, `LSP diagnostics (late) for ${file}:\n${text}`);
+					})
+					.catch(() => {});
+				summary = verdictLine({ kind: "degraded", budgetMs: budget }, file) ?? "";
 			} else summary = outcome.value;
 		} else summary = await manager.updateDiagnosticsForFile(ctx, file);
 		if (!summary.trim()) return withQueued;
 		// Diagnostics travel in the tool result (upstream empty steer caused HTTP 400 prefill errors).
-		void hasIssueOutput;
 		return { content: [...base, { type: "text", text: summary }] };
 	});
 
@@ -377,7 +398,7 @@ export default function lspExtension(nycode: ExtensionAPI) {
 		fn: (target: { client: LspClient; file: string; text: string }) => Promise<unknown>,
 	) => {
 		if (signal?.aborted) return textToolResult("Cancelled");
-		const target = await manager.ensureDocumentForTool(ctx, filePath);
+		const target = await manager.ensureDocumentForTool(ctx, filePath, signal);
 		if (!target) return textToolResult(`No matching LSP server for ${filePath}`);
 		return textToolResult(formatUnknownResult(await fn(target)));
 	};

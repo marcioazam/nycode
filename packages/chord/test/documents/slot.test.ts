@@ -6,20 +6,11 @@ import { arr, hostKind, int, obj, str } from "../../src/contracts/index.ts";
 import { isChordError } from "../../src/data/index.ts";
 import { defineDocument, type JsonObject, type KeyedHandle, type SingletonHandle } from "../../src/documents/index.ts";
 import type { HostError, StoreSelf } from "../../src/host/index.ts";
-import { ChordObject } from "../../src/host/object.ts";
+import { ChordObject } from "../../src/host/object/object.ts";
 import type { ChordStore } from "../../src/store/store.ts";
-import {
-	changesOf,
-	delivered,
-	instancesOf,
-	loaded,
-	memoryStore,
-	rejection,
-	restartable,
-	StoreRestartable,
-	storeRestartable,
-	valuesOf,
-} from "../support.ts";
+import { loaded, restartable, StoreRestartable, storeRestartable } from "../support/hosts.ts";
+import { changesOf, delivered, instancesOf, rejection, valuesOf } from "../support/observation.ts";
+import { memoryStore } from "../support/stores.ts";
 
 const objects = instancesOf(ChordObject, "attempt");
 

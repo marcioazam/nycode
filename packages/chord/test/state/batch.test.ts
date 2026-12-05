@@ -1,3 +1,4 @@
+// Tests of the batch (`state/batch.ts`) through a host: reentrancy refused in computes, a throwing delivery reported, flushes at the commit's end.
 import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../src/context/index.ts";
 import { int, local, method, obj } from "../../src/contracts/index.ts";
@@ -5,7 +6,8 @@ import { defineDocument } from "../../src/documents/index.ts";
 import type { Host, Reference } from "../../src/host/index.ts";
 import { constant } from "../../src/state/index.ts";
 import { Batch, type BatchError } from "../../src/state/internal.ts";
-import { delivered, framesOf, loaded, rejection } from "../support.ts";
+import { loaded } from "../support/hosts.ts";
+import { delivered, framesOf, rejection } from "../support/observation.ts";
 
 const Num = defineDocument("num", { schema: obj({ n: int() }), version: 1, initial: () => ({ n: 0 }) });
 const Probe = local("app.probe", {

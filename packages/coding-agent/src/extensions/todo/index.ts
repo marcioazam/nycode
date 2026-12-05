@@ -21,7 +21,7 @@
 import { matchesKey, Text, truncateToWidth } from "@nycode/tui";
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
-import type { SessionEntry } from "../../core/session-manager.ts";
+import type { SessionEntry } from "../../core/session/session-manager.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
 import {
 	type ExternalFinish,
@@ -46,9 +46,12 @@ import { isTerminal, todoProgress, toStatus } from "./status.ts";
 
 const safeLine = (s: string): string => sanitizarTextoPlano(s).replace(/[\t\n]+/g, " ");
 
-type TodoAction = "add" | "start" | "complete" | "fail" | "block" | "cancel" | "confirm" | "delete" | "clear" | "list";
+type ClosingAction = "fail" | "block" | "cancel";
+type TodoAction = "add" | "start" | "complete" | ClosingAction | "confirm" | "delete" | "clear" | "list";
 /** Actions that close or park an item, and the status each one sets. */
-const CLOSING: Partial<Record<TodoAction, TodoStatus>> = { fail: "failed", block: "blocked", cancel: "cancelled" };
+const CLOSING: Record<ClosingAction, TodoStatus> = { fail: "failed", block: "blocked", cancel: "cancelled" };
+const closingStatus = (action: TodoAction): TodoStatus | undefined =>
+	action === "fail" || action === "block" || action === "cancel" ? CLOSING[action] : undefined;
 
 export interface Todo {
 	id: number;
@@ -123,7 +126,13 @@ export const normalizeTodo = (raw: LegacyTodo): Todo => {
 		...(typeof raw.linkId === "string" ? { linkId: raw.linkId } : {}),
 	};
 	if (raw.status)
-		return { id: raw.id, text: raw.text, status: toStatus(raw.status), activeForm: raw.activeForm, ...extra };
+		return {
+			id: raw.id,
+			text: raw.text,
+			status: toStatus(raw.status),
+			...(raw.activeForm !== undefined ? { activeForm: raw.activeForm } : {}),
+			...extra,
+		};
 	return { id: raw.id, text: raw.text, status: raw.done ? "completed" : "pending", ...extra };
 };
 
@@ -164,8 +173,9 @@ class TodoListComponent {
 	private readonly todos: Todo[];
 	private readonly theme: Theme;
 	private readonly onClose: () => void;
-	private cachedWidth?: number;
-	private cachedLines?: string[];
+	// Private render cache: undefined and absent are equivalent (reset on invalidate()).
+	private cachedWidth?: number | undefined;
+	private cachedLines?: string[] | undefined;
 
 	constructor(todos: Todo[], theme: Theme, onClose: () => void) {
 		this.todos = todos;
@@ -307,7 +317,7 @@ export default function todoExtension(nycode: ExtensionAPI) {
 		const mode = readTodoMode(settings);
 		const expose = shouldExposeTodoTool({
 			mode,
-			modelId: currentModelId,
+			...(currentModelId !== undefined ? { modelId: currentModelId } : {}),
 			planExecuting: plan?.executing === true,
 			explicitToolsFlag: false,
 		});
@@ -360,7 +370,12 @@ export default function todoExtension(nycode: ExtensionAPI) {
 			// the session, losing the list on every resume, fork and compaction.
 			if (Array.isArray(details?.todos)) {
 				replayTodos = details.todos.map(normalizeTodo);
-				replayNextId = details.nextId;
+				const maxId = replayTodos.reduce((max, t) => (Number.isFinite(t.id) && t.id > max ? t.id : max), 0);
+				const candidate =
+					typeof details.nextId === "number" && Number.isSafeInteger(details.nextId) && details.nextId >= 1
+						? details.nextId
+						: 1;
+				replayNextId = Math.max(candidate, maxId + 1);
 				if (entry.type === "custom") hasProviderSnapshot = true;
 			}
 		}
@@ -426,7 +441,12 @@ export default function todoExtension(nycode: ExtensionAPI) {
 		if (!isTodoExternalEvent(data) || !readTodoSyncEnabled(nycode)) return;
 		if (data.op === "finish") {
 			if (todos.some((t) => t.linkId === data.linkId))
-				finished.push({ linkId: data.linkId, ok: data.ok, detail: data.detail, stopped: data.stopped });
+				finished.push({
+					linkId: data.linkId,
+					ok: data.ok,
+					...(data.detail !== undefined ? { detail: data.detail } : {}),
+					...(data.stopped !== undefined ? { stopped: data.stopped } : {}),
+				});
 			return;
 		}
 		if (todos.some((t) => t.linkId === data.linkId)) return; // idempotent per linkId
@@ -453,7 +473,12 @@ export default function todoExtension(nycode: ExtensionAPI) {
 
 	const handleAdd = (params: TodoParamsType) => {
 		if (!params.text) return fail("add", "text required for add");
-		const newTodo: Todo = { id: nextId++, text: params.text, status: "pending", activeForm: params.activeForm };
+		const newTodo: Todo = {
+			id: nextId++,
+			text: params.text,
+			status: "pending",
+			...(params.activeForm !== undefined ? { activeForm: params.activeForm } : {}),
+		};
 		todos.push(newTodo);
 		return ok("add", `Added todo #${newTodo.id}: ${newTodo.text}`);
 	};
@@ -488,15 +513,17 @@ export default function todoExtension(nycode: ExtensionAPI) {
 	};
 
 	/** fail / block / cancel: park or close an item with a reason. A linked plan item only changes here; the plan step stays open. */
-	const handleClosing = (action: TodoAction, params: TodoParamsType) => {
+	const handleClosing = (action: ClosingAction, params: TodoParamsType) => {
 		if (params.id === undefined) return fail(action, `id required for ${action}`);
 		const todo = todos.find((t) => t.id === params.id);
 		if (!todo) return fail(action, `#${params.id} not found`);
-		const status = CLOSING[action] as TodoStatus;
+		const status = CLOSING[action];
 		if (isTerminal(todo.status) || todo.status === status)
 			return fail(action, `#${todo.id} is already ${todo.status}`);
 		todo.status = status;
-		todo.reason = params.reason?.trim() || undefined;
+		const reason = params.reason?.trim();
+		if (reason) todo.reason = reason;
+		else delete todo.reason;
 		return ok(action, `Marked #${todo.id} ${status}: ${todo.text}${todo.reason ? ` (${todo.reason})` : ""}`);
 	};
 
@@ -507,15 +534,15 @@ export default function todoExtension(nycode: ExtensionAPI) {
 	const handleDelete = (params: TodoParamsType) => {
 		if (params.id === undefined) return fail("delete", "id required for delete");
 		const index = todos.findIndex((t) => t.id === params.id);
-		if (index === -1) return fail("delete", `#${params.id} not found`);
-		const step = todos[index].planStep;
-		if (step !== undefined)
+		const target = index === -1 ? undefined : todos[index];
+		if (!target) return fail("delete", `#${params.id} not found`);
+		if (target.planStep !== undefined)
 			return fail(
 				"delete",
-				`#${params.id} is plan step ${step}; it leaves when the plan ends (complete it instead)`,
+				`#${params.id} is plan step ${target.planStep}; it leaves when the plan ends (complete it instead)`,
 			);
-		const [removed] = todos.splice(index, 1);
-		return ok("delete", `Deleted #${removed.id}: ${removed.text}`);
+		todos.splice(index, 1);
+		return ok("delete", `Deleted #${target.id}: ${target.text}`);
 	};
 
 	const handleClear = () => {
@@ -613,7 +640,7 @@ export default function todoExtension(nycode: ExtensionAPI) {
 					? "in_progress"
 					: details.action === "complete"
 						? "completed"
-						: CLOSING[details.action];
+						: closingStatus(details.action);
 			const tag = nome ? `${statusName(nome, theme, false)}${theme.fg("dim", " · ")}` : "";
 			return new Text(tag + theme.fg("muted", msg), 0, 0);
 		},

@@ -1,0 +1,12 @@
+packages/chord/src/contracts/accepts.ts	packages/chord/src/contracts/versions/accepts.ts
+packages/chord/test/contracts/accepts.test.ts	packages/chord/test/contracts/versions/accepts.test.ts
+packages/chord/src/contracts/evolve.ts	packages/chord/src/contracts/versions/evolve.ts
+packages/chord/test/contracts/evolve.test.ts	packages/chord/test/contracts/versions/evolve.test.ts
+packages/chord/src/contracts/history.ts	packages/chord/src/contracts/versions/history.ts
+packages/chord/test/contracts/history.test.ts	packages/chord/test/contracts/versions/history.test.ts
+packages/chord/src/contracts/schema.ts	packages/chord/src/contracts/schema/constructors.ts
+packages/chord/test/contracts/schema.test.ts	packages/chord/test/contracts/schema/constructors.test.ts
+packages/chord/src/contracts/snapshot.ts	packages/chord/src/contracts/schema/snapshot.ts
+packages/chord/test/contracts/snapshot.test.ts	packages/chord/test/contracts/schema/snapshot.test.ts
+packages/chord/src/contracts/fingerprint.ts	packages/chord/src/contracts/schema/fingerprint.ts
+packages/chord/test/contracts/fingerprint.test.ts	packages/chord/test/contracts/schema/fingerprint.test.ts

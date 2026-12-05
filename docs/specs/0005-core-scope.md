@@ -117,20 +117,20 @@ chegam por fase e o `core_scope.py` é convertido em F3.
 | extension | chat-margin | core | Margem do texto nos blocos com fundo do chat (D-56) |
 | extension | claude-compat | core | Compatibilidade com o Claude Code: `/clear`, `/reset`, `/help`, `/skills`, `/compat`, comandos locais, serviços públicos e a matriz (D-56, parte 2) |
 | extension | bash-main-guard | core | Na sessão principal interativa o bash não prende o turno: padrão de 120 s, teto de 600 s, sleep longo e laço de consulta recusados, `run wait` limitado a 30 s (D-57) (D-56) |
-| extension | comandos | core | Paleta do `/` em pt-BR, painel `?` e `/atalhos` (ver, buscar e mudar atalhos); a ponte `__nycodeHarnessComandos` serve o editor (D-56) |
-| extension | contexto | core | Limite de compactação por sessão (`/contexto 400k`, restaurado ao retomar) e resumo anterior condensado quando passa de `NYCODE_COMPACT_SUMMARY_MAX` caracteres (D-57, D-58) (D-56) |
-| extension | diagnostico | core | Registro de erros e avisos internos, trilha de spans (OTel) e `/doctor`; `/diagnostico` ou ctrl+e abre o modal e o rodapé mostra só a contagem (D-56) |
+| extension | command-palette | core | Paleta do `/` em pt-BR, painel `?` e `/atalhos` (ver, buscar e mudar atalhos); a ponte `__nycodeHarnessComandos` serve o editor (D-56) |
+| extension | compaction-controls | core | Limite de compactação por sessão (`/contexto 400k`, restaurado ao retomar) e resumo anterior condensado quando passa de `NYCODE_COMPACT_SUMMARY_MAX` caracteres (D-57, D-58) (D-56) |
+| extension | diagnostics | core | Registro de erros e avisos internos, trilha de spans (OTel) e `/doctor`; `/diagnostico` ou ctrl+e abre o modal e o rodapé mostra só a contagem (D-56) |
 | extension | code-blocks | core | Blocos de código sem cerca e sem borda, com fundo tingido pela cor da linguagem, realce por highlight.js e botão de copiar clicável (fullscreen) (D-56) |
 | extension | image-open | core | Clicar numa imagem do transcript a abre no visualizador do sistema (`/imagem` abre a última) e a imagem de resultado de tool ganha o fundo da tool (D-56) |
 | extension | apply-patch | optional | Tool `apply_patch` (formato `*** Begin Patch`, vários arquivos numa chamada) no lugar de `edit` e `write` em GPT-5+ (achado 17 do audit OpenCode), opt-in por `experimental.applyPatch` até um eval mostrar ganho |
 | extension | model-identity | optional | Linha com o id do modelo e do provedor no prompt de sistema (achado 20 do audit OpenCode), opt-in por `experimental.modelIdentity` |
-| extension | model-prompt | optional | Prompt base próprio para a família GPT (achado 16 do audit OpenCode), opt-in por `experimental.gptPrompt` |
+| extension | gpt-base-prompt | optional | Prompt base próprio para a família GPT (achado 16 do audit OpenCode), opt-in por `experimental.gptPrompt` |
 | extension | hashline-edit | optional | Modo de edição por linha com tags `N#TAG` no `read` e tool `edit_lines` (achado 13 do audit oh-my-pi), opt-in por `NYCODE_EDIT_MODE=hashline` até o eval `eval:edit` |
-| extension | hook-msgs | core | Mensagens de hook, de gate, de subagente em segundo plano e de fim de run no ritmo das tools, com o fundo do estado (D-56) |
-| extension | commands | core | Comandos de barra do Claude Code |
+| extension | hook-message-view | core | Mensagens de hook, de gate, de subagente em segundo plano e de fim de run no ritmo das tools, com o fundo do estado (D-56) |
+| extension | claude-commands | core | Comandos de barra do Claude Code |
 | extension | commit | optional | `/commit` seletivo (só arquivos que a sessão editou, `git commit --only`) e `/conflicts` com os blocos ours/base/theirs (achado 22 do audit oh-my-pi); zero tokens até ser invocado |
 | extension | completion-gate | core | Verificação antes de encerrar |
-| extension | context-imports | core | Imports @ do CLAUDE.md |
+| extension | context-file-imports | core | Imports @ do CLAUDE.md |
 | extension | context-usage | ui | Uso de contexto |
 | extension | cross-session | optional | Mensagens locais entre sessões via UDS (opt-in por `crossSession.enabled`; `list_agents` e `send_message` diferidas) |
 | extension | dap | optional | Tool `debug` sobre Debug Adapter Protocol (debugpy, lldb-dap, `dap.json` do usuário), exposição `deferred` (zero tokens até o `tool_search`), achado 23 do audit oh-my-pi, opt-in por `NYCODE_DAP=1` |
@@ -141,12 +141,12 @@ chegam por fase e o `core_scope.py` é convertido em F3.
 | extension | effort-sandwich | optional | Raciocínio high só no 1º turno do `pi -p` de topo (opt-in, spec 0009) |
 | extension | fallback-chains | optional | Cadeias declarativas de fallback via modelos virtuais (`retry.fallbackChains`) e semáforo por provedor (`maxInFlightRequests`), opt-in e bloqueadas sob `/travar-modelos` e `bench/` |
 | extension | env-settings | core | Variáveis de ambiente do settings do Claude |
-| extension | folha | core | Confirmações seguras em português, saídas em folha e `/painel` (D-56) |
+| extension | sheet-dialogs | core | Confirmações seguras em português, saídas em folha e `/painel` (D-56) |
 | extension | footer | ui | Rodapé só com os status das extensões |
 | extension | git-checkpoint | core | Checkpoints git e `/rewind` |
 | extension | goal | core | Objetivo de sessão (/goal) |
 | extension | headless-lean | core | Custo sem interface |
-| extension | hooks | core | Hooks no formato do Claude Code |
+| extension | claude-hooks | core | Hooks no formato do Claude Code |
 | extension | init | core | `/init` |
 | extension | lsp | core | Diagnósticos e navegação por servidor de linguagem, para qualquer linguagem |
 | extension | memory | core | Memória do projeto |
@@ -158,24 +158,24 @@ chegam por fase e o `core_scope.py` é convertido em F3.
 | extension | plan-mode | core | Modo de plano |
 | extension | ponytail | core | Regras de código mínimo no prompt, ligadas por padrão (D-54) |
 | extension | prefix-cache-1h | core | Cache do prefixo |
-| extension | processos | core | `/ps`: árvore de processos da sessão com memória e `kill` |
+| extension | process-tree | core | `/ps`: árvore de processos da sessão com memória e `kill` |
 | extension | question | core | Pergunta ao usuário com opções |
 | extension | run | core | Processos em segundo plano e a seção de execução |
 | extension | secrets-obfuscator | optional | Placeholders HMAC no lugar de segredos nas requisições ao modelo e restauração nos argumentos de ferramenta (achado 20 do audit oh-my-pi), opt-in por `NYCODE_SECRETS_OBFUSCATE=1` |
 | extension | session-title | ui | Título da sessão |
 | extension | settings-flags | core | Flags de settings do Claude |
-| extension | skills-compat | core | Skills no formato do Claude Code |
+| extension | claude-skills | core | Skills no formato do Claude Code |
 | extension | status-line | ui | Linha de status |
 | extension | sticky-prompt | ui | Última mensagem fixa |
 | extension | subagent | core | Subagentes, frota e times |
 | extension | syntax-check | core | Erro de sintaxe após edição |
-| extension | thinking | ui | Nível de raciocínio |
+| extension | ultrathink-keyword | ui | Nível de raciocínio |
 | extension | todo | core | Ferramenta de lista de tarefas |
 | extension | tool-guards | optional | Guardas de loop idêntico, `edit` impossível em stream e arquivo gerado (achado 14 do audit oh-my-pi), cada uma opt-in por `NYCODE_*` |
-| extension | travar-modelos | core | Trava global de modelos e esforços (D-56) |
+| extension | model-lock | core | Trava global de modelos e esforços (D-56) |
 | extension | ui | ui | Editor, acessibilidade, `/diff` |
-| extension | ui-visual | ui | Cabeçalho e ícones |
-| extension | up-dequeue | ui | Fila de mensagens em português (Variante C: editar, excluir, enviar agora); a seta para cima fica só com o histórico |
+| extension | transcript-rendering | ui | Cabeçalho e ícones |
+| extension | queued-messages | ui | Fila de mensagens em português (Variante C: editar, excluir, enviar agora); a seta para cima fica só com o histórico |
 | extension | web | core | `web_fetch` ligado por padrão como no harness Nycode; `web_search` só com `NYCODE_KEEP_WEB_SEARCH=1` (D-52; era `optional`, desligada, e o `no-web-search` do harness Nycode, que a 03 listava como `core`, foi removido pela D-10 e substituído por essa regra) |
 | extension | workflows | optional | Fluxos determinísticos multiagente em QuickJS-WASM (`/workflow` e ferramenta `workflow` diferida) |
 | extension | worktree-tools | optional | Ferramentas diferidas `enter_worktree` e `exit_worktree` para trabalho isolado em git worktree |

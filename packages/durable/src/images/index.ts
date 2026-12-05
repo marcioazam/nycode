@@ -8,10 +8,17 @@ import {
 	SamplingFilter,
 	type SyncInitInput,
 } from "@silvia-odwyer/photon/photon_rs.js";
-import type { ImageLimits, ImageProcessor, PreparedImage } from "../tools/image-processor.ts";
-import { toBase64 } from "../tools/image-processor.ts";
-import { encodeToFit, fittedSize, type ImageEncoder, type ImageSize, mayReturnAsIs, withinLimits } from "./encode.ts";
-import { exifOrientation } from "./exif.ts";
+import type { ImageLimits, ImageProcessor, PreparedImage } from "../tools/image-input/image-processor.ts";
+import { toBase64 } from "../tools/image-input/image-processor.ts";
+import {
+	encodeToFit,
+	fittedSize,
+	type ImageEncoder,
+	type ImageSize,
+	mayReturnAsIs,
+	withinLimits,
+} from "./policy/encode.ts";
+import { exifOrientation } from "./policy/exif.ts";
 
 /**
  * An `ImageProcessor` on Photon (Rust compiled to WebAssembly), for `createCodingTools({ images })`. `wasm` is

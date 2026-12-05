@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { openNodeSqliteDatabase } from "../../src/sqlite/node.ts";
 import { applyStoreSchema } from "../../src/store/schema.ts";
-import { dumpSchemaDdl } from "../sqlite/helpers.ts";
+import { dumpSchemaDdl } from "../sqlite/fake-durable-object-storage.ts";
 
 describe("store schema baseline", () => {
 	it("builds exactly the committed DDL (schema-baseline.sql)", async () => {

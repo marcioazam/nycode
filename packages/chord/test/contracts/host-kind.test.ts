@@ -4,7 +4,7 @@ import { bool, evolve, hostKind, int, oneOf, opt, remote, str } from "../../src/
 import { addressOfKey, contractData, keyOfAddress, kindOfKey, kindParams } from "../../src/contracts/internal.ts";
 import { isChordError } from "../../src/data/index.ts";
 import { checkAddress } from "../../src/data/internal.ts";
-import { expectCollected } from "../support.ts";
+import { expectCollected } from "../support/observation.ts";
 
 const Server = hostKind("server");
 const Session = hostKind("session", { id: str() });

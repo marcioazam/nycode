@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Client Hosts · Hosts and Plugins: a tutorial for Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="hosts.html">&larr; Several Hosts</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../plugins/plugins.html">Plugins &rarr;</a></nav>
+<section class="chapter" id="clients"><header class="opener"><div class="numeral">IV</div><h2>Client Hosts</h2><p class="lede">Browser tabs and terminal UIs are hosts too: what they can do, and what they cannot.</p></header>
+<p class="dropcap">A browser tab and a terminal UI are hosts like the server, with one difference: they have <strong>no address</strong>. Nobody can
+send a request <em>to</em> a tab; a tab only connects to the server and asks for things. That is a deliberate rule: a tab
+runs on a device the server does not control, so nothing on the server ever waits for, or trusts, a tab&#39;s state.</p>
+<pre><code><span class="tk-c">// a browser tab (slice 11's page host will do this wiring for you)</span>
+<span class="tk-k">const</span> tab = <span class="tk-f">createHost</span>&lt;P&gt;({ onError });                               <span class="tk-c">// no address, no principal: a client</span>
+tab.<span class="tk-f">connect</span>(<span class="tk-f">webSocketLink</span>(<span class="tk-k">new</span> <span class="tk-t">WebSocket</span>(<span class="tk-s">"/chord"</span>)), { principal: { kind: <span class="tk-s">"server"</span> } }, ctx);
+<span class="tk-k">await</span> tab.<span class="tk-f">load</span>([{ name: <span class="tk-s">"@app/web"</span>, facet: webCore }, ...webFacets], ctx);
+
+<span class="tk-k">const</span> notes = tab.<span class="tk-f">hold</span>(<span class="tk-t">Notes</span>, { project: <span class="tk-s">"p1"</span> }, ctx);               <span class="tk-c">// a reference at once, live soon</span>
+(<span class="tk-k">await</span> notes.list.<span class="tk-f">watch</span>(ctx)).<span class="tk-f">start</span>(<span class="tk-k">async</span> (call) =&gt; {
+	<span class="tk-k">if</span> (call.kind === <span class="tk-s">"value"</span>) <span class="tk-f">render</span>(call.value.items);              <span class="tk-c">// every change, as it commits on the worker</span>
+});
+<span class="tk-k">await</span> notes.<span class="tk-f">add</span>({ text: <span class="tk-s">"from the tab"</span> }, ctx);                        <span class="tk-c">// a call: tab → server → worker</span></code></pre>
+<p><strong>Who the tab is</strong> is not the tab&#39;s to say. The server authenticates the WebSocket when it connects (a cookie, the
+owner on loopback, a guest&#39;s share link) and stamps that principal on everything the tab asks for. The worker&#39;s
+<code>Notes</code> admission receives it and may grant a guest less (no <code>add</code>). A tab cannot claim to be the owner.</p>
+<p><strong>What a tab serves</strong> is only <code>local</code> types: state of this tab&#39;s UI, never shared. A draft that survives switching
+panels, a selection, a tab-local cache:</p>
+<pre><code><span class="tk-c">// plugins/notes/web.tsx: the web facet serves a local type, and contributes a panel</span>
+<span class="tk-k">export</span> <span class="tk-k">default</span> <span class="tk-f">defineFacet</span>((host, self) =&gt; {
+	host.<span class="tk-f">serve</span>(<span class="tk-t">NoteDraft</span>, (_params, self) =&gt; ({ text: self.<span class="tk-f">document</span>(<span class="tk-t">DraftDoc</span>) }));   <span class="tk-c">// lives in this tab only</span>
+	self.<span class="tk-f">contribute</span>(<span class="tk-t">Panels</span>, { title: <span class="tk-s">"Notes"</span>, <span class="tk-t">Component</span>: <span class="tk-t">NotesPanel</span> });
+});</code></pre>
+<p><strong>When the connection drops</strong> (a phone in a tunnel, a server restart), the tab keeps its references. Their values
+stay readable, their <code>state</code> says <code>loading</code>, calls made meanwhile wait; on reconnect every reference is held again and
+gets the current value in one frame. The UI shows a banner from <code>ref.state</code>, nothing more.</p>
+<p><strong>A terminal UI</strong> is the same in Node: a client host connected to the server over a WebSocket, loading the plugins&#39;
+<code>tui</code> facets, rendering with whatever terminal library the app chose. <strong>What a client never does</strong>: serve a <code>remote</code>
+type, be routed to, or keep data others rely on. Data that must outlive a tab belongs in an object on the server or a
+worker.</p>
+<p><strong>Text in the viewer&#39;s language</strong> is a client&#39;s job too, because two people looking at the same object may read
+different languages. A plugin writes its texts once, in a shared <code>messages.ts</code>; a client renders them in its host&#39;s
+language (the user&#39;s pick, else the device&#39;s), and objects store messages as data, never sentences (design §23,
+&quot;Messages and languages&quot;):</p>
+<pre><code><span class="tk-c">// plugins/notes/messages.ts: the first catalog types the others</span>
+<span class="tk-k">export</span> <span class="tk-k">const</span> messages = <span class="tk-f">defineMessages</span>(<span class="tk-s">"notes"</span>, { en: { empty: <span class="tk-s">"No notes yet"</span> }, de: { empty: <span class="tk-s">"Noch keine Notizen"</span> } });
+<span class="tk-c">// plugins/notes/web.tsx: the facet contributes its catalogs; a component renders in the page's language</span>
+self.<span class="tk-f">contribute</span>(<span class="tk-t">Translations</span>, messages.translations);
+<span class="tk-k">const</span> { t } = <span class="tk-f">useMessages</span>(messages);                       <span class="tk-c">// re-renders when the user picks another language</span>
+<span class="tk-c">// plugins/notes/worker.ts: a notice as data; every client renders it with t.render(notice)</span>
+draft.notice = messages.<span class="tk-f">message</span>(<span class="tk-s">"empty"</span>);</code></pre>
+<h3 id="optimistic-ui">Optimistic UI</h3>
+<p>A user renames a session. The call goes from the tab through the server to the session&#39;s worker, which renames it and
+reports the new title to the server&#39;s index of sessions, then answers. That round trip takes a moment, and the title
+should change at once. React&#39;s <code>useOptimistic</code> shows a value while a transition runs, and Chord&#39;s references fit it:</p>
+<pre><code><span class="tk-c">// plugins/sessions/web.tsx</span>
+<span class="tk-k">function</span> <span class="tk-t">SessionName</span>({ id }: { id: string }) {
+	<span class="tk-k">const</span> sessions = <span class="tk-f">useHold</span>(<span class="tk-t">Sessions</span>, {});                       <span class="tk-c">// the server's index, which every list shows</span>
+	<span class="tk-k">const</span> session = <span class="tk-f">useHold</span>(<span class="tk-t">SessionTitle</span>, { id });                <span class="tk-c">// on the session's worker</span>
+	<span class="tk-k">const</span> title = <span class="tk-f">useWatch</span>(sessions?.titles)?.[id] ?? <span class="tk-s">""</span>;
+	<span class="tk-k">const</span> [shown, showOptimistic] = <span class="tk-f">useOptimistic</span>(title);
+	<span class="tk-k">const</span> rename = (next: string) =&gt;
+		<span class="tk-f">startTransition</span>(<span class="tk-k">async</span> () =&gt; {
+			<span class="tk-f">showOptimistic</span>(next);                                    <span class="tk-c">// drawn at once</span>
+			<span class="tk-k">await</span> session?.<span class="tk-f">rename</span>(next, BACKGROUND_CONTEXT);         <span class="tk-c">// settles once the index has `next`</span>
+		});
+	<span class="tk-k">return</span> &lt;<span class="tk-t">TitleField</span> value={shown} onRename={rename} /&gt;;
+}</code></pre>
+<p>When the transition ends, React drops the optimistic value and draws <code>title</code> again. That is only right if <code>title</code> is
+already the new name by then. <strong>Chord guarantees it:</strong> a call settles in the page only after every change its answering
+host committed before answering is applied there, and so does every change a host that relays the answer committed
+before it forwarded it. Here the worker&#39;s own changes travel before its answer, and the server sends its index change
+for this tab before it forwards the worker&#39;s answer, even on a slow connection whose window of unacknowledged state is
+full (design §3). Without that, the answer could overtake the index change and the old title flickered back.</p>
+<p><strong>What it does not cover:</strong></p>
+<ul>
+<li>Changes committed after the answer: a method that starts work and returns before it lands (a <code>void</code> call, a job, a
+routine) answers first; the optimistic value goes and the old one shows until the change arrives.</li>
+<li>Changes on a host that neither answers nor relays the answer. A server method that calls a worker and then answers
+the tab orders only the server&#39;s own changes before its answer; what the worker changed for the tab travels on its
+own and may come later.</li>
+</ul>
+<p>So the rule for a method that should feel instant: it awaits its own changes, the pushes to other hosts included (the
+worker&#39;s <code>rename</code> awaits its report to the index), and keeps them on the host that answers or relays the answer.</p>
+<p>A terminal UI does the same with its component scope: <code>scope.optimistic(read, reduce?)</code> wraps a reader and returns
+it with <code>add(action, call)</code> and <code>pending()</code>, as React&#39;s <code>useOptimistic</code>: while calls are in flight the reader shows
+<code>reduce(current, action)</code> over each action, in order (without a reducer the last action is the value), until every
+call added settles. <code>add</code> returns the call; a rejection is the caller&#39;s to handle.</p>
+<pre><code><span class="tk-k">const</span> titles = scope.<span class="tk-f">watch</span>(sessions.titles);
+<span class="tk-k">const</span> [title, add] = scope.<span class="tk-f">optimistic</span>(() =&gt; <span class="tk-f">titles</span>()?.[id]);
+<span class="tk-k">await</span> <span class="tk-f">add</span>(next, session.<span class="tk-f">rename</span>(next, ctx));               <span class="tk-c">// title() is `next` at once, the real one when it settles</span>
+
+<span class="tk-k">const</span> [rows, change] = scope.<span class="tk-f">optimistic</span>(() =&gt; <span class="tk-f">list</span>() ?? [], (rows, id: string) =&gt; rows.<span class="tk-f">filter</span>((row) =&gt; row.id !== id));
+<span class="tk-f">change</span>(id, store.<span class="tk-f">remove</span>({ id }, ctx)).<span class="tk-k">catch</span>(fail);        <span class="tk-c">// gone at once; back with the error if refused</span></code></pre>
+<p><code>test/examples/63-68-answers-files-and-events/63-optimistic-answers.ts</code> runs this with a stalled terminal client and prints what each redraw showed.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="hosts.html">&larr; Several Hosts</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../plugins/plugins.html">Plugins &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

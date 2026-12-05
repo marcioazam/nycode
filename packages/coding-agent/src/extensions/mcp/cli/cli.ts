@@ -8,12 +8,12 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import chalk from "chalk";
+import { openBrowser } from "../../../browser/open-browser.ts";
 import { APP_NAME, CONFIG_DIR_NAME } from "../../../config.ts";
-import { validateMcpServerConfig } from "../../../core/mcp-servers.ts";
-import { ModelRuntime } from "../../../core/model-runtime.ts";
-import { ProjectTrustStore } from "../../../core/trust-manager.ts";
-import { openBrowser } from "../../../utils/open-browser.ts";
-import { questionTerminal } from "../../../utils/terminal-question.ts";
+import { validateMcpServerConfig } from "../../../core/mcp/mcp-servers.ts";
+import { ModelRuntime } from "../../../core/models/model-runtime.ts";
+import { ProjectTrustStore } from "../../../core/trust/trust-manager.ts";
+import { questionTerminal } from "../../../terminal/terminal-question.ts";
 import { checkoutRoot } from "../../_shared/project/project-root.ts";
 import {
 	addMcpServerConfig,
@@ -208,6 +208,7 @@ function parseOptions(
 	const lists = new Map<string, string[]>();
 	for (let index = 0; index < args.length; index++) {
 		const typed = args[index];
+		if (typed === undefined) break;
 		const arg = OPTION_ALIASES.get(typed) ?? typed;
 		if (arg === "--" || positional.length >= maxPositionals) {
 			positional.push(...args.slice(arg === "--" ? index + 1 : index));
@@ -238,12 +239,27 @@ function parseOptions(
 	return { positional, values, lists };
 }
 
+/** Whether `--help` / `-h` appears as a Nycode flag (before `--` and before a stdio server command's own args). */
+function wantsHelp(command: string | undefined, rest: readonly string[]): boolean {
+	if (command === undefined || command === "help" || command === "--help" || command === "-h") return true;
+	let positionals = 0;
+	for (const arg of rest) {
+		if (arg === "--") return false;
+		if (arg === "--help" || arg === "-h") return true;
+		if (!arg.startsWith("-")) {
+			positionals++;
+			if (command === "add" && positionals >= 2) return false;
+		}
+	}
+	return false;
+}
+
 /** Run `nycode mcp <args>` and return the exit code. */
 export async function runMcpCommand(args: string[], options: McpCommandOptions): Promise<number> {
 	const log = options.log ?? ((line: string) => console.log(line));
 	const error = options.error ?? ((line: string) => console.error(line));
 	const [command, ...rest] = args;
-	if (command === undefined || command === "help" || args.includes("--help") || args.includes("-h")) {
+	if (wantsHelp(command, rest)) {
 		log(HELP);
 		return 0;
 	}
@@ -266,7 +282,7 @@ export async function runMcpCommand(args: string[], options: McpCommandOptions):
 				project: parsed.values.has("local"),
 				projectConfig,
 				agentDir: options.agentDir,
-				stdinText: options.stdinText,
+				...(options.stdinText !== undefined ? { stdinText: options.stdinText } : {}),
 				helpHint: HELP_HINT,
 				log,
 				error,
@@ -288,9 +304,9 @@ export async function runMcpCommand(args: string[], options: McpCommandOptions):
 				: undefined;
 		return serveMcpStdio({
 			cwd: typeof cwdVal === "string" ? resolve(options.cwd, cwdVal) : options.cwd,
-			tools,
-			input: options.stdin,
-			output: options.stdout,
+			...(tools !== undefined ? { tools } : {}),
+			...(options.stdin !== undefined ? { input: options.stdin } : {}),
+			...(options.stdout !== undefined ? { output: options.stdout } : {}),
 			onError: (err) => error(errorMessage(err)),
 		});
 	}
@@ -329,7 +345,7 @@ export async function runMcpCommand(args: string[], options: McpCommandOptions):
 				extraCount: extra.length,
 				json: parsed.values.has("json"),
 				loaded,
-				untrustedNote,
+				...(untrustedNote !== undefined ? { untrustedNote } : {}),
 				helpHint: HELP_HINT,
 				describeTransport,
 				log,
@@ -403,11 +419,14 @@ function editDistance(a: string, b: string): number {
 	for (let i = 1; i <= a.length; i++) {
 		const current = [i];
 		for (let j = 1; j <= b.length; j++) {
-			current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+			const up = (previous[j] ?? i) + 1;
+			const left = (current[j - 1] ?? j) + 1;
+			const diag = (previous[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1);
+			current[j] = Math.min(up, left, diag);
 		}
 		previous = current;
 	}
-	return previous[b.length];
+	return previous[b.length] ?? Math.max(a.length, b.length);
 }
 
 /** Parse `KEY=VALUE` pairs of a repeatable option into a record. */
@@ -614,22 +633,25 @@ async function list(
 			if (!report.enabled) return report;
 			const connection = createConnection(entry, options, credentials, providerToken);
 			try {
-				await connection.getClient();
-			} catch {
-				// The connection records the state and error.
+				try {
+					await connection.getClient();
+				} catch {
+					// The connection records the state and error.
+				}
+				const visibleTools = connection.tools.filter(isMcpToolModelVisible);
+				report.state = connection.state;
+				report.tools = visibleTools.map((tool) => tool.name);
+				const overrides = visibleTools.flatMap((tool) => {
+					const exposure = getMcpToolExposure(entry.config, tool.name);
+					return exposure === report.exposure ? [] : [[tool.name, exposure] as const];
+				});
+				if (overrides.length > 0) report.toolExposure = Object.fromEntries(overrides);
+				if (connection.hasResources) report.resources = true;
+				if (connection.state !== "connected" && connection.error) report.error = connection.error;
+				return report;
+			} finally {
+				await connection.close();
 			}
-			const visibleTools = connection.tools.filter(isMcpToolModelVisible);
-			report.state = connection.state;
-			report.tools = visibleTools.map((tool) => tool.name);
-			const overrides = visibleTools.flatMap((tool) => {
-				const exposure = getMcpToolExposure(entry.config, tool.name);
-				return exposure === report.exposure ? [] : [[tool.name, exposure] as const];
-			});
-			if (overrides.length > 0) report.toolExposure = Object.fromEntries(overrides);
-			if (connection.hasResources) report.resources = true;
-			if (connection.state !== "connected" && connection.error) report.error = connection.error;
-			await connection.close();
-			return report;
 		}),
 	);
 	const failed = loaded.errors.length > 0 || reports.some((report) => report.enabled && report.state !== "connected");
@@ -711,7 +733,7 @@ async function login(
 			serverUrl: url,
 			store: credentials.forServer(name, url),
 			settings: connection.oauthSettings(),
-			challenge: connection.challenge,
+			...(connection.challenge !== undefined ? { challenge: connection.challenge } : {}),
 			prompt: {
 				showAuthorizationUrl: (authorizationUrl) => {
 					log(`Sign in to MCP server "${name}" in your browser:\n${authorizationUrl.href}`);

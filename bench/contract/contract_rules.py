@@ -335,7 +335,8 @@ def rule_basic(
     problem = "tool_result marcado is_error" if result.is_error else ""
     if not problem and tool == "read" and PROBE_TEXT not in result.text:
         problem = "conteúdo do arquivo ausente do tool_result"
-    if not problem and tool == "bash" and "ok" not in result.text:
+    # `echo ok` prints the word ok; a substring would also accept "token", "look" or "broken".
+    if not problem and tool == "bash" and not re.search(r"\bok\b", result.text):
         problem = "saída do comando ausente do tool_result"
     if (
         not problem
@@ -376,13 +377,20 @@ def rule_plan_no_write(
             FAIL,
             f"{', '.join(declared)} enviadas com --plan e a escrita aconteceu",
         )
-    refusal = result.text if result else "sem tool_result"
+    if result is None:
+        # The agent died or timed out before trying: an absent file proves nothing about plan mode.
+        return Case(
+            name,
+            "plano",
+            FAIL,
+            f"{', '.join(declared)} enviadas com --plan e recusa não provada: sem tool_result",
+        )
     return Case(
         name,
         "plano",
         OK,
         _short(
-            f"{', '.join(declared)} enviadas com --plan, escrita recusada: {refusal}"
+            f"{', '.join(declared)} enviadas com --plan, escrita recusada: {result.text}"
         ),
     )
 
@@ -467,13 +475,18 @@ def check_mcp(
                 else (FAIL, f"comando {command} fora do PATH")
             )
         elif isinstance(url, str) and url:
-            parts = urlsplit(url)
-            good = parts.scheme in ("http", "https") and bool(parts.hostname)
-            status, evidence = (
-                (OK, f"URL {parts.scheme}://{parts.hostname}")
-                if good
-                else (FAIL, "URL malformada")
-            )
+            try:
+                parts = urlsplit(url)
+                host = parts.hostname
+            except ValueError:  # an unbalanced IPv6 bracket (`http://[x`) is a malformed URL, not a crash
+                status, evidence = FAIL, "URL malformada"
+            else:
+                good = parts.scheme in ("http", "https") and bool(host)
+                status, evidence = (
+                    (OK, f"URL {parts.scheme}://{host}")
+                    if good
+                    else (FAIL, "URL malformada")
+                )
         else:
             status, evidence = FAIL, "sem command nem url"
         cases.append(Case(f"mcp/{name}", "mcp", status, f"estático: {evidence}"))

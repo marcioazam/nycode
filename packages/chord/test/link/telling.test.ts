@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { memoryLinkPair, TellingLink } from "../../src/link/index.ts";
-import { expectCollected, flushed } from "../support.ts";
+import { expectCollected, flushed } from "../support/observation.ts";
 
 /** A telling link over one end of a memory pair, the other end, what it told and what its listener heard. */
 function telling() {

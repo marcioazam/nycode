@@ -1,6 +1,5 @@
 // Contracts for apps: declaring, evolving and implementing Chord object types.
 
-export type { AcceptsTable } from "./accepts.ts";
 export {
 	ByEq,
 	ByPrefix,
@@ -13,7 +12,7 @@ export {
 	type IndexWhere,
 	type OrderedForm,
 	type PrefixOptions,
-} from "./cache-forms.ts";
+} from "./cached/cache-forms.ts";
 export {
 	type CachedFact,
 	CachedFacts,
@@ -24,7 +23,7 @@ export {
 	cachedFacts,
 	type FactDeclaration,
 	type FactsShape,
-} from "./cached.ts";
+} from "./cached/cached.ts";
 export type {
 	AdmittedOf,
 	AllowedOf,
@@ -44,13 +43,10 @@ export type {
 	QueryPage,
 	TickInfo,
 	TickName,
-} from "./contract.ts";
-export { memberNames } from "./contract.ts";
-export { local, remote, type TickDeclaration, type TicksOf } from "./declare.ts";
-export { evolve } from "./evolve.ts";
-export { schemaFingerprint } from "./fingerprint.ts";
+} from "./contract/contract.ts";
+export { memberNames } from "./contract/contract.ts";
+export { local, remote, type TickDeclaration, type TicksOf } from "./contract/declare.ts";
 export { type Address, type HostKind, hostKind, type KindShape, type ParamsOfKind } from "./host-kind.ts";
-export type { TickImages } from "./images.ts";
 export { OrderedMember, type OrderedOptions, ordered } from "./ordered.ts";
 export {
 	arr,
@@ -90,5 +86,9 @@ export {
 	union,
 	unknown,
 	whileFollowed,
-} from "./schema.ts";
-export { tickMapping, ticksOf } from "./ticks.ts";
+} from "./schema/constructors.ts";
+export { schemaFingerprint } from "./schema/fingerprint.ts";
+export type { TickImages } from "./ticks/images.ts";
+export { tickMapping, ticksOf } from "./ticks/ticks.ts";
+export type { AcceptsTable } from "./versions/accepts.ts";
+export { evolve } from "./versions/evolve.ts";

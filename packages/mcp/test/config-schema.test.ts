@@ -1,7 +1,7 @@
 import { compile } from "@nycode/schema";
 import { describe, expect, it } from "vitest";
-import { validateMcpServerConfig } from "../src/config.ts";
 import { McpHttpServerSchema, McpStdioServerSchema } from "../src/config-schema.ts";
+import { validateMcpServerConfig } from "../src/server-config.ts";
 
 describe("config schema", () => {
 	const checkStdio = compile(McpStdioServerSchema).check;

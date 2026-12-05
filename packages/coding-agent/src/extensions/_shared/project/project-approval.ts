@@ -21,7 +21,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir } from "../../../config.ts";
-import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../../core/trust-manager.ts";
+import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../../core/trust/trust-manager.ts";
 
 import { localSettingsFile } from "../settings/settings-chain.ts";
 import { ROOT_MARKERS } from "./project-root.ts";

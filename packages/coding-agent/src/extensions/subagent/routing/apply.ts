@@ -5,8 +5,9 @@
  * With no policy the agent is returned untouched. A spawn is never refused for a policy problem.
  */
 
-import { applyToolCeiling, ceilingEnv, toolCeiling } from "../../../core/subagents/ceiling.ts";
-import { childSurfaces, surfacesEnv } from "../../../core/subagents/surfaces.ts";
+import { applyToolCeiling, ceilingEnv, toolCeiling } from "../../../core/subagent/ceiling.ts";
+import { childSurfaces, surfacesEnv } from "../../../core/subagent/surfaces.ts";
+import { errorMessage } from "../../_shared/util/values.ts";
 import { maxSubagentDepth, subagentDepth } from "../nesting/index.ts";
 import type { AgentConfig } from "../registry/agents.ts";
 import {
@@ -101,25 +102,32 @@ function routedSpawn(agent: AgentConfig, request: SpawnRequest | undefined, brie
 		const policy = loadPolicy(file);
 		if (!policy) return base;
 		const degree = subagentDepth(env) + 1;
+		const parentModel = env[PARENT_MODEL_ENV] ?? session.model;
+		const parentEffort = env[PARENT_EFFORT_ENV] ?? session.effort;
+		const agentPin = monoBase.agent.model ?? monoBase.agent.modelAlias;
 		const route = routeSpawn({
 			policy,
 			catalog: session.catalog,
-			parent: { model: env[PARENT_MODEL_ENV] ?? session.model, effort: env[PARENT_EFFORT_ENV] ?? session.effort },
+			parent: {
+				...(parentModel !== undefined ? { model: parentModel } : {}),
+				...(parentEffort !== undefined ? { effort: parentEffort } : {}),
+			},
 			degree,
 			agent: {
 				name: monoBase.agent.name,
-				tools: monoBase.agent.tools,
-				pin: monoBase.agent.model ?? monoBase.agent.modelAlias,
+				...(monoBase.agent.tools !== undefined ? { tools: monoBase.agent.tools } : {}),
+				...(agentPin !== undefined ? { pin: agentPin } : {}),
 			},
 			brief,
-			request,
+			...(request !== undefined ? { request } : {}),
 		});
 		const tools = narrowList(monoBase.agent.tools, request?.tools);
 		const skills = narrowSkills(monoBase.agent.skills, request?.skills);
 		const atCeiling = degree >= maxSubagentDepth(env);
+		const { modelAlias: _droppedAlias, ...agentWithoutAlias } = monoBase.agent;
 		const narrowedAgent: AgentConfig = {
-			...monoBase.agent,
-			...(route ? { model: route.model, modelAlias: undefined, effort: route.effort } : {}),
+			...(route ? agentWithoutAlias : monoBase.agent),
+			...(route ? { model: route.model, effort: route.effort } : {}),
 			...(tools.value ? { tools: tools.value } : {}),
 			...(skills.value ? { skills: skills.value } : {}),
 			...(atCeiling ? { disallowedTools: [...(monoBase.agent.disallowedTools ?? []), "subagent"] } : {}),
@@ -145,6 +153,6 @@ function routedSpawn(agent: AgentConfig, request: SpawnRequest | undefined, brie
 				: `route: no allowed model available, agent pin kept${ignored.length ? `; ignored ${ignored.join("; ")}` : ""}`,
 		};
 	} catch (error) {
-		return { ...base, note: `route: skipped (${(error as Error).message})` };
+		return { ...base, note: `route: skipped (${errorMessage(error)})` };
 	}
 }

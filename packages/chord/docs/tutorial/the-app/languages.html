@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Languages · Together: build a shared todo app with Chord</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="user.html">&larr; A Second User</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../changing/reload.html">Changing Code &rarr;</a></nav>
+<section class="chapter" id="languages"><header class="opener"><div class="numeral">VIII</div><h2>Languages</h2><p class="lede">Messages in code, a French plugin, a language chosen live, and a notice each viewer reads in its own language.</p></header>
+<p class="dropcap">Mara reads German; Ada would rather read French. Both look at the same list, served by the same worker, so its text
+cannot be formatted once for everyone: <strong>text people read is rendered per viewer, never by a server</strong> (decision
+&quot;Messages and languages in the app kit&quot;). A plugin writes its texts once, in code; languages are contributions; the
+language is a preference of each user.</p>
+<h3 id="messages-in-code">Messages in code</h3>
+<p>The lists plugin keeps its texts in one file, <code>messages.ts</code>, which every facet that renders imports (and the worker,
+below):</p>
+<!-- quote: plugins/lists/messages.ts -->
+<pre><code><span class="tk-k">export</span> <span class="tk-k">const</span> messages = <span class="tk-f">defineMessages</span>(<span class="tk-s">"todo.lists"</span>, {
+	en: {
+		title: <span class="tk-s">"Groceries"</span>,
+		placeholder: <span class="tk-s">"Add a todo"</span>,
+		clearDone: <span class="tk-s">"Clear done"</span>,
+		open: (n: number) =&gt; (n === <span class="tk-n">1</span> ? <span class="tk-s">"1 open"</span> : <span class="tk-s">`${n} open`</span>),
+		cleared: (by: string) =&gt; <span class="tk-s">`${by} cleared the done todos`</span>,
+	},
+	de: {
+		title: <span class="tk-s">"Einkäufe"</span>,
+		placeholder: <span class="tk-s">"Neues Todo"</span>,
+		clearDone: <span class="tk-s">"Erledigte entfernen"</span>,
+		open: (n) =&gt; <span class="tk-s">`${n} offen`</span>,
+		cleared: (by) =&gt; <span class="tk-s">`${by} hat die erledigten Todos entfernt`</span>,
+	},
+});</code></pre>
+<p>The first catalog defines the keys and their argument types, and the English catalog is the source of truth; the
+German one gets its functions&#39; parameter types from it, and a missing key, an unknown one or a wrong argument
+(<code>t(&quot;open&quot;, &quot;3&quot;)</code>) is a type error, not a blank in production. The namespace (<code>todo.lists</code>) keeps two plugins&#39; <code>title</code>
+apart. Functions cover plurals and word order; dates and numbers inside them go through <code>formatTime</code> and
+<code>formatNumber</code>, which use the locale being rendered.</p>
+<p>The panel renders with <code>useMessages(messages)</code> and the terminal screen with <code>scope.messages(messages)</code> (chapters IV
+and V): both give a <code>t</code> bound to their host&#39;s language, and re-render or redraw when it changes. Each facet that
+renders also contributes the plugin&#39;s own catalogs to its host&#39;s <code>Translations</code>:</p>
+<!-- quote: plugins/lists/web.ts -->
+<pre><code><span class="tk-k">export</span> <span class="tk-k">default</span> <span class="tk-f">defineFacet</span>((_host, self) =&gt; {
+	self.<span class="tk-f">contribute</span>(<span class="tk-t">Translations</span>, messages.translations);
+	self.<span class="tk-f">contribute</span>(<span class="tk-t">Panels</span>, { name: <span class="tk-s">"groceries"</span>, <span class="tk-t">Component</span>: <span class="tk-t">TodoList</span> });
+});</code></pre>
+<p>Registries are per host, and a host learns from them which languages its plugins offer: the page matches the
+browser&#39;s languages against them before it picks one.</p>
+<h3 id="a-translation-plugin">A translation plugin</h3>
+<p>French comes from a plugin of its own, written by someone who never touches the lists plugin. Its catalog is typed by
+the lists plugin&#39;s messages, a type-only import erased at build:</p>
+<!-- quote: plugins/french/fr.ts -->
+<pre><code><span class="tk-k">import</span> <span class="tk-k">type</span> { <span class="tk-t">MessagesOf</span>, <span class="tk-t">Translation</span> } <span class="tk-k">from</span> <span class="tk-s">"@todo/app/v1"</span>;
+<span class="tk-k">import</span> <span class="tk-k">type</span> { messages } <span class="tk-k">from</span> <span class="tk-s">"../lists/messages.ts"</span>;
+
+<span class="tk-k">const</span> lists: <span class="tk-t">MessagesOf</span>&lt;<span class="tk-k">typeof</span> messages&gt; = {
+	title: <span class="tk-s">"Courses"</span>,
+	placeholder: <span class="tk-s">"Nouvelle tâche"</span>,
+	clearDone: <span class="tk-s">"Retirer les tâches faites"</span>,
+	open: (n) =&gt; <span class="tk-s">`${n} à faire`</span>,
+	cleared: (by) =&gt; <span class="tk-s">`${by} a retiré les tâches faites`</span>,
+};
+
+<span class="tk-k">export</span> <span class="tk-k">const</span> french: <span class="tk-k">readonly</span> <span class="tk-t">Translation</span>[] = [{ namespace: <span class="tk-s">"todo.lists"</span>, locale: <span class="tk-s">"fr"</span>, messages: lists }];</code></pre>
+<p>and its web and terminal facets contribute that list, the same line in each:</p>
+<!-- quote: plugins/french/web.ts -->
+<pre><code><span class="tk-k">export</span> <span class="tk-k">default</span> <span class="tk-f">defineFacet</span>((_host, self) =&gt; self.<span class="tk-f">contribute</span>(<span class="tk-t">Translations</span>, french));</code></pre>
+<p>A contribution is a list, so one plugin can translate the app and every plugin at once. A catalog may be partial: a
+missing key falls back to the locale&#39;s base (<code>pt-BR</code> to <code>pt</code>), then to the namespace&#39;s first catalog, key by key, and
+each fallback is reported once (the page&#39;s <code>onError</code>, kind <code>messages</code>). Two catalogs for one namespace and locale: the
+first by plugin name wins and the other is reported; a translation contributed with <code>override: true</code> replaces the
+plugin&#39;s own (a better German).</p>
+<h3 id="choosing-a-language">Choosing a language</h3>
+<p>The language is a preference each user keeps on the server, <code>LocaleChoice</code>, one per principal like the theme choice of
+chapter VI. Until a user chooses, the device decides: the browser&#39;s <code>navigator.languages</code> on a page, the system locale
+in a terminal (the launcher&#39;s <code>locales</code>), matched against the languages the catalogs offer, else English. Step 8 has
+the owner choose German while the terminal runs:</p>
+<!-- quote: main.ts -->
+<pre><code><span class="tk-k">const</span> ownerChooses = (locale: string) =&gt;
+	app.host.<span class="tk-f">root</span>(<span class="tk-k">async</span> (ctx) =&gt; (<span class="tk-k">await</span> ctx.<span class="tk-f">get</span>(<span class="tk-t">LocaleChoice</span>, {})).<span class="tk-f">choose</span>(locale, ctx), context, { principal: OWNER });
+<span class="tk-k">await</span> <span class="tk-f">ownerChooses</span>(<span class="tk-s">"de"</span>);</code></pre>
+<!-- output: main -->
+<pre class="plain"><code>8. the owner chooses German
+   ada's pick: fr</code></pre>
+<!-- output: tui -->
+<pre class="plain"><code>   the terminal shows:
+   Einkäufe
+   [x] milk
+   [x] eggs
+   [ ] bread server
+   [ ] butter owner
+   [ ] coffee ada</code></pre>
+<p>Every client of the owner holds the owner&#39;s <code>LocaleChoice</code>, so the terminal redrew in German at once; nothing
+restarted. Ada&#39;s pick (French) is hers and changes nothing for the owner. A page does the same and also sets <code>lang</code>
+and <code>dir</code> on its root element (right to left for Arabic or Hebrew, through the app&#39;s logical CSS properties).</p>
+<h3 id="text-from-the-server">Text from the server</h3>
+<p>Clearing the done todos should tell everyone who cleared them. If the worker wrote &quot;owner hat die erledigten Todos
+entfernt&quot;, Ada would read German too. So the list&#39;s state carries a <strong>message as data</strong>, a key and its parameters,
+declared with the kit&#39;s generic schema:</p>
+<!-- quote: plugins/lists/contract.ts -->
+<pre><code><span class="tk-c">/** The list's latest notice, as data each viewer renders in its own language; `null` before the first. */</span>
+<span class="tk-k">export</span> <span class="tk-k">const</span> <span class="tk-t">Notice</span> = <span class="tk-f">union</span>([<span class="tk-t">MessageSchema</span>, <span class="tk-f">nul</span>()]);</code></pre>
+<p>The store writes it with <code>messages.message</code>, typed against the English catalog like <code>t</code> (<code>messages.message(&quot;cleared&quot;, 42)</code> does not compile), and each viewer renders it with <code>t.render</code>:</p>
+<!-- quote: plugins/lists/worker.ts -->
+<pre><code>			clear: <span class="tk-k">async</span> ({ by }, ctx) =&gt; {
+				<span class="tk-k">await</span> self.<span class="tk-f">tx</span>(<span class="tk-k">async</span> (tx) =&gt; tx.<span class="tk-f">deleteWhere</span>(items, (item) =&gt; <span class="tk-f">eq</span>(item.done, <span class="tk-k">true</span>)), ctx);
+				<span class="tk-c">// The key and its parameters, typed against the English catalog: every viewer renders its own text.</span>
+				<span class="tk-k">await</span> notices.<span class="tk-f">change</span>((draft) =&gt; {
+					draft.notice = messages.<span class="tk-f">message</span>(<span class="tk-s">"cleared"</span>, by);
+				}, ctx);
+				<span class="tk-k">return</span> <span class="tk-k">null</span>;
+			},</code></pre>
+<!-- output: main -->
+<pre class="plain"><code>   the notice: { namespace: 'todo.lists', key: 'cleared', params: [ 'owner' ] }
+   the server renders it: owner cleared the done todos</code></pre>
+<!-- output: tui -->
+<pre class="plain"><code>   the terminal renders it: owner hat die erledigten Todos entfernt</code></pre>
+<p>Parameters are plain data (strings, numbers, ISO dates), so a message crosses links like any state. Across a link
+the member is the generic schema, so <code>t.render</code> checks the namespace and the key at runtime: a message of another
+namespace or a key the catalogs no longer have shows the key, reported. Never translated: the model&#39;s prompts and
+answers, log lines, error codes.</p>
+<h3 id="trap-the-plain-t">Trap: the plain <code>t</code></h3>
+<p>The server&#39;s <code>messages.render(…)</code> printed English. <strong>The plain <code>t</code> has no language of its own:</strong> inside a render it
+uses the language being rendered (a message function calling another plugin&#39;s <code>t</code>, <code>formatTime</code>), outside one the
+first catalog. That is right for a server, a test or a log line, and wrong in a component: a page or a terminal
+renders with <code>useMessages(t)</code> or <code>scope.messages(t)</code>, bound to its host&#39;s language. There is no module-wide current
+language, because one process runs many hosts and a server renders for many people.</p>
+<p>On the page, <code>screenshots.ts</code> has the owner choose French and clear the done todos while a todo is half typed:</p>
+<!-- quote: screenshots.ts -->
+<pre><code>	<span class="tk-k">await</span> app.host.<span class="tk-f">root</span>(
+		<span class="tk-k">async</span> (ctx) =&gt; {
+			<span class="tk-k">await</span> (<span class="tk-k">await</span> ctx.<span class="tk-f">get</span>(<span class="tk-t">LocaleChoice</span>, {})).<span class="tk-f">choose</span>(<span class="tk-s">"fr"</span>, ctx);
+			<span class="tk-k">const</span> todos = <span class="tk-k">await</span> ctx.<span class="tk-f">get</span>(<span class="tk-t">Todos</span>, { list: <span class="tk-s">"groceries"</span> });
+			<span class="tk-k">await</span> todos.clear?.(ctx);
+		},
+		context,
+		{ principal: { kind: <span class="tk-s">"owner"</span> } },
+	);</code></pre>
+<!-- output: screenshots -->
+<pre class="plain"><code>wrote docs/tutorial/screens/french.png
+after choosing French: lang="fr", "oat mi" still typed
+the page did not reload: true</code></pre>
+<figure class="fig"><p><img src="../screens/french.png" alt="The page in French"></p>
+<figcaption><span class="fignum">Figure 3.</span> The page after the owner chose French: the lists plugin&#39;s texts from the French plugin, the notice rendered from its key, the half-typed &quot;oat mi&quot; kept; no reload.</figcaption></figure>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="user.html">&larr; A Second User</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../changing/reload.html">Changing Code &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

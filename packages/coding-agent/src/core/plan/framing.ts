@@ -95,7 +95,11 @@ export class DriftWatch {
 		} catch {
 			current = "missing";
 		}
-		if (current === snapshot.sha256 || current === this.notified) return undefined;
+		if (current === snapshot.sha256) {
+			this.notified = "";
+			return undefined;
+		}
+		if (current === this.notified) return undefined;
 		this.notified = current;
 		return formatPlanDriftNotice(snapshot);
 	}

@@ -84,10 +84,15 @@ export function join(b: Buf, cur: number, lines: number): Edit | undefined {
 		if (le >= nb.len) break;
 		let k = le + 1;
 		const nle = nb.lineEnd(k);
-		while (k < nle && /[ \t]/.test(text[k]!)) k++;
+		while (k < nle) {
+			const ch = text[k];
+			if (ch === undefined || !/[ \t]/.test(ch)) break;
+			k++;
+		}
 		const curEmpty = le === nb.lineStart(pos),
 			nextEmpty = k >= nle;
-		const sep = nextEmpty || curEmpty || /[ \t]/.test(text[le - 1]!) || text[k] === ")" ? "" : " ";
+		const prevCh = le > 0 ? text[le - 1] : undefined;
+		const sep = nextEmpty || curEmpty || (prevCh !== undefined && /[ \t]/.test(prevCh)) || text[k] === ")" ? "" : " ";
 		text = splice(text, le, k, sep);
 		cursor = le;
 		did = true;
@@ -104,7 +109,8 @@ export function lineSpan(b: Buf, r: Range): [number, number] {
 export function shift(b: Buf, first: number, last: number, right: boolean): Edit {
 	const lines = b.text.split("\n");
 	for (let i = first; i <= last && i < lines.length; i++) {
-		const l = lines[i]!;
+		const l = lines[i];
+		if (l === undefined) continue;
 		if (right) lines[i] = l === "" ? l : SHIFT + l;
 		else lines[i] = l.startsWith("\t") ? l.slice(1) : l.replace(/^ {1,2}/, "");
 	}

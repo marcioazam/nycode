@@ -51,7 +51,7 @@ repositórios; **não verificado** é o que não pôde ser conferido nos arquivo
 - **Nycode `ci.yml`**. Gatilhos: idem. Job: `mcp-conformance`. Nome do check: `mcp-conformance`. O que roda: `npm run
   test:mcp-conformance`.
 - **Nycode `npm-audit.yml`**. Gatilhos: cron `37 7 * * *`, manual. Job: `audit`. Nome do check: `audit`. O que roda:
-  `scripts/npm-audit.mjs` e `npm audit signatures`.
+  `scripts/dependencies/npm-audit.mjs` e `npm audit signatures`.
 
 Fontes: `.github/workflows/*.yml` nos dois repositórios; os 6 contextos obrigatórios do Nycode e os 4 do harness Nycode
 vêm do registro do mantenedor (seções 2 e 3). Observações verificadas:
@@ -297,7 +297,7 @@ Destino sugerido: `scripts/ci/check-refs.py` (**proposta**, junto dos demais ver
 - **Identificadores pessoais**. harness Nycode: `PI_HARNESS_IDENTIFIERS` (vazio em CI). Nycode alvo: variável renomeada (seção
   3.2).
 
-O `.husky/pre-commit` do Nycode hoje roda `node scripts/check-lockfile-commit.mjs`, `npm run check` e, se existir
+O `.husky/pre-commit` do Nycode hoje roda `node scripts/checks/check-lockfile-commit.mjs`, `npm run check` e, se existir
 `apps/p2`, `npm --prefix apps/p2 run check`. Os 8 alertas de secret scanning do Nycode (D-16) são decisão do dono em F0;
 `plan.md` aparece no `.gitleaksignore` com fingerprint `generic-api-key`.
 
@@ -400,7 +400,7 @@ O job continua não obrigatório (45 min de teto) e roda em PR e `merge_group`; 
 
 - **Instalação**. harness Nycode: `npm ci --ignore-scripts` no `install.sh` e no CI. Nycode: `npm ci --ignore-scripts`
   (`ci.yml`). Alvo: igual; `.npmrc` com `save-exact=true`.
-- **Versões exatas**. harness Nycode: pins no `npm/package.json`. Nycode: `scripts/check-pinned-deps.mjs` em `npm run check`.
+- **Versões exatas**. harness Nycode: pins no `npm/package.json`. Nycode: `scripts/dependencies/check-pinned-deps.mjs` em `npm run check`.
   Alvo: mantém; vale também para as dependências novas das extensões.
 - **Idade mínima**. harness Nycode: cooldown de 7 dias no Dependabot. Nycode: `.npmrc`: `min-release-age=2`, exceção
   `@earendil-works/*`. Alvo: os dois (o `.npmrc` vale para instalação; o cooldown, para o PR do Dependabot).
@@ -408,7 +408,7 @@ O job continua não obrigatório (45 min de teto) e roda em PR e `merge_group`; 
   `NYCODE_ALLOW_LOCKFILE_CHANGE=1` libera. Alvo: mantém; só local (o CI falha por `npm ci` fora de sincronia).
 - **Auditoria PR**. harness Nycode: `osv-scanner` (CVSS >= 7 ou sem nota = falha), exceções com dono e prazo em
   `osv-scanner.toml`. Nycode: nenhuma em PR. Alvo: `osv-scanner` sobre os 5 `package-lock.json`.
-- **Auditoria diária**. harness Nycode: n/a. Nycode: `npm-audit.yml`: `scripts/npm-audit.mjs` (nível `moderate`, só produção,
+- **Auditoria diária**. harness Nycode: n/a. Nycode: `npm-audit.yml`: `scripts/dependencies/npm-audit.mjs` (nível `moderate`, só produção,
   exceções em `acceptedAdvisories`, hoje `{}`) e `npm audit signatures --omit=dev`. Alvo: mantém.
 - **Dependabot**. harness Nycode: `github-actions` em `/` e `npm` em `/npm`, semanal, espera de 7 dias, agrupado. Nycode: não
   existe. Alvo: `github-actions` em `/` e `npm` nos diretórios dos 5 lockfiles (**proposta**); mesma espera e

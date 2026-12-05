@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A Terminal · Together: build a shared todo app with Chord</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="page.html">&larr; A Page</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="theme.html">A Theme &rarr;</a></nav>
+<section class="chapter" id="terminal"><header class="opener"><div class="numeral">V</div><h2>A Terminal</h2><p class="lede">The same plugin in a terminal: a terminal facet with TuiScope, run in the launcher&#39;s sandbox.</p></header>
+<p class="dropcap">The terminal client is a client host too, run by a <strong>launcher</strong>: a trusted Node program that signs in, downloads the
+terminal&#39;s base bundle and the plugins&#39; terminal scripts, and runs them in a <strong>sandbox</strong>, a child process with no file
+system, network, processes or terminal of its own. The launcher relays its link and draws its frames. Code from the
+server never touches Mara&#39;s machine directly (decision &quot;The terminal&#39;s sandbox is a child process&quot;).</p>
+<p>The API&#39;s terminal module declares the parts of the screen:</p>
+<!-- quote: src/api/v1/tui.ts -->
+<pre><code><span class="tk-k">export</span> <span class="tk-k">type</span> <span class="tk-t">Screen</span> = {
+	<span class="tk-k">readonly</span> name: string;
+	<span class="tk-k">readonly</span> open: (scope: <span class="tk-t">TuiScope</span>, theme: <span class="tk-t">TerminalTheme</span>) =&gt; () =&gt; <span class="tk-k">readonly</span> string[];
+};
+
+<span class="tk-c">/** The terminal's parts, in plugin-name order. */</span>
+<span class="tk-k">export</span> <span class="tk-k">const</span> <span class="tk-t">Screens</span> = <span class="tk-f">defineRegistry</span>&lt;<span class="tk-t">Screen</span>, <span class="tk-k">readonly</span> <span class="tk-t">Screen</span>[]&gt;(<span class="tk-s">"todo.screens"</span>, { version: <span class="tk-n">1</span> });</code></pre>
+<p>The terminal entry serves <code>Screens</code> and redraws on every change. A <strong><code>TuiScope</code></strong> holds references, follows values and
+registries, calls one callback on every change, and releases everything when disposed; it is the terminal&#39;s
+counterpart of the React hooks, for any terminal library:</p>
+<!-- quote: src/tui/main.ts -->
+<pre><code><span class="tk-c">/** The terminal's own facet: it serves `Screens`, composing the contributions in plugin-name order. */</span>
+<span class="tk-k">const</span> core = <span class="tk-f">defineFacet</span>((host) =&gt; host.<span class="tk-f">serve</span>(v1tui.<span class="tk-t">Screens</span>, { compose: (table) =&gt; table.<span class="tk-f">map</span>(({ value }) =&gt; value) }));
+
+<span class="tk-k">void</span> <span class="tk-f">startTerminalRuntime</span>({
+	modules: { <span class="tk-s">"@todo/app/v1"</span>: v1, <span class="tk-s">"@todo/app/v1/tui"</span>: v1tui },
+	core: [{ name: <span class="tk-s">"@todo/tui"</span>, facet: core }],
+	render: (runtime) =&gt; {
+		<span class="tk-k">const</span> { terminal, theme } = runtime;
+		<span class="tk-k">const</span> screens = <span class="tk-k">new</span> <span class="tk-t">TuiScope</span>(runtime.host, () =&gt; <span class="tk-f">draw</span>()).<span class="tk-f">registry</span>(v1tui.<span class="tk-t">Screens</span>);
+		<span class="tk-k">let</span> opened: { screens: <span class="tk-k">readonly</span> v1tui.<span class="tk-t">Screen</span>[]; scope: <span class="tk-t">TuiScope</span>; lines: (() =&gt; <span class="tk-k">readonly</span> string[])[] } | <span class="tk-k">undefined</span>;
+		<span class="tk-k">const</span> draw = (): <span class="tk-k">void</span> =&gt; {
+			<span class="tk-k">const</span> current = <span class="tk-f">screens</span>() ?? [];
+			<span class="tk-k">if</span> (opened?.screens !== current) {
+				opened?.scope.<span class="tk-f">dispose</span>();
+				<span class="tk-k">const</span> scope = <span class="tk-k">new</span> <span class="tk-t">TuiScope</span>(runtime.host, () =&gt; <span class="tk-f">draw</span>());
+				opened = { screens: current, scope, lines: current.<span class="tk-f">map</span>((screen) =&gt; screen.<span class="tk-f">open</span>(scope, theme)) };
+			}
+			<span class="tk-k">const</span> lines = opened.lines.<span class="tk-f">flatMap</span>((read) =&gt; <span class="tk-f">read</span>());
+			terminal.<span class="tk-f">write</span>(<span class="tk-s">`\x1b[2J\x1b[H${lines.join("\r\n")}\r\n`</span>);
+		};
+		theme.<span class="tk-f">onChange</span>(draw);
+		terminal.<span class="tk-f">onInput</span>((data) =&gt; {
+			<span class="tk-k">if</span> (data === <span class="tk-s">"q"</span>) runtime.<span class="tk-f">exit</span>(<span class="tk-n">0</span>);
+		});
+		<span class="tk-f">draw</span>();
+	},
+});</code></pre>
+<p>When a reload changes <code>Screens</code>, the entry disposes the old scope and opens the screens again. The lists plugin&#39;s
+terminal facet draws its title, the todos and the list&#39;s notice; <code>scope.messages(messages)</code> is the terminal&#39;s
+<code>useMessages</code> (chapter VIII):</p>
+<!-- quote: plugins/lists/tui.ts -->
+<pre><code><span class="tk-k">export</span> <span class="tk-k">default</span> <span class="tk-f">defineFacet</span>((_host, self) =&gt; {
+	self.<span class="tk-f">contribute</span>(<span class="tk-t">Translations</span>, messages.translations);
+	self.<span class="tk-f">contribute</span>(<span class="tk-t">Screens</span>, {
+		name: <span class="tk-s">"groceries"</span>,
+		open: (scope, theme) =&gt; {
+			<span class="tk-k">const</span> t = scope.<span class="tk-f">messages</span>(messages);
+			<span class="tk-k">const</span> todos = scope.<span class="tk-f">hold</span>(<span class="tk-t">Todos</span>, { list: <span class="tk-s">"groceries"</span> });
+			<span class="tk-k">const</span> items = scope.<span class="tk-f">watch</span>(todos.items);
+			<span class="tk-k">const</span> notice = scope.<span class="tk-f">watch</span>(todos.notice);
+			<span class="tk-k">return</span> () =&gt; {
+				<span class="tk-k">const</span> shown = <span class="tk-f">notice</span>();
+				<span class="tk-k">return</span> [
+					theme.<span class="tk-f">fg</span>(<span class="tk-s">"accent"</span>, <span class="tk-f">t</span>(<span class="tk-s">"title"</span>)),
+					...(<span class="tk-f">items</span>() ?? []).<span class="tk-f">map</span>((item) =&gt;
+						item.done ? theme.<span class="tk-f">fg</span>(<span class="tk-s">"muted"</span>, <span class="tk-s">`[x] ${item.text}`</span>) : <span class="tk-s">`[ ] ${item.text} ${theme.fg("muted", item.by)}`</span>,
+					),
+					...(shown === <span class="tk-k">undefined</span> || shown === <span class="tk-k">null</span> ? [] : [theme.<span class="tk-f">fg</span>(<span class="tk-s">"warning"</span>, t.<span class="tk-f">render</span>(shown))]),
+				];
+			};
+		},
+	});
+});</code></pre>
+<p><code>theme.fg(&quot;muted&quot;, …)</code> colours by role, never by a fixed colour. Step 5 runs the launcher on a scripted terminal, its
+languages fixed (by default they are the machine&#39;s system locale):</p>
+<!-- quote: main.ts -->
+<pre><code><span class="tk-k">if</span> (<span class="tk-f">sandboxAvailable</span>()) {
+	<span class="tk-k">const</span> output = <span class="tk-t">Object</span>.<span class="tk-f">assign</span>(<span class="tk-k">new</span> <span class="tk-t">PassThrough</span>(), { columns: <span class="tk-n">60</span>, rows: <span class="tk-n">12</span> });
+	output.<span class="tk-f">on</span>(<span class="tk-s">"data"</span>, (chunk: <span class="tk-t">Buffer</span>) =&gt; frames.<span class="tk-f">push</span>(chunk.<span class="tk-f">toString</span>()));
+	terminal = <span class="tk-k">await</span> <span class="tk-f">startTerminal</span>({
+		url,
+		credentials: { kind: <span class="tk-s">"file"</span>, path: app.ownerTokenFile },
+		input: <span class="tk-k">new</span> <span class="tk-t">PassThrough</span>(),
+		output,
+		colors: <span class="tk-s">"truecolor"</span>,
+		<span class="tk-c">// The machine's languages (its system locale by default), here fixed for the book's output.</span>
+		locales: [<span class="tk-s">"en-US"</span>],
+	});
+	<span class="tk-k">await</span> <span class="tk-f">until</span>(() =&gt; <span class="tk-f">screen</span>(frames).<span class="tk-f">includes</span>(<span class="tk-s">"butter"</span>));
+	console.<span class="tk-f">log</span>(<span class="tk-s">"5. the terminal shows:"</span>);
+	<span class="tk-k">for</span> (<span class="tk-k">const</span> line <span class="tk-k">of</span> <span class="tk-f">screen</span>(frames).<span class="tk-f">trim</span>().<span class="tk-f">split</span>(<span class="tk-s">"\r\n"</span>)) console.<span class="tk-f">log</span>(<span class="tk-s">`   ${line}`</span>);
+} <span class="tk-k">else</span> console.<span class="tk-f">log</span>(<span class="tk-s">"5. (the terminal client needs Node 26.5.1 or later for its sandbox)"</span>);</code></pre>
+<!-- output: tui -->
+<pre class="plain"><code>5. the terminal shows:
+   Groceries
+   [x] milk
+   [x] eggs
+   [ ] bread server
+   [ ] butter owner</code></pre>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="page.html">&larr; A Page</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="theme.html">A Theme &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

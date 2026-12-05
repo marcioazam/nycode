@@ -7,22 +7,17 @@
  * about how the child was configured lives in child.ts.
  */
 
-import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Readable } from "node:stream";
-import { StringDecoder } from "node:string_decoder";
 import type { AgentToolResult } from "@nycode/agent-core";
 import type { Message, Usage } from "@nycode/ai";
-import { APP_NAME } from "../../../config.ts";
-import { withFileMutationQueue } from "../../../core/tools/file-mutation-queue.ts";
-import { combineUsage } from "../../../core/usage-totals.ts";
 import { emitSubagentTextDelta } from "../../../modes/json-event.ts";
 import { runSubagentStartHooks } from "../../_shared/events/subagent-hooks.ts";
 import { cliSettings } from "../../_shared/settings/cli-settings.ts";
 import { killProcessTree } from "../../_shared/shell/process-tree.ts";
+import { isRecord } from "../../_shared/util/values.ts";
 import {
 	type Delegation,
 	OUTPUT_FILE_ENV,
@@ -33,7 +28,7 @@ import {
 	withStructuredOutputTool,
 	writeForkSession,
 } from "../delegation.ts";
-import { childRunEnv, turnKillLimit } from "../env/child-env.ts";
+import { childRunEnv, traceparentEnv, turnKillLimit } from "../env/child-env.ts";
 import { currentFleetDir, fleetChildEnv, stopOrigin } from "../fleet/store.ts";
 import { configuredRuntime, finishExitCode, startTracking, stopNote, toolCallScope } from "../fleet/tracker.ts";
 import { FORK_PREFIX_1H_ENV, FORK_SNAPSHOT_ENV, type ForkSnapshotManifest } from "../fork/fork-snapshot.ts";
@@ -65,58 +60,23 @@ import {
 	withMemoryTools,
 	worktreeIsolationEnv,
 } from "./child.ts";
+import {
+	type AssistantMessage,
+	accumulateAssistantMessage,
+	getNycodeInvocation,
+	MAX_LINE_BUFFER_CHARS,
+	parseEventLine,
+	removeTmpPrompt,
+	reportSubagentUsage,
+	STDERR_CAP_CHARS,
+	spawnChild,
+	utf8Chunks,
+	writePromptToTempFile,
+} from "./runner/process.ts";
 import type { SingleResult, SubagentDetails } from "./types.ts";
 import { type AgentWorktree, cleanupAgentWorktree, createAgentWorktree } from "./worktree.ts";
-export async function writePromptToTempFile(
-	agentName: string,
-	prompt: string,
-): Promise<{ dir: string; filePath: string }> {
-	const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "nycode-subagent-"));
-	const safeName = agentName.replace(/[^\w.-]+/g, "_");
-	const filePath = path.join(tmpDir, `prompt-${safeName}.md`);
-	await withFileMutationQueue(filePath, async () => {
-		await fs.promises.writeFile(filePath, prompt, { encoding: "utf-8", mode: 0o600 });
-	});
-	return { dir: tmpDir, filePath };
-}
-
-/** Exported as a test seam: the fallbacks only fire in packaged distributions
- * (bun single-file, compiled binary), which no CI run reaches naturally. */
-export function getNycodeInvocation(args: string[]): { command: string; args: string[] } {
-	const currentScript = process.argv[1];
-	const isBunVirtualScript = currentScript?.startsWith("/$bunfs/root/");
-	if (currentScript && !isBunVirtualScript && fs.existsSync(currentScript)) {
-		return { command: process.execPath, args: [currentScript, ...args] };
-	}
-
-	const execName = path.basename(process.execPath).toLowerCase();
-	const isGenericRuntime = /^(node|bun)(\.exe)?$/.test(execName);
-	if (!isGenericRuntime) {
-		return { command: process.execPath, args };
-	}
-
-	return { command: APP_NAME, args };
-}
 
 export type OnUpdateCallback = (partial: AgentToolResult<SubagentDetails>) => void;
-
-type AssistantMessage = Extract<Message, { role: "assistant" }>;
-
-function accumulateAssistantMessage(result: SingleResult, msg: AssistantMessage): void {
-	result.usage.turns++;
-	const usage = msg.usage;
-	if (usage) {
-		result.usage.input += usage.input || 0;
-		result.usage.output += usage.output || 0;
-		result.usage.cacheRead += usage.cacheRead || 0;
-		result.usage.cacheWrite += usage.cacheWrite || 0;
-		result.usage.cost += usage.cost?.total || 0;
-		result.usage.contextTokens = usage.totalTokens || 0;
-	}
-	if (!result.model && msg.model) result.model = msg.model;
-	if (msg.stopReason) result.stopReason = msg.stopReason;
-	if (msg.errorMessage) result.errorMessage = msg.errorMessage;
-}
 
 export interface RunAgentOptions {
 	defaultCwd: string;
@@ -171,94 +131,6 @@ export type SubagentPhaseSink = (
 	lastAssistantMessage?: string,
 ) => void;
 
-/** Characters of one partial stdout line buffered before the rest of the line is
- * dropped: the stream is line-delimited JSON of the child's own capped output, so a
- * line past 1 MiB is a wedged child, and without the cap it would grow the parent's
- * memory for as long as the child withholds the newline. */
-const MAX_LINE_BUFFER_CHARS = 1024 * 1024;
-
-/** Characters of child stderr kept per run. The cause opens the stream (shouldRespawn
- * matches against it whole), so the start is what is worth keeping; the cap only
- * bounds a child flooding stderr. */
-const STDERR_CAP_CHARS = 256 * 1024;
-
-/** A decoder for one child stream. A pipe delivers whatever bytes are ready, so a read can
- * end inside a multi-byte character: decoded on its own, each half became U+FFFD. This one
- * holds the incomplete bytes until the rest arrive. One per stream, never shared. */
-export function utf8Chunks(): (chunk: Buffer | string) => string {
-	const decoder = new StringDecoder("utf8");
-	return (chunk) => (typeof chunk === "string" ? chunk : decoder.write(chunk));
-}
-
-/** The Nycode child, or the error spawning it threw synchronously. Node normally
- * reports a spawn failure through the child's async 'error' event, but some
- * failures (confirmed on Linux: posix_spawn detects E2BIG immediately) throw at
- * the spawn() call site instead; catching it here, in one place with an explicit
- * return type, keeps the caller's non-null stdout/stderr narrowing that a bare
- * try/catch around an inline spawn() call loses. */
-export function spawnChild(
-	command: string,
-	args: string[],
-	options: { cwd: string; env: NodeJS.ProcessEnv },
-	platform: NodeJS.Platform = process.platform,
-): { proc: ChildProcessByStdio<null, Readable, Readable> } | { error: Error } {
-	try {
-		const proc = spawn(command, args, {
-			...options,
-			shell: false,
-			stdio: ["ignore", "pipe", "pipe"],
-			// Its own group, so an abort reaches grandchildren too: killing only the
-			// direct child orphans a build or dev server the agent started. On Windows
-			// `detached` means DETACHED_PROCESS: the child has no console, so every console
-			// program it runs (each checkpoint git call) opens a visible window. There
-			// taskkill /T ends the tree instead, and the child keeps the parent's console.
-			detached: platform !== "win32",
-			windowsHide: true,
-		});
-		// A third failure shape: at the descriptor limit (EMFILE, ENFILE) node returns a child
-		// with no stdio and emits 'error' on the next tick. The callers wire stdout first, so
-		// the deferred event would find no listener, and an unhandled 'error' exits Nycode.
-		if (!proc.stdout) {
-			proc.on("error", () => {});
-			return { error: new Error("spawn returned no stdio: the file descriptor limit is likely exhausted (EMFILE)") };
-		}
-		return { proc };
-	} catch (error) {
-		return { error: error as Error };
-	}
-}
-
-/** One line of the child's JSON event stream, or undefined for a blank line, a line
- * that is not JSON, or an event that carries no message. */
-function parseEventLine(
-	line: string,
-): { type?: string; message?: unknown; assistantMessageEvent?: { type?: string; delta?: string } } | undefined {
-	if (!line.trim()) return undefined;
-	let event: { type?: string; message?: unknown; assistantMessageEvent?: { type?: string; delta?: string } };
-	try {
-		event = JSON.parse(line);
-	} catch {
-		return undefined;
-	}
-
-	if (!event.message && !event.assistantMessageEvent) return undefined;
-	return event;
-}
-
-export function removeTmpPrompt(tmpPrompt: { dir: string; filePath: string } | undefined): void {
-	if (!tmpPrompt) return;
-	try {
-		fs.unlinkSync(tmpPrompt.filePath);
-	} catch {
-		/* ignore */
-	}
-	try {
-		fs.rmdirSync(tmpPrompt.dir);
-	} catch {
-		/* ignore */
-	}
-}
-
 export async function runSingleAgent(requested: RunAgentOptions): Promise<SingleResult> {
 	const { isolated, outputSchema } = requested;
 	const options: RunAgentOptions = {
@@ -298,7 +170,7 @@ export async function runSingleAgent(requested: RunAgentOptions): Promise<Single
 			messages: [],
 			stderr: toolsError,
 			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
-			step: options.step,
+			...(options.step !== undefined ? { step: options.step } : {}),
 		};
 	}
 	const agentId = `fg-${randomUUID().slice(0, 8)}`;
@@ -314,8 +186,8 @@ export async function runSingleAgent(requested: RunAgentOptions): Promise<Single
 			// Like a maxTurns cap: the work done so far is the result, not a failure to report.
 			result.partial = true;
 			result.exitCode = 0;
-			result.stopReason = undefined;
-			result.errorMessage = undefined;
+			delete result.stopReason;
+			delete result.errorMessage;
 		}
 		for (const note of watch?.finish() ?? []) appendResultNote(result, note);
 		if (outputSchema && result.exitCode === 0) result = checkTypedOutput(result, outputSchema);
@@ -354,7 +226,7 @@ function unknownAgentResult(
 		messages: [],
 		stderr: `Unknown agent: "${agentName}". Available agents: ${available}.`,
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
-		step,
+		...(step !== undefined ? { step } : {}),
 	};
 }
 
@@ -363,7 +235,10 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 	const foundAgent = agents.find((a) => a.name === agentName);
 
 	if (!foundAgent) return unknownAgentResult(agents, agentName, task, step);
-	const agent = applyCallOverrides(foundAgent, { isolation: options.isolation, maxTurns: options.maxTurns });
+	const agent = applyCallOverrides(foundAgent, {
+		...(options.isolation !== undefined ? { isolation: options.isolation } : {}),
+		...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
+	});
 
 	const runCwd = cwd ?? defaultCwd;
 	// Claude's isolation: worktree gives the child an isolated copy of the repository.
@@ -372,6 +247,7 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 	let worktree: AgentWorktree | undefined;
 	if (agent.isolation === "worktree") {
 		const created = await createAgentWorktree(runCwd, agent.name);
+		// Frozen cross-module return contract with worktree tests outside EXT33.
 		if ("error" in created) {
 			return {
 				agent: agentName,
@@ -381,7 +257,7 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 				messages: [],
 				stderr: `isolation: worktree could not be created: ${created.error}`,
 				usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
-				step,
+				...(step !== undefined ? { step } : {}),
 			};
 		}
 		worktree = created;
@@ -417,7 +293,7 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 
 	let tmpPrompt: { dir: string; filePath: string } | undefined;
 	let tmpTaskFile: { dir: string; filePath: string } | undefined;
-	// Sessão persistida (zz-subagent-respawn): permite reiniciar o filho com a conversa inteira; removida no finally.
+	// Persisted session (zz-subagent-respawn): allows restarting the child with its full conversation; removed in finally.
 	let sessionDir: string | undefined;
 	let keepSession = false;
 	// Lane visible from the start (status, panels), before the prompt files and the spawn.
@@ -439,8 +315,8 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 		messages: [],
 		stderr: "",
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
-		model: agent.model,
-		step,
+		...(agent.model !== undefined ? { model: agent.model } : {}),
+		...(step !== undefined ? { step } : {}),
 	};
 
 	const emitUpdate = () => {
@@ -509,6 +385,8 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 						...(worktree ? { NYCODE_SUBAGENT_ISOLATED: "1", NYCODE_SUBAGENT_WORKTREE: worktree.dir } : {}),
 						...agentHooksEnv(agent, options.agentId ?? ""),
 						...childRunEnv(agent),
+						// G2: the child's root span nests under this `execute_tool subagent` span, not the process root.
+						...traceparentEnv(parentToolUseId),
 						...routed.env,
 						...worktreeIsolationEnv(worktree?.dir, runCwd),
 						...(agent.maxTurns ? { NYCODE_SUBAGENT_MAX_TURNS: String(agent.maxTurns) } : {}),
@@ -523,7 +401,7 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 					return;
 				}
 				const proc = spawned.proc;
-				// Um tracker por execução (criado acima), reaproveitado nos respawns: a linha do painel não fica em 'failed' durante a espera.
+				// One tracker per run (created above), reused across respawns so the panel row does not flash 'failed' while waiting.
 				tracker?.setPid(proc.pid);
 				let buffer = "";
 				let droppingLine = false;
@@ -572,11 +450,10 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 						}
 						return;
 					}
-					if (!event.message) return;
+					if (!isRecord(event.message)) return;
 
 					if (event.type === "message_start") {
-						const msg = event.message as { role?: unknown };
-						if (msg.role === "assistant") {
+						if (event.message.role === "assistant") {
 							options.onFirstResponse?.();
 						}
 					} else if (event.type === "message_end") {
@@ -651,8 +528,8 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 					respawnWhy = sessionDir
 						? shouldRespawn({
 								wasAborted,
-								stopBy,
-								partial: currentResult.partial,
+								...(stopBy !== undefined ? { stopBy } : {}),
+								...(currentResult.partial !== undefined ? { partial: currentResult.partial } : {}),
 								attempts: respawns.length,
 								exitCode: code,
 								messages: currentResult.messages.slice(attemptFrom),
@@ -665,11 +542,11 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 							exitCode: finishExitCode(Boolean(currentResult.partial), code),
 							aborted: wasAborted,
 							partial: Boolean(currentResult.partial),
-							error: currentResult.errorMessage,
+							...(currentResult.errorMessage !== undefined ? { error: currentResult.errorMessage } : {}),
 						});
 					// A capped run was stopped by this module's own SIGTERM, which nycode's print mode
 					// answers with exit 143: that is not the agent failing, as background.ts also holds.
-					resolve(currentResult.partial ? 0 : (code ?? 1)); // morto por sinal sem ser o nosso SIGTERM = falha
+					resolve(currentResult.partial ? 0 : (code ?? 1)); // killed by a signal other than our SIGTERM = failure
 				});
 
 				proc.on("error", (error: Error) => {
@@ -686,7 +563,10 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 				// that the 'close' handler clears once the child has actually exited.
 				const terminateGroup = (): void => {
 					killGroup("SIGTERM");
-					if (!killTimer) killTimer = setTimeout(() => killGroup("SIGKILL"), 5000);
+					if (!killTimer) {
+						killTimer = setTimeout(() => killGroup("SIGKILL"), 5000);
+						killTimer.unref();
+					}
 				};
 				if (signal) {
 					onAbort = () => {
@@ -699,7 +579,7 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 			});
 
 		let exitCode = await runAttempt();
-		// Respawn limitado (2x): o filho morreu ou terminou em erro; recarrega a sessão e continua de onde parou.
+		// Bounded respawn (2x): child died or exited in error; reload session and resume where it left off.
 		while (respawnWhy && !wasAborted) {
 			const reason = respawnWhy;
 			const waitMs = respawnDelayMs(respawns.length);
@@ -720,8 +600,8 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 			}
 			respawns.push(reason);
 			attemptFrom = currentResult.messages.length;
-			currentResult.stopReason = undefined;
-			currentResult.errorMessage = undefined;
+			delete currentResult.stopReason;
+			delete currentResult.errorMessage;
 			currentResult.stderr = "";
 			if (args.length >= 2 && args[args.length - 2] === "--prompt-file") {
 				args.splice(args.length - 2, 2, respawnTask(reason));
@@ -730,7 +610,7 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 			}
 			exitCode = await runAttempt();
 		}
-		// Se um respawn nem chegou a subir o processo, o tracker ainda está aberto (finish é idempotente).
+		// If a respawn never spawned a process, the tracker is still open (finish is idempotent).
 		tracker?.finish({ exitCode, error: currentResult.errorMessage ?? currentResult.stderr });
 
 		currentResult.exitCode = exitCode;
@@ -767,33 +647,5 @@ async function runSingleAgentInner(options: RunAgentOptions): Promise<SingleResu
 		removeTmpPrompt(tmpTaskFile);
 		if (structuredDir) fs.rmSync(structuredDir, { recursive: true, force: true });
 		if (sessionDir && !keepSession) fs.rmSync(sessionDir, { recursive: true, force: true });
-	}
-}
-
-function reportSubagentUsage(onUsage: RunAgentOptions["onUsage"], result: SingleResult, agentName: string): void {
-	if (!onUsage) return;
-	const u = result.usage;
-	const totalTokens = u.input + u.output + u.cacheRead + u.cacheWrite;
-	if (!(u.cost > 0 || totalTokens > 0)) return;
-	const assistants = result.messages.filter((m): m is AssistantMessage => m.role === "assistant");
-	const lastAssistant = assistants.at(-1);
-	const provider = lastAssistant?.provider ?? "subagent";
-	const model = result.model ?? lastAssistant?.model ?? agentName;
-	const usages = assistants.map((m) => m.usage).filter((usage): usage is Usage => usage !== undefined);
-	const combined: Usage =
-		usages.length > 0
-			? usages.reduce((acc, next) => combineUsage(acc, next))
-			: {
-					input: u.input,
-					output: u.output,
-					cacheRead: u.cacheRead,
-					cacheWrite: u.cacheWrite,
-					totalTokens,
-					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: u.cost },
-				};
-	try {
-		onUsage(provider, model, combined, agentName);
-	} catch {
-		// Accounting must never fail the subagent run it measures.
 	}
 }

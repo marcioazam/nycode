@@ -1,0 +1,9 @@
+packages/coding-agent/src/extensions/folha/confirm.ts	packages/coding-agent/src/extensions/sheet-dialogs/confirm.ts
+packages/coding-agent/src/extensions/folha/index.ts	packages/coding-agent/src/extensions/sheet-dialogs/index.ts
+packages/coding-agent/src/extensions/folha/info.ts	packages/coding-agent/src/extensions/sheet-dialogs/info.ts
+packages/coding-agent/src/extensions/folha/painel.ts	packages/coding-agent/src/extensions/sheet-dialogs/overview-panel.ts
+packages/coding-agent/src/extensions/folha/sheet.ts	packages/coding-agent/src/extensions/sheet-dialogs/sheet.ts
+packages/coding-agent/test/harness/extensions/folha/confirm.test.ts	packages/coding-agent/test/harness/extensions/sheet-dialogs/confirm.test.ts
+packages/coding-agent/test/harness/extensions/folha/info.test.ts	packages/coding-agent/test/harness/extensions/sheet-dialogs/info.test.ts
+packages/coding-agent/test/harness/extensions/folha/painel.test.ts	packages/coding-agent/test/harness/extensions/sheet-dialogs/overview-panel.test.ts
+packages/coding-agent/test/harness/extensions/folha/sheet.test.ts	packages/coding-agent/test/harness/extensions/sheet-dialogs/sheet.test.ts

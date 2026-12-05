@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { StringDecoder } from "node:string_decoder";
 import type { CallToolResult } from "./protocol/content.ts";
 import {
 	isJsonRpcId,
@@ -46,17 +47,19 @@ export interface StdioMcpServerOptions {
  */
 export class StdioMcpServer {
 	private readonly serverInfo: Implementation;
-	private readonly instructions?: string;
+	private readonly instructions: string | undefined;
 	private readonly toolsByName = new Map<string, McpServerToolDefinition>();
 	private readonly toolList: McpServerToolDefinition[];
 	private readonly input: NodeJS.ReadableStream;
 	private readonly output: NodeJS.WritableStream;
-	private readonly onError?: (error: Error) => void;
+	private readonly onError: ((error: Error) => void) | undefined;
 	private readonly inFlight = new Map<JsonRpcId, AbortController>();
 	private buffer = "";
+	/** Keeps a multibyte character split across chunks until its last byte arrives. */
+	private readonly decoder = new StringDecoder("utf8");
 	private running = false;
-	private onDataBound?: (chunk: Buffer | string) => void;
-	private onEndBound?: () => void;
+	private onDataBound: ((chunk: Buffer | string) => void) | undefined;
+	private onEndBound: (() => void) | undefined;
 
 	constructor(options: StdioMcpServerOptions) {
 		this.serverInfo = options.serverInfo;
@@ -104,7 +107,7 @@ export class StdioMcpServer {
 	}
 
 	private handleChunk(chunk: Buffer | string): void {
-		const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+		const text = typeof chunk === "string" ? chunk : this.decoder.write(chunk);
 		this.buffer += text;
 		if (Buffer.byteLength(this.buffer, "utf8") > MAX_LINE_BYTES) {
 			this.buffer = "";
@@ -130,7 +133,8 @@ export class StdioMcpServer {
 				jsonrpc: "2.0",
 				id: null,
 				error: {
-					code: JSON_RPC_ERROR_CODES.parseError,
+					// Valid JSON that is not a JSON-RPC message is an Invalid Request, not a Parse error.
+					code: err instanceof McpError ? err.code : JSON_RPC_ERROR_CODES.parseError,
 					message: toError(err).message,
 				},
 			});

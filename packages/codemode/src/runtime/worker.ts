@@ -11,8 +11,8 @@
  * or embedded-module string specifier as `workerUrl`.
  */
 import { parentPort, workerData } from "node:worker_threads";
-import { isHostToWorkerMessage, type WorkerData, type WorkerToHostMessage } from "./protocol.ts";
-import { startVm } from "./vm.ts";
+import { isHostToWorkerMessage, type WorkerData, type WorkerToHostMessage } from "./quickjs/protocol.ts";
+import { crashMessage, startVm } from "./quickjs/vm.ts";
 
 function post(message: WorkerToHostMessage): void {
 	parentPort?.postMessage(message);
@@ -33,7 +33,5 @@ async function main(data: WorkerData): Promise<void> {
 }
 
 if (parentPort) {
-	main(workerData as WorkerData).catch((error: unknown) => {
-		post({ type: "crash", message: error instanceof Error ? `${error.name}: ${error.message}` : String(error) });
-	});
+	main(workerData as WorkerData).catch((error: unknown) => post(crashMessage(error)));
 }

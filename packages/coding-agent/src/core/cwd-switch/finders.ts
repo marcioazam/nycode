@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, opendirSync, openSync, readSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getAgentDir as getDefaultAgentDir } from "../../config.ts";
-import { getPathComparisonKey, resolvePath } from "../../utils/paths.ts";
+import { getPathComparisonKey, pathsEqual, resolvePath } from "../../fs/paths.ts";
 
 export const MAX_FINDER_FILES = 20000;
 /** Scan limits (mutable only for tests): .jsonl files, directory entries, directories, deadline. */
@@ -163,7 +163,7 @@ export function scanForCwd(cwd: string, { signal }: { signal?: AbortSignal } = {
 			if (!r) continue;
 			const { h, mtime } = r;
 			const hc = typeof h.cwd === "string" && h.cwd !== "" ? resolve(h.cwd) : undefined;
-			if (hc ? hc !== want : dir !== home && dir !== legacyHome) continue;
+			if (hc ? !pathsEqual(hc, want) : dir !== home && dir !== legacyHome) continue;
 			const prev = found.get(h.id);
 			if (!prev || mtime > prev.mtime) found.set(h.id, { path, dir, id: h.id, mtime });
 		}

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { AuthPrompt, OAuthCredential, Provider } from "./index.ts";
 import { builtinProviders } from "./providers/all.ts";
@@ -18,25 +18,23 @@ function prompt(rl: ReturnType<typeof createInterface>, question: string): Promi
 
 function loadAuth(): Record<string, OAuthCredential> {
 	if (!existsSync(AUTH_FILE)) return {};
-	try {
-		return JSON.parse(readFileSync(AUTH_FILE, "utf-8")) as Record<string, OAuthCredential>;
-	} catch {
-		return {};
-	}
+	// A corrupt file fails the login: returning {} would overwrite it and lose the other providers' credentials.
+	return JSON.parse(readFileSync(AUTH_FILE, "utf-8")) as Record<string, OAuthCredential>;
 }
 
 function saveAuth(auth: Record<string, OAuthCredential>): void {
-	// OAuth tokens: readable by the user only. `mode` applies when the file is created; chmod covers a file an older
-	// version created, before the new tokens are in it.
-	if (existsSync(AUTH_FILE)) chmodSync(AUTH_FILE, 0o600);
-	writeFileSync(AUTH_FILE, JSON.stringify(auth, null, 2), { encoding: "utf-8", mode: 0o600 });
+	// OAuth tokens: written to a new owner-only file, then renamed over the old one, so no reader sees a partial file and
+	// a file an older version created with wider permissions is replaced.
+	const temporaryFile = `${AUTH_FILE}.${process.pid}.tmp`;
+	writeFileSync(temporaryFile, JSON.stringify(auth, null, 2), { encoding: "utf-8", mode: 0o600 });
+	renameSync(temporaryFile, AUTH_FILE);
 }
 
 async function answerPrompt(rl: ReturnType<typeof createInterface>, authPrompt: AuthPrompt): Promise<string> {
 	if (authPrompt.type === "select") {
 		console.log(`\n${authPrompt.message}`);
-		for (let index = 0; index < authPrompt.options.length; index++) {
-			console.log(`  ${index + 1}. ${authPrompt.options[index].label}`);
+		for (const [index, option] of authPrompt.options.entries()) {
+			console.log(`  ${index + 1}. ${option.label}`);
 		}
 		const choice = Number.parseInt(await prompt(rl, `Enter number (1-${authPrompt.options.length}): `), 10) - 1;
 		const selected = authPrompt.options[choice];
@@ -103,8 +101,8 @@ async function main(): Promise<void> {
 		if (!providerId) {
 			const rl = createInterface({ input: process.stdin, output: process.stdout });
 			try {
-				for (let index = 0; index < PROVIDERS.length; index++) {
-					console.log(`  ${index + 1}. ${PROVIDERS[index].name}`);
+				for (const [index, entry] of PROVIDERS.entries()) {
+					console.log(`  ${index + 1}. ${entry.name}`);
 				}
 				const index = Number.parseInt(await prompt(rl, `Enter number (1-${PROVIDERS.length}): `), 10) - 1;
 				providerId = PROVIDERS[index]?.id;

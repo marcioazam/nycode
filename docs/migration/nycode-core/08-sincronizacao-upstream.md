@@ -156,7 +156,7 @@ Abreviação: `CA` = `packages/coding-agent/src`; `core/` e `cli/` abaixo são d
 | K1 | `CA/core/sdk.ts:370` | Troca expressão de comparação | 12 / 3 | 1 (`.every(`) | médio |
 | K2 | `packages/mcp/src/transports/stdio.ts:10` | Troca constante 500 por 100 | 3 / 2 | 1 | baixo |
 | K3 | `CA/cli/args.ts` | Acrescenta 4 flags | 20 / 5 | 0 (`approve`) | alto |
-| K4 | `core/settings-schema.ts` e `-defaults.ts`; `theme/theme.ts` e `interactive-mode.ts` (D-37) | Blocos novos, 3 padrões, tema padrão | 5+3 / 3+1 | 1 | médio |
+| K4 | `core/settings/settings-schema.ts` e `-defaults.ts`; `theme/theme.ts` e `interactive-mode.ts` (D-37) | Blocos novos, 3 padrões, tema padrão | 5+3 / 3+1 | 1 | médio |
 | K5 | `CA/extensions/index.ts` | Uma linha por extensão | 2 / 0 | n. med. | baixo |
 | K6 | `CA/core/resource-loader.ts`, `scripts/build-binaries.sh` (uma linha) | Escopo `builtin` | 11 / 3 | n. med. | médio |
 | K7 | `CA/core/system-prompt.ts` | Instruções embarcadas (F8; seção `docs` na extensão, D-36) | 8 / 1 | n. med. | médio |
@@ -168,16 +168,16 @@ Abreviação: `CA` = `packages/coding-agent/src`; `core/` e `cli/` abaixo são d
 | K13 | `packages/coding-agent/package.json` (`files`) | Inclui `resources/` | 50 / 11 | 0 | médio |
 | K14 | `CA/config.ts:605` | "π" de reserva vira "nycode" | 12 / 2 | 0 (`APP_TITLE`) | baixo |
 | K15 | `packages/tui/src/index.ts` | Uma linha de exportação (`isImageLine`) | 13 / 2 | 0 (`terminal-image`) | baixo |
-| K16 | `packages/tui/src/components/editor.ts` | Dois métodos novos no `Editor` (`runEditorAction`, `withUndoGroup`) | 8 / 3 | 0 (região: 0) | médio |
+| K16 | `packages/tui/src/editor/editor.ts` | Dois métodos novos no `Editor` (`runEditorAction`, `withUndoGroup`) | 8 / 3 | 0 (região: 0) | médio |
 | K17 | `interactive-mode.ts`, `status-indicator.ts`, `assistant-message.ts`, `compaction-summary-message.ts` (em `packages/coding-agent/src/modes/interactive`) | 18 chamadas ao módulo `avisos`, cada uma com `?? <original>` ou `if (...) return`, mais um parâmetro opcional no `RetryStatusIndicator` | 91 / 25, 3 / 0, 4 / 4, 3 / 1 (na ordem dos arquivos) | 3, 0, 0, 0 (na ordem dos arquivos) | alto no `interactive-mode.ts` |
-| K18 | `packages/coding-agent/src/core/settings-manager.ts` | Uma linha em `getCompactionReserveTokens` (e o tipo do parâmetro ganha `contextWindow?`) que chama o módulo `session-limit` | 18 / 1 | 1 (região: `getCompactionReserveTokens`) | baixo |
+| K18 | `packages/coding-agent/src/core/settings/settings-manager.ts` | Uma linha em `getCompactionReserveTokens` (e o tipo do parâmetro ganha `contextWindow?`) que chama o módulo `session-limit` | 18 / 1 | 1 (região: `getCompactionReserveTokens`) | baixo |
 | K19 | `packages/coding-agent/src/modes/interactive/interactive-mode.ts` | Uma linha no início de `updateEditorBorderColor()` | 91 / 25 | 3 (região: `updateEditorBorderColor`) | médio |
 | K20 | `packages/coding-agent/src/modes/interactive/interactive-mode.ts` | Uma linha no lugar de `this.showStatus("Resumed session")` | 91 / 25 | 1 (região: `Resumed session`) | médio |
-| K21 | `packages/tui/src/layout.ts` | Uma chamada no lugar de `if (isImageLine(line)) return line;` em `replaceScrollbarCell` | 4 / 3 | 1 (região: `replaceScrollbarCell`) | médio |
+| K21 | `packages/tui/src/layout/layout.ts` | Uma chamada no lugar de `if (isImageLine(line)) return line;` em `replaceScrollbarCell` | 4 / 3 | 1 (região: `replaceScrollbarCell`) | médio |
 | K22 | `packages/coding-agent/src/modes/interactive/interactive-mode.ts` | Duas chamadas `installSendNow(this)` (início de `setupKeyHandlers()` e após `clearExtensionTerminalInputListeners()` em `resetExtensionUI`) e a linha da ajuda | 91 / 25 | 1 (região: `installSendNow` ou `app.message.dequeue`) | médio |
-| K22 | `packages/coding-agent/src/core/keybindings.ts` | Cinco atalhos novos em `DEFAULT_APP_KEYBINDINGS` (`app.message.sendNow`, `app.message.sendNowChord`, `app.queue.drop`, `app.queue.selectPrev`, `app.queue.selectNext`) | 6 / 1 | 1 (região: `installSendNow` ou `app.message.dequeue`) | médio |
+| K22 | `packages/coding-agent/src/core/keybindings/keybindings.ts` | Cinco atalhos novos em `DEFAULT_APP_KEYBINDINGS` (`app.message.sendNow`, `app.message.sendNowChord`, `app.queue.drop`, `app.queue.selectPrev`, `app.queue.selectNext`) | 6 / 1 | 1 (região: `installSendNow` ou `app.message.dequeue`) | médio |
 | K23 | `packages/coding-agent/src/modes/interactive/interactive-mode.ts` | Uma linha no início de `handleResumeSession` (desvio) | 91 / 25 | 0 (região: `handleResumeSession`) | médio |
-| K23 | `packages/coding-agent/src/core/session-manager.ts` | Uma chamada `installCwdFinders(SessionManager)` depois da classe | 17 / 6 | 0 (região: `export class SessionManager`) | médio |
+| K23 | `packages/coding-agent/src/core/session/session-manager.ts` | Uma chamada `installCwdFinders(SessionManager)` depois da classe | 17 / 6 | 0 (região: `export class SessionManager`) | médio |
 | K24 | `packages/coding-agent/src/cli.ts` | Uma chamada `launch(...)` em `cli.ts`; o corpo antigo vive em `cli/run.ts` | 1 / 0 | 0 (região: `launch`) | médio |
 | K25 | `packages/env/daemon/src/{exec,process,pty,output}.rs`, `sys/{mod,unix,windows}.rs`, `Cargo.toml` | Um parâmetro `drain` nos leitores e, nos três laços de comando, `drain.store(true)` no lugar do `break` após o silêncio; funções `drain_pipe`/`drain_terminal` | a conferir no próximo sync | a conferir | médio |
 
@@ -194,10 +194,10 @@ Justificativas que a tabela não comporta:
 - K10: 91 commits em 3 meses no diretório inteiro; porém a edição é adição em arquivos novos mais uma linha de
   exportação em `index.ts`. O conflito esperado fica na linha de exportação; o risco alto é de frequência, não de
   sobreposição.
-- K11: gancho decidido (PC-2, F8): `core/agent-session.ts`, em `_beforeToolCall`, antes de `runner.emitToolCall`, uma
+- K11: gancho decidido (PC-2, F8): `core/agent-session/agent-session.ts`, em `_beforeToolCall`, antes de `runner.emitToolCall`, uma
   chamada a `gateToolCall` (`core/permissions/gate.ts`); `agent-session.ts` muda ~2 vezes ao mês (K8, K9). Não é
   `types.ts` nem `runner.ts`. Pontos auxiliares de uma linha cada, todos com `// nycode: K11`: `main.ts` (estado do
-  bypass a partir de `--bypass`/`--safe`), `extensions/hooks/index.ts` (sem o `PreToolUse` do `guard.py` com
+  bypass a partir de `--bypass`/`--safe`), `extensions/claude-hooks/index.ts` (sem o `PreToolUse` do `guard.py` com
   `native`) e `extensions/index.ts` (registro de `bypass-permissions`, linha K5).
 - K13: o arquivo muda muito (dependências, versão), mas a chave `files` não foi tocada em 3 meses (0 commits). O risco
   real é de merge textual em JSON: o git funde por linha, e a vizinhança de `files` é estável.
@@ -232,7 +232,7 @@ Para cada costura: como reduzir (arquivo novo e chamada única) e o teste que fa
   padrões numa tabela nova. Teste: padrões de `defaultProjectTrust`, `quietStartup` e `retry`. Temas (D-37): `theme.ts`
   chama uma função nova que acrescenta `tokyo-night` e `mono` aos embutidos, e `interactive-mode.ts` passa `tokyo-night` como `initialThemeSetting` quando não há tema escolhido;
   teste: tema padrão e `mono` disponível.
-- **K5.** Uma linha por extensão, em ordem alfabética, num bloco com marcador. Teste: `packages/coding-agent/test/harness/extensions/registry/builtin-extensions.test.ts` (lista as `builtin:` esperadas, uma vez cada, com fábrica e na ordem do bloco).
+- **K5.** Uma linha por extensão, em ordem alfabética, num bloco com marcador. Teste: `packages/coding-agent/test/extensions/builtin-extensions.test.ts` (lista as `builtin:` esperadas, uma vez cada, com fábrica e na ordem do bloco).
 - **K6.** Resolução do escopo `builtin` em arquivo novo; `resource-loader.ts` chama uma função. Teste: carregador com
   recurso embarcado de menor precedência.
 - **K7.** Montagem das instruções embarcadas em arquivo novo; `system-prompt.ts` recebe uma chamada (F8). Teste:
@@ -248,16 +248,16 @@ Para cada costura: como reduzir (arquivo novo e chamada única) e o teste que fa
   `resources/` no pacote (documento: arquitetura alvo, seção 8).
 - **K14.** Uma string: marcador na linha. Teste: `--version` e `--help` com `HOME` isolado (critério do registro do
   fork).
-- **K15.** Uma linha de exportação em `packages/tui/src/index.ts`, junto do bloco de `terminal-image.ts`. Teste: `packages/tui/test/image-line-export.test.ts`.
-- **K16.** Dois métodos e um campo privado no `Editor`, logo após `insertTextAtCursor`; reaplicar o bloco marcado `// nycode: K16` se o upstream mexer em `pushUndoSnapshot`/`undo`. Teste: `packages/tui/test/editor-actions.test.ts`.
-- **K17.** Uma chamada `avisos.*` marcada `// nycode: K17` em cada ponto (retry, erro, interrupção, confiança, recarga, compactação, caixa neutra, dica de bug); a lógica fica em `modes/interactive/avisos/`. No merge, reaplicar a linha marcada e manter o `?? <original>`. Teste: `packages/coding-agent/test/harness/modes/avisos/hooks.test.ts`.
-- **K18.** Uma chamada `reserveWithSessionLimit` em `getCompactionReserveTokens`, marcada `// nycode: K18`; a lógica fica em `core/compaction/session-limit.ts` e o `/contexto` na extensão `contexto`. No merge, reaplicar a linha marcada. Teste: `packages/coding-agent/test/harness/core/compaction/session-limit.test.ts`.
-- **K19.** Uma chamada `installUiControls(this)` no início de `updateEditorBorderColor()`, marcada `// nycode: K19`; a lógica fica em `modes/interactive/ui-controls/` e os comandos em `claude-compat/interface`. No merge, reaplicar a linha marcada. Teste: `packages/coding-agent/test/harness/modes/ui-controls/index.test.ts`.
-- **K20.** Uma chamada `mostrarRetomada(this)` no lugar de `this.showStatus("Resumed session")` em `handleResumeSession`, marcada `// nycode: K20`; a lógica fica em `modes/interactive/retomada/`. No merge, reaplicar a linha marcada. Teste: `packages/coding-agent/test/harness/modes/retomada/index.test.ts`.
-- **K21.** Uma chamada `paintScrollbarOnImageLine(...)` no lugar do retorno antecipado de `replaceScrollbarCell` para linha de imagem, marcada `// nycode: K21`; a lógica fica em `packages/tui/src/scrollbar-image.ts`. No merge, reaplicar a linha marcada. Teste: `packages/tui/test/scrollbar-image.test.ts`.
-- **K22.** Duas chamadas `installSendNow(this)` marcadas `// nycode: K22` em `interactive-mode.ts` (início de `setupKeyHandlers()` e depois de `clearExtensionTerminalInputListeners()` na reinicialização da UI de extensões), uma linha na tabela de ajuda e cinco entradas (`app.message.sendNow`, `app.message.sendNowChord`, `app.queue.drop`, `app.queue.selectPrev`, `app.queue.selectNext`) em `DEFAULT_APP_KEYBINDINGS`, marcadas `// nycode: K22` em `core/keybindings.ts`. A lógica fica em `modes/interactive/send-now/`. No merge, reaplicar as linhas marcadas. Teste: `packages/coding-agent/test/harness/modes/send-now/index.test.ts`.
-- **K23.** Duas linhas marcadas `// nycode: K23`: o desvio no início de `handleResumeSession` em `interactive-mode.ts` (`hasSessionCwd(options)`) e `installCwdFinders(SessionManager)` depois da classe em `session-manager.ts`, que troca `list`, `continueRecent` e `findById` da pasta padrão pelo cwd do cabeçalho (pasta explícita segue nativa). A lógica fica em `core/cwd-switch/`. No merge, reaplicar as linhas marcadas. Teste: `packages/coding-agent/test/harness/core/cwd-switch/index.test.ts`.
-- **K24.** O arquivo `cli.ts` passa a conter só a chamada `launch(process.argv.slice(2));` marcada `// nycode: K24`. O corpo antigo (`setupCli` e `main`) foi para `cli/run.ts`, carregado sob demanda por `core/lifecycle/launch.ts` depois que o supervisor decide (o pai supervisor não carrega o CLI inteiro). No merge, se o upstream mudar `cli.ts`, o conteúdo novo vai para `cli/run.ts` e a chamada fica. Teste: `packages/coding-agent/test/harness/core/lifecycle/supervisor.test.ts`.
+- **K15.** Uma linha de exportação em `packages/tui/src/index.ts`, junto do bloco de `image/terminal-image.ts`. Teste: `packages/tui/test/image-line-export.test.ts`.
+- **K16.** Dois métodos e um campo privado no `Editor`, logo após `insertTextAtCursor`; reaplicar o bloco marcado `// nycode: K16` se o upstream mexer em `pushUndoSnapshot`/`undo`. Teste: `packages/tui/test/editor/editor-actions.test.ts`.
+- **K17.** Uma chamada `avisos.*` marcada `// nycode: K17` em cada ponto (retry, erro, interrupção, confiança, recarga, compactação, caixa neutra, dica de bug); a lógica fica em `modes/interactive/notices/`. No merge, reaplicar a linha marcada e manter o `?? <original>`. Teste: `packages/coding-agent/test/modes/interactive/notices/hooks.test.ts`.
+- **K18.** Uma chamada `reserveWithSessionLimit` em `getCompactionReserveTokens`, marcada `// nycode: K18`; a lógica fica em `core/compaction/triggers/session-limit.ts` e o `/contexto` na extensão `contexto`. No merge, reaplicar a linha marcada. Teste: `packages/coding-agent/test/core/compaction/triggers/session-limit.test.ts`.
+- **K19.** Uma chamada `installUiControls(this)` no início de `updateEditorBorderColor()`, marcada `// nycode: K19`; a lógica fica em `modes/interactive/ui-controls/` e os comandos em `claude-compat/interface`. No merge, reaplicar a linha marcada. Teste: `packages/coding-agent/test/modes/interactive/ui-controls/index.test.ts`.
+- **K20.** Uma chamada `mostrarRetomada(this)` no lugar de `this.showStatus("Resumed session")` em `handleResumeSession`, marcada `// nycode: K20`; a lógica fica em `modes/interactive/resume-divider/`. No merge, reaplicar a linha marcada. Teste: `packages/coding-agent/test/modes/interactive/resume-divider/index.test.ts`.
+- **K21.** Uma chamada `paintScrollbarOnImageLine(...)` no lugar do retorno antecipado de `replaceScrollbarCell` para linha de imagem, marcada `// nycode: K21`; a lógica fica em `packages/tui/src/layout/scrollbar-image.ts`. No merge, reaplicar a linha marcada. Teste: `packages/tui/test/layout/scrollbar-image.test.ts`.
+- **K22.** Duas chamadas `installSendNow(this)` marcadas `// nycode: K22` em `interactive-mode.ts` (início de `setupKeyHandlers()` e depois de `clearExtensionTerminalInputListeners()` na reinicialização da UI de extensões), uma linha na tabela de ajuda e cinco entradas (`app.message.sendNow`, `app.message.sendNowChord`, `app.queue.drop`, `app.queue.selectPrev`, `app.queue.selectNext`) em `DEFAULT_APP_KEYBINDINGS`, marcadas `// nycode: K22` em `core/keybindings/keybindings.ts`. A lógica fica em `modes/interactive/send-now/`. No merge, reaplicar as linhas marcadas. Teste: `packages/coding-agent/test/modes/interactive/send-now/index.test.ts`.
+- **K23.** Duas linhas marcadas `// nycode: K23`: o desvio no início de `handleResumeSession` em `interactive-mode.ts` (`hasSessionCwd(options)`) e `installCwdFinders(SessionManager)` depois da classe em `session-manager.ts`, que troca `list`, `continueRecent` e `findById` da pasta padrão pelo cwd do cabeçalho (pasta explícita segue nativa). A lógica fica em `core/cwd-switch/`. No merge, reaplicar as linhas marcadas. Teste: `packages/coding-agent/test/core/cwd-switch/transition-and-finders.test.ts`.
+- **K24.** O arquivo `cli.ts` passa a conter só a chamada `launch(process.argv.slice(2));` marcada `// nycode: K24`. O corpo antigo (`setupCli` e `main`) foi para `cli/run.ts`, carregado sob demanda por `core/lifecycle/launch.ts` depois que o supervisor decide (o pai supervisor não carrega o CLI inteiro). No merge, se o upstream mudar `cli.ts`, o conteúdo novo vai para `cli/run.ts` e a chamada fica. Teste: `packages/coding-agent/test/core/lifecycle/supervisor.test.ts`.
 - **K25.** Depois que o programa sai, o daemon esperava 100 ms de silêncio e então parava os leitores; um leitor que o sistema não escalonava nesse intervalo perdia o que ainda estava no pipe (P-21). Agora o laço marca `drain` e os leitores (já não bloqueantes) leem o que o pipe tem, no máximo 1 MiB (`DRAIN_LIMIT`), e terminam; só então o comando se encerra. Unix: leituras não bloqueantes até `WouldBlock`; Windows: `PeekNamedPipe` diz quantos bytes há. No merge, se o upstream mudar os três laços, reaplicar `drain.store(true)` no ramo do silêncio e o parâmetro `drain`. Testes: `process::tests` e `sys::unix::drain_tests` em `packages/env/daemon/src`.
 
 ### 4.3 Costuras do renome
@@ -314,7 +314,7 @@ Mudança de regra: o #195 (`f76fb03b9`) renomeou o repositório para `marcioazam
 `post2.sh` passaram a emitir esse nome em vez de `marcioazam/nycode-cli`, neste PR de squash, antes de qualquer fusão
 (seção "Quando o script de renome muda").
 
-Teste: `scripts/fork/test_reproduction.sh` aplica `P` a `073b0bae8` (lado upstream da base) e compara com a árvore de
+Teste: `scripts/fork/tests/test_reproduction.sh` aplica `P` a `073b0bae8` (lado upstream da base) e compara com a árvore de
 `f523ebd25`. Única normalização: `marcioazam/nycode-cli` vira `marcioazam/Nycode` no lado de `f523ebd25` (98 linhas), com
 o `biome` reformatando as linhas que encurtam; nenhum caminho é excluído, locks inclusos. Medido em 2026-11-21, 13 a 19 s:
 
@@ -444,7 +444,7 @@ Ordem de resolução quando há conflito (regra de cada arquivo, nesta ordem):
 1. **Lockfiles** (`package-lock.json`, `packages/coding-agent/install-lock/`): não resolver à mão. Pegar o lado
    do Nycode e regenerar:
    `git checkout --ours -- package-lock.json packages/coding-agent/install-lock/package-lock.json`, depois
-   `npm install --package-lock-only --ignore-scripts` e `node scripts/generate-coding-agent-install-lock.mjs`.
+   `npm install --package-lock-only --ignore-scripts` e `node scripts/package-artifacts/generate-coding-agent-install-lock.mjs`.
    O hook de pre-commit bloqueia lockfile sem `NYCODE_ALLOW_LOCKFILE_CHANGE=1` (documento: `AGENTS.md` do fork).
 2. **`packages/ai/src/models.generated.ts`**: nunca editar à mão (`AGENTS.md`). Aceitar o lado do upstream e
    regenerar com `npm run generate:models` (`package.json:29`, `packages/ai/package.json:72`); a fonte é

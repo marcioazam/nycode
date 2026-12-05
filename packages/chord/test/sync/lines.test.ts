@@ -1,5 +1,6 @@
 // The sync wire format, as streams: outbox commits as versioned, gzip-compressed JSON lines, snapshots as store
 // archives, and decoding that holds one line at a time.
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../src/context/index.ts";
 import { createDocument } from "../../src/store/engine.ts";
@@ -16,7 +17,7 @@ import {
 	readOutbox,
 	type SyncBody,
 } from "../../src/sync/index.ts";
-import { memoryStore } from "../support.ts";
+import { memoryStore } from "../support/stores.ts";
 
 const OPEN = { admit: () => true, adopt: () => {} };
 
@@ -142,5 +143,26 @@ describe("snapshot bodies", () => {
 		} finally {
 			await store.close(context);
 		}
+	});
+});
+
+describe("log line properties", () => {
+	it("round-trips any commit envelope, writes opaque (`fast-check`)", () => {
+		const envelope = fc.record({
+			seq: fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+			nextId: fc.integer({ min: 0, max: Number.MAX_SAFE_INTEGER }),
+			// The codec never reads the writes: any JSON array round-trips.
+			writes: fc.array(fc.jsonValue()),
+		});
+		fc.assert(
+			fc.property(envelope, (generated) => {
+				// The codec never reads the writes: any JSON stands in for `StoreWrite` (a cast the opacity is the point of).
+				const commit = generated as unknown as Parameters<typeof encodeLogLine>[0];
+				const line = encodeLogLine(commit);
+				expect(line.endsWith("\n")).toBe(true);
+				// JSON semantics: the round-trip is exact modulo what JSON itself normalizes (-0, key order).
+				expect(decodeLogLine(line.slice(0, -1), 1)).toEqual(JSON.parse(JSON.stringify(commit)));
+			}),
+		);
 	});
 });

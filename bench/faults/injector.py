@@ -88,12 +88,12 @@ def reply(
         head, _, rest = stream.partition(b"\n\n")
         junk = b'event: content_block_delta\ndata: {"type": "content_block_delta", "index": 0, "delta": \n\n'
         return Reply(headers=headers, body=head + b"\n\n" + junk + rest)
-    if turn == 0 and scenario == "bad-tool-json":
+    if first and turn == 0 and scenario == "bad-tool-json":
         good = json.dumps(json.dumps(dict(step.tool_input))).encode()
         return Reply(
             headers=headers, body=stream.replace(good, json.dumps(BAD_JSON).encode())
         )
-    if turn == 0 and scenario == "unknown-tool":
+    if first and turn == 0 and scenario == "unknown-tool":
         return Reply(
             headers=headers, body=_sse(Step(tool_name=UNKNOWN_TOOL), body, block_id)
         )

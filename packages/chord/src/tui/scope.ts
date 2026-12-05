@@ -61,6 +61,8 @@ export class TuiScope<P extends Principal = Principal> {
 	watch<T>(source: Watchable<T> | NativeWatchable<T>): () => T | undefined {
 		source.watch(this.#context()).then(
 			(watch) => {
+				// The cast: a union of the JSON and the native handle cannot be called (its parameters
+				// intersect); the zero-argument listener fits both.
 				(watch.start as (listener: () => Promise<void>) => void)(async () => {
 					if (!this.#abort.signal.aborted) this.#changed();
 				});

@@ -30,7 +30,8 @@ import {
 	type RgbColor,
 	rgbColor,
 } from "@nycode/tui";
-import type { ThemeAppearance, ThemeBg, ThemeColor, ThemeToken } from "./theme.ts";
+import type { ThemeAppearance } from "./theme.ts";
+import type { ThemeBg, ThemeColor, ThemeToken } from "./theme-tokens.ts";
 
 export const SYSTEM_THEME_NAME = "system";
 
@@ -267,23 +268,15 @@ const PANELS: ThemeBg[] = [
 	"searchMatchBg",
 	"customMessageBg",
 ];
-const THINKING: ThemeColor[] = [
-	"thinkingOff",
-	"thinkingMinimal",
-	"thinkingLow",
-	"thinkingMedium",
-	"thinkingHigh",
-	"thinkingXhigh",
-	"thinkingMax",
-];
-const THINKING_LEVELS: Level[] = [
-	"thinking0",
-	"thinking1",
-	"thinking2",
-	"thinking3",
-	"thinking4",
-	"thinking5",
-	"thinking6",
+/** Thinking-level tokens with the contrast level each one needs, weakest first. */
+const THINKING: [ThemeColor, Level][] = [
+	["thinkingOff", "thinking0"],
+	["thinkingMinimal", "thinking1"],
+	["thinkingLow", "thinking2"],
+	["thinkingMedium", "thinking3"],
+	["thinkingHigh", "thinking4"],
+	["thinkingXhigh", "thinking5"],
+	["thinkingMax", "thinking6"],
 ];
 
 const each = (tokens: ThemeToken[], on: Surface[], level: Level): Rule[] =>
@@ -334,7 +327,7 @@ const RULES: Rule[] = [
 	...each(["mdQuoteBorder", "mdHr"], ["background", ...MESSAGE_PANELS, ...TOOL_PANELS], "readable"),
 	{ token: "scrollbarTrack", on: ["background"], level: "track" },
 	{ token: "scrollbarThumb", on: ["scrollbarTrack"], level: "thumb" },
-	...THINKING.map((token, index): Rule => ({ token, on: ["background"], level: THINKING_LEVELS[index] })),
+	...THINKING.map(([token, level]): Rule => ({ token, on: ["background"], level })),
 ];
 
 /** Relaxation compresses levels stronger than this one toward it before weakening all levels. */
@@ -484,7 +477,10 @@ export function generateSystemThemeColors(input: SystemThemeInput): SystemThemeC
 			const { min, max } = family.saturation;
 			return okhslColor(family.hue, (min + (max - min) * bellWeight(lightness)) * saturation, lightness);
 		}
-		return anchored(palette[TOKEN_SLOTS[token] ?? family.slot], family, lightness, saturation);
+		const slot = TOKEN_SLOTS[token] ?? family.slot;
+		const source = palette.at(slot);
+		if (!source) throw new Error(`system theme: the palette has no slot ${slot}`);
+		return anchored(source, family, lightness, saturation);
 	};
 
 	/**

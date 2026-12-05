@@ -21,28 +21,28 @@ unset NYCODE_SUBAGENT
 B=$(tree_digest "$ROOT")
 echo "arvore antes: $B"
 
-H=test/harness
-r=$(vcov ui $H/extensions/ui)
+H=test/extensions
+r=$(vcov ui $H/ui)
 chk "1 ui tests + cobertura>=80" "${r%%|*}" "${r#*|}"
 
-r=$(vcov ui-visual $H/extensions/ui-visual)
-chk "1b ui-visual tests + cobertura>=80" "${r%%|*}" "${r#*|}"
+r=$(vcov transcript-rendering $H/transcript-rendering)
+chk "1b transcript-rendering tests + cobertura>=80" "${r%%|*}" "${r#*|}"
 
 # 2: the three Nycode patches of the task (rewind-tree, todo-collapse, notify-focus) are core extensions now.
 r=$(vcov git-checkpoint $H/git-checkpoint/git-checkpoint.test.ts)
 chk "2 git-checkpoint (rewind-tree) + cobertura>=80" "${r%%|*}" "${r#*|}"
-r=$(vcov todo $H/todo/todo-collapse.test.ts $H/extensions/todo/stale-reminder.test.ts)
+r=$(vcov todo $H/todo/todo-collapse.test.ts $H/todo/stale-reminder.test.ts)
 chk "2 todo (todo-collapse) + cobertura>=80" "${r%%|*}" "${r#*|}"
-r=$(vcov notify $H/extensions/notify)
+r=$(vcov notify $H/notify)
 chk "2 notify + cobertura>=80" "${r%%|*}" "${r#*|}"
 
-# 3: every harness test of the package (was: every Nycode test).
+# 3: every test of the package's own extensions (was test/harness, dissolved into the mirror tree in 2026-12).
 (cd "$CA" && env -u OPENROUTER_API_KEY timeout 900 npx vitest --run $H >"$W/all.log" 2>&1)
-chk "3 vitest test/harness (todos)" $? "$(rg '^ +(Test Files|Tests) ' "$W/all.log" | tr -s ' ' | tr '\n' ' ')"
+chk "3 vitest test/extensions (todos)" $? "$(rg '^ +(Test Files|Tests) ' "$W/all.log" | tr -s ' ' | tr '\n' ' ')"
 
-r=$(vcov syntax-check $H/extensions/syntax-check/index.test.ts)
+r=$(vcov syntax-check $H/syntax-check/index.test.ts)
 chk "5 syntax-check + cobertura>=80" "${r%%|*}" "${r#*|}"
-r=$(vcov docs-pointer $H/extensions/docs-pointer/index.test.ts)
+r=$(vcov docs-pointer $H/docs-pointer/index.test.ts)
 chk "5 docs-pointer + cobertura>=80" "${r%%|*}" "${r#*|}"
 
 f=$(structure)

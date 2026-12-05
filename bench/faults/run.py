@@ -53,7 +53,9 @@ def arm_command(
     arm: str, scenario: str, port: int, scratch: Path, env: Mapping[str, str]
 ) -> tuple[list[str], dict[str, str]]:
     """Command line and environment that make ``arm`` talk to the fake server on ``port``."""
-    exe = str(check.ARMS_DIR / arm)
+    exe = str(
+        check.arm_script(arm)
+    )  # the one rule for arm names: no path leaves bench/arms
     prompt = PROMPT.format(scenario=scenario)
     # BENCH_STAGE: a stage the caller built (same rule as bench/contract/check.py), reused by every scenario
     stage = check.given_stage(env) or scratch / "stage"

@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { CodemodeSourceError, MAX_OUTPUT_TOKENS, parseCodemodeSource } from "../src/source.ts";
 
@@ -84,5 +85,31 @@ describe("parseCodemodeSource", () => {
 		expect(parseCodemodeSource(`// @options: {"max_output_tokens": ${MAX_OUTPUT_TOKENS}}\ntext(1)`).options).toEqual({
 			maxOutputTokens: MAX_OUTPUT_TOKENS,
 		});
+	});
+});
+
+describe("parseCodemodeSource properties", () => {
+	it("fails only with CodemodeSourceError, and keeps the line numbers of what it accepts", () => {
+		const line = fc.oneof(
+			fc.string({ maxLength: 12 }),
+			fc.constantFrom(
+				"",
+				"// @options: {}",
+				'// @options: {"timeout_ms": 5}',
+				"// @options: nope",
+				"  // @options:{}\r",
+			),
+		);
+		fc.assert(
+			fc.property(fc.array(line, { maxLength: 5 }), (lines) => {
+				const input = lines.join("\n");
+				try {
+					const { code } = parseCodemodeSource(input);
+					expect(code.split("\n")).toHaveLength(input.split("\n").length);
+				} catch (error) {
+					expect(error).toBeInstanceOf(CodemodeSourceError);
+				}
+			}),
+		);
 	});
 });

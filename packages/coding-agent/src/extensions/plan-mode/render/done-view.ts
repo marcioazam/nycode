@@ -1,10 +1,10 @@
-// Exibição das tags [DONE:n] e blocos de estado do plano no chat (2026-11-18):
-// - Layout único padronizado para todos os estados (`em espera`, `bloqueado`, `cancelado`, avanço de etapa), sempre com o
-//   ícone de Plano (Opção 1 `U+EB9D` no Kitty/Nerd Font, `◈` Unicode, `^` ASCII) e a palavra `plano`.
-// - Etapa + barra de progresso (com micro-cometa opcional) + % ficam colados ao título à esquerda.
-// - Data/hora de envio fica em pílula discreta no canto superior direito (Solução 2).
-// - `em espera` usa cor roxa/lavanda (`wait`), separada do ciano (`run` exclusivo para execução ativa).
-// - `bloqueado` exibe o ícone de warning (`\uf421` / `▲` / `!`) junto de `precisa de você`.
+// Rendering of [DONE:n] tags and plan status blocks in chat (2026-11-18):
+// - Single standardized layout for all states (`em espera`, `bloqueado`, `cancelado`, step progress), always with the
+//   Plan glyph (`U+EB9D` in Kitty/Nerd Font, `◈` Unicode, `^` ASCII) and the word `plano`.
+// - Step + progress bar (with optional micro-comet) + % stay next to the title on the left.
+// - Timestamp sits in a subtle pill at the top-right corner.
+// - `em espera` uses purple/lavender (`wait`), distinct from cyan (`run`, reserved for active execution).
+// - `bloqueado` renders the warning glyph (`\uf421` / `▲` / `!`) next to `precisa de você`.
 import { type Fence, fenceMarker, stepFence } from "../../_shared/shell/strip-comments.ts";
 import { sanitizarTextoPlano } from "../../_shared/ui/a11y.ts";
 
@@ -19,19 +19,19 @@ export interface DonePaint {
 	muted: (s: string) => string;
 	text: (s: string) => string;
 	dim?: (s: string) => string;
-	/** Ciano de execução ativa; `wait` (roxo/lavanda) separa `em espera` de `executando`. */
+	/** Active execution cyan; `wait` (purple/lavender) separates `em espera` from `executando`. */
 	run?: (s: string) => string;
 	wait?: (s: string) => string;
 	warn?: (s: string) => string;
 	accent?: (s: string) => string;
 	bold?: (s: string) => string;
-	/** Fundos de caixa (neutro, roxo suave p/ espera, âmbar suave p/ bloqueado). */
+	/** Box backgrounds (neutral, soft purple for waiting, soft amber for blocked). */
 	box?: (s: string) => string;
 	waitBox?: (s: string) => string;
 	warnBox?: (s: string) => string;
-	/** Pílula opcional p/ data de envio no canto direito (Solução 2). */
+	/** Optional pill for send timestamp on the right corner. */
 	pill?: (s: string, kind: "neutral" | "wait" | "warn") => string;
-	/** Barra animada com micro-cometa opcional nas células pendentes. */
+	/** Animated bar with optional micro-comet on pending cells. */
 	bar?: (filled: number, cells: number) => string;
 }
 
@@ -93,14 +93,21 @@ export function renderDoneTags(
 					? `${paint.muted(`etapa ${rest[0]}`)} ${ok}`
 					: `${paint.muted(`etapas ${lista(rest)}`)} ${paint.ok("concluídas")}`,
 			);
-		for (const n of known)
-			out.push(`${paint.muted(`etapa ${n} de ${total}`)} ${ok} ${dot} ${paint.text(titles.get(n)!)}`);
+		for (const n of known) {
+			const title = titles.get(n);
+			if (title !== undefined)
+				out.push(`${paint.muted(`etapa ${n} de ${total}`)} ${ok} ${dot} ${paint.text(title)}`);
+		}
 		if (!known.length) return out.join("\n");
 		const last = Math.max(...known);
 		const cells = Math.min(total, BAR_MAX);
 		const filled = Math.min(cells, Math.round((last / total) * cells));
 		const bar = drawBar(filled, cells);
-		out[out.length - 1] += `  ${bar}${last >= total ? ` ${paint.muted("plano concluído")}` : ""}`;
+		const lastIdx = out.length - 1;
+		const tail = out[lastIdx];
+		if (tail !== undefined) {
+			out[lastIdx] = `${tail}  ${bar}${last >= total ? ` ${paint.muted("plano concluído")}` : ""}`;
+		}
 		const next = last < total ? titles.get(last + 1) : undefined;
 		if (next !== undefined) out.push(paint.muted(`→ a seguir: etapa ${last + 1} · ${next}`));
 		return out.join("\n");
@@ -266,28 +273,30 @@ export function renderDoneTags(
 		if (step.fenced) {
 			flush();
 			lines.push(line);
-		} else if (HOLD.test(line)) {
-			flush();
-			const m = HOLD.exec(line)!;
-			lines.push(hold(m[1] ?? m[2], m[3]));
-		} else if (CANCELLED.test(line)) {
-			flush();
-			lines.push(
-				frame([headerLine(paint.accent ?? paint.muted, paint.muted, "cancelado", [], "neutral")], "neutral"),
-			);
-		} else if (ONLY_TAGS.test(line)) run.push(...[...line.matchAll(TAG)].map((m) => Number(m[1])));
-		else {
-			flush();
-			lines.push(
-				!line.includes("[")
-					? line
-					: line
-							.split(/(`[^`]*`)/)
-							.map((part, i) =>
-								i % 2 === 1 ? part : part.replace(TAG, (_m, n) => `${paint.muted(`etapa ${n}`)} ${ok}`),
-							)
-							.join(""),
-			);
+		} else {
+			const holdMatch = HOLD.exec(line);
+			if (holdMatch) {
+				flush();
+				lines.push(hold(holdMatch[1] ?? holdMatch[2] ?? "", holdMatch[3] ?? ""));
+			} else if (CANCELLED.test(line)) {
+				flush();
+				lines.push(
+					frame([headerLine(paint.accent ?? paint.muted, paint.muted, "cancelado", [], "neutral")], "neutral"),
+				);
+			} else if (ONLY_TAGS.test(line)) run.push(...[...line.matchAll(TAG)].map((m) => Number(m[1])));
+			else {
+				flush();
+				lines.push(
+					!line.includes("[")
+						? line
+						: line
+								.split(/(`[^`]*`)/)
+								.map((part, i) =>
+									i % 2 === 1 ? part : part.replace(TAG, (_m, n) => `${paint.muted(`etapa ${n}`)} ${ok}`),
+								)
+								.join(""),
+				);
+			}
 		}
 	}
 	flush();

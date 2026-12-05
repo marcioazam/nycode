@@ -8,13 +8,13 @@ export default mergeConfig(
 	defineConfig({
 		test: {
 			include: [
-				"test/harness/permissions/guard/**/*.test.ts",
-				"test/harness/extensions/completion-gate/**/*.test.ts",
+				"test/core/permissions/guard/**/*.test.ts",
+				"test/extensions/completion-gate/**/*.test.ts",
 			],
 			// Stryker runs the test files in one process, so tests that set global gate state (bypass, policy cache,
 			// settings) leak into each other and fail its initial run, which aborts it: only the pure guard tests run.
 			// The wall-clock size-limit test also fails on instrumented code.
-			exclude: ["test/harness/permissions/guard/guard-pathological.test.ts"],
+			exclude: ["test/core/permissions/guard/pathological-inputs.test.ts"],
 			reporters: ["dot"],
 		},
 	}),

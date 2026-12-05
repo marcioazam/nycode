@@ -12,23 +12,23 @@
     },
     "budget_cap": {
       "paths": [
-        "packages/coding-agent/src/cli/args.ts",
+        "packages/coding-agent/src/cli/args/args.ts",
         "packages/coding-agent/src/extensions/settings-flags/**"
       ],
       "covered_by_vanilla": false
     },
     "hooks": {
       "paths": [
-        "packages/coding-agent/src/extensions/hooks/**",
-        "packages/coding-agent/src/extensions/hook-msgs/**"
+        "packages/coding-agent/src/extensions/claude-hooks/**",
+        "packages/coding-agent/src/extensions/hook-message-view/**"
       ],
       "covered_by_vanilla": false
     },
     "skills": {
       "paths": [
         "packages/coding-agent/resources/skills/**",
-        "packages/coding-agent/src/core/skills.ts",
-        "packages/coding-agent/src/extensions/skills-compat/**"
+        "packages/coding-agent/src/core/prompts/skills.ts",
+        "packages/coding-agent/src/extensions/claude-skills/**"
       ],
       "covered_by_vanilla": false
     },
@@ -36,7 +36,7 @@
       "paths": [
         "packages/mcp/**",
         "packages/coding-agent/src/extensions/mcp/**",
-        "packages/coding-agent/src/core/mcp-servers.ts",
+        "packages/coding-agent/src/core/mcp/mcp-servers.ts",
         "packages/coding-agent/examples/config/mcp.json"
       ],
       "covered_by_vanilla": false
@@ -64,8 +64,12 @@
     "sessions_resume": {
       "paths": [
         "packages/coding-agent/src/extensions/auto-resume/**",
-        "packages/coding-agent/src/core/session-manager.ts",
-        "packages/coding-agent/src/core/session-store/**"
+        "packages/coding-agent/src/core/session/session-manager.ts",
+        "packages/coding-agent/src/core/session/entries/**",
+        "packages/coding-agent/src/core/session/file/**",
+        "packages/coding-agent/src/core/session/listing/**",
+        "packages/coding-agent/src/core/session/tree/**",
+        "packages/coding-agent/src/core/session/store/**"
       ],
       "covered_by_vanilla": false
     },

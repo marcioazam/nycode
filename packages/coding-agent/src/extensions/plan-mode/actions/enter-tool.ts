@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "../../../core/extensions/types.ts";
 import { isBypassOn } from "../../../core/permissions/bypass-state.ts";
-import { planToTodos, type TodoItem } from "../utils.ts";
+import { planToTodos, type TodoItem } from "../plan-tasks.ts";
 import { lintPlan } from "./plan-lint.ts";
 
 export interface EnterPlanModeHandlers {

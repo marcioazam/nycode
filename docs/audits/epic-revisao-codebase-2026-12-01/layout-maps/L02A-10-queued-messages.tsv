@@ -1,0 +1,2 @@
+packages/coding-agent/src/extensions/up-dequeue/index.ts	packages/coding-agent/src/extensions/queued-messages/index.ts
+packages/coding-agent/test/harness/extensions/up-dequeue/index.test.ts	packages/coding-agent/test/harness/extensions/queued-messages/index.test.ts

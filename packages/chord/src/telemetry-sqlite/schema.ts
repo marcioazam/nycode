@@ -50,6 +50,7 @@ export function migrateTelemetryStore(db: SqliteDatabase): Promise<void> {
  * file once, does).
  */
 export async function assertTelemetryStore(db: SqliteDatabase): Promise<void> {
+	// MIGRATIONS is a constant list with at least version 1.
 	const expected = MIGRATIONS.at(-1)!.version;
 	// The file is the trust boundary here: any file may be named, a store or not.
 	const tables = await db.all<{ name: string }>(

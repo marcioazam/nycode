@@ -16,12 +16,12 @@ note: |
 colophon: p3 slice 1 walkthrough · second edition (the redo) · 2026-11-15 · apps/p3, packages/chord
 ---
 
-# Every File {.preface .nodrop}
+## Every File {.preface .nodrop}
 
 Slice 1 is a headless p3: a server, a worker process per session, an owner who signs in and creates, lists, renames,
 archives and restores sessions. This is everything it consists of. Sizes are lines.
 
-## Base code (a restart changes it)
+### Base code (a restart changes it)
 
 | File | Lines | What it is for |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ archives and restores sessions. This is everything it consists of. Sizes are lin
 | `src/api/v1/server.ts` | 19 | for server facets: `AppInfo`, `Http`, `SessionRoute` |
 | `src/api/v1/worker.ts` | 4 | for worker facets: `WorkerInfo` |
 
-## The kit (`src/kit/`, base code too; copied from Chord's app kit and cut down)
+### The kit (`src/kit/`, base code too; copied from Chord's app kit and cut down)
 
 | File | Lines | What it is for |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ archives and restores sessions. This is everything it consists of. Sizes are lin
 The same seven files in Chord's kit are 1,726 lines (about 2,600 with what they import of it); p3's nine are 1,002,
 plus 64 for the two helpers.
 
-## The sessions plugin (`plugins/sessions/`; a reload changes it)
+### The sessions plugin (`plugins/sessions/`; a reload changes it)
 
 | File | Lines | What it is for |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ plus 64 for the two helpers.
 | `worker.ts` | 13 | `SessionWorker` on the session's worker |
 | `package.json` | 5 | its name, `@p3/sessions` |
 
-## Tests and numbers
+### Tests and numbers
 
 | File | Lines | What it is for |
 | --- | --- | --- |
@@ -77,13 +77,13 @@ plus 64 for the two helpers.
 | `test/kit/*.test.ts` (9 files), `support.ts` | 940, 133 | the kit's tests, one file per kit file |
 | `bench/slice-1.ts` | 346 | the numbers of the last chapter (slice 26 added a launched server to it) |
 
-## Chord (`packages/chord/`)
+### Chord (`packages/chord/`)
 
 | Change | Files | Why p3 needs it |
 | --- | --- | --- |
 | `memberNames(contract, variant)` (uncommitted, with slice 1) | `src/contracts/contract.ts` (+18), `index.ts` (+2), its test (+34), README, CHANGELOG | `forward` must know which members a view has |
 | `links.opened(request, principal, close)` (uncommitted, with slice 1) | `src/node/http/http.ts`, `upgrades.ts` (about 12 changed lines), its test (+32), README, CHANGELOG | the kit closes the links of a sign-in that ended |
-| a framed source set several times in one commit publishes one frame (`36c709e72`, committed) | `src/state/framed.ts` (51), tests (293) | a list row moving between two loaded pages closed the owner's link |
+| a framed source set several times in one commit publishes one frame (`36c709e72`, committed) | `src/state/sources/framed.ts` (51), tests (293) | a list row moving between two loaded pages closed the owner's link |
 | a watched derive changed twice in one commit publishes one frame (`f6600b58f`, committed) | `src/state/derive.ts` (20), tests (183) | the same protocol error, by another path |
 
 Docs: the brief `docs/slices/01-base-and-sessions.md`, `docs/overview.md`, `README.md`, this walkthrough.
@@ -95,7 +95,7 @@ start script out of `server.ts` into the command `bin.ts`, added `src/install.ts
 build, the release tests) are not part of this walkthrough.
 :::
 
-## Eight things to know
+### Eight things to know
 
 :::findings
 1. **The kit is p3's now.** The parts of Chord's app kit that slice 1 uses were copied into `src/kit/` and cut to
@@ -113,7 +113,7 @@ build, the release tests) are not part of this walkthrough.
    type check, failed.
 :::
 
-## Words used throughout
+### Words used throughout
 
 The **owner** owns the Nycode; a **person** is anyone else (none is let in yet). A **principal** says who calls; the
 link a call arrives on stamps it. A **session** is one agent workspace with its own **worker** process and store; its
@@ -122,7 +122,7 @@ is a `local` object that owns data; a **view** is a `remote` object that shows o
 **named query** is a query a store offers under a name. A **sign-in** is one browser or device signed in as someone.
 The **kit** is p3's base code that starts the server and the workers.
 
-# Who Is Who {#principals lede="Two small files that everything else imports."}
+## Who Is Who {#principals lede="Two small files that everything else imports."}
 
 `src/principals.ts`. The principal is identity only (decision of 2026-11-13): what someone may do is data, read where
 it is needed. It is a schema, so that `SignIns` can check a value before it stores it.
@@ -133,10 +133,10 @@ it is needed. It is a schema, so that `SignIns` can check a value before it stor
 
 /** Who someone is in p3: the owner, a person the owner let in, a session's worker, or the server. */
 export const P3Principal = union([
-	obj({ kind: lit("owner") }),
-	obj({ kind: lit("person"), id: str(), name: str() }),
-	obj({ kind: lit("worker"), session: str() }),
-	obj({ kind: lit("server") }),
+ obj({ kind: lit("owner") }),
+ obj({ kind: lit("person"), id: str(), name: str() }),
+ obj({ kind: lit("worker"), session: str() }),
+ obj({ kind: lit("server") }),
 ]);
 
 /** Who someone is in p3 (see `P3Principal`). */
@@ -156,9 +156,9 @@ export const NAME = "p3";
 
 /** p3's API: its package, its versions (newest first) and this process's modules by specifier. */
 export const API = {
-	name: "@p3/app",
-	versions: ["v1"],
-	modules: { "@p3/app/v1": v1, "@p3/app/v1/server": v1server, "@p3/app/v1/worker": v1worker },
+ name: "@p3/app",
+ versions: ["v1"],
+ modules: { "@p3/app/v1": v1, "@p3/app/v1/server": v1server, "@p3/app/v1/worker": v1worker },
 };
 
 /** p3's facet kinds: a plugin has one file per kind it runs on (`server.ts`, `worker.ts`). */
@@ -166,17 +166,17 @@ export const KINDS = { server: { platform: "node" }, worker: { platform: "node" 
 
 /** p3's principals as links stamp them: the server's, a session worker's, the owner's. */
 export const PRINCIPALS: {
-	readonly server: P3Principal;
-	readonly worker: (address: Address<typeof v1.Session>) => P3Principal;
-	readonly owner: P3Principal;
+ readonly server: P3Principal;
+ readonly worker: (address: Address<typeof v1.Session>) => P3Principal;
+ readonly owner: P3Principal;
 } = {
-	server: { kind: "server" },
-	worker: (address) => ({ kind: "worker", session: address.params.id }),
-	owner: { kind: "owner" },
+ server: { kind: "server" },
+ worker: (address) => ({ kind: "worker", session: address.params.id }),
+ owner: { kind: "owner" },
 };
 ```
 
-# What a Plugin Imports {#api lede="Plugins never import Chord. They import p3's API, of which each process has one instance."}
+## What a Plugin Imports {#api lede="Plugins never import Chord. They import p3's API, of which each process has one instance."}
 
 `src/api/v1/index.ts` (`@p3/app/v1`). A plugin's build leaves this module out; the process that evaluates the plugin
 passes its own instance in, so contracts and helpers are the same objects everywhere in a process.
@@ -197,7 +197,7 @@ export type { P3Principal } from "../../principals.ts";
 
 /** Defines a facet of p3: its factories get p3's principals. */
 export function defineFacet(setup: (host: FacetHost<P3Principal>, self: FacetSelf) => void) {
-	return chordFacet<P3Principal>(setup);
+ return chordFacet<P3Principal>(setup);
 }
 
 /** The server: one per Nycode. */
@@ -224,15 +224,15 @@ export { AppInfo } from "../../kit/info.ts";
  * sessions plugin serves it.
  */
 export const SessionRoute = local("p3.session-route", {
-	version: 1,
-	params: { session: str() },
-	members: { exists: bool() },
+ version: 1,
+ params: { session: str() },
+ members: { exists: bool() },
 });
 ```
 
 `src/api/v1/worker.ts` is one line: `export { WorkerInfo } from "../../kit/info.ts";`
 
-# The Server Starts {#start lede="A command and one function decide four things; the kit does the rest, in an order that matters."}
+## The Server Starts {#start lede="A command and one function decide four things; the kit does the rest, in an order that matters."}
 
 `server.ts`, whole: `startP3` is what tests and the command call.
 
@@ -246,19 +246,19 @@ const PORT = 8789;
 
 /** Starts p3 on `dataDir` (`~/.nycode/p3` by default) with its built-in plugins from `root`, listening on `port`. */
 export function startP3(
-	context: Context,
-	options: { readonly dataDir?: string; readonly root?: string; readonly port?: number } = {},
+ context: Context,
+ options: { readonly dataDir?: string; readonly root?: string; readonly port?: number } = {},
 ): Promise<App> {
-	return startServer(
-		{
-			...(options.dataDir === undefined ? {} : { dataDir: options.dataDir }),
-			root: options.root ?? PLUGINS,
-			listen: { host: "127.0.0.1", port: options.port ?? PORT },
-			worker: WORKER,
-			onError: (error) => console.error("p3:", error),
-		},
-		context,
-	);
+ return startServer(
+  {
+   ...(options.dataDir === undefined ? {} : { dataDir: options.dataDir }),
+   root: options.root ?? PLUGINS,
+   listen: { host: "127.0.0.1", port: options.port ?? PORT },
+   worker: WORKER,
+   onError: (error) => console.error("p3:", error),
+  },
+  context,
+ );
 }
 ```
 
@@ -281,29 +281,29 @@ Options:
   --help       Print this help`;
 
 const { values, positionals } = parseArgs({
-	options: { port: { type: "string" }, version: { type: "boolean" }, help: { type: "boolean" } },
-	allowPositionals: true,
+ options: { port: { type: "string" }, version: { type: "boolean" }, help: { type: "boolean" } },
+ allowPositionals: true,
 });
 if (values.help === true) {
-	console.log(USAGE);
+ console.log(USAGE);
 } else if (values.version === true) {
-	console.log(version());
+ console.log(version());
 } else {
-	const port = values.port === undefined ? undefined : Number(values.port);
-	// A trust boundary: the command line.
-	if (positionals.length > 1 || (port !== undefined && !(Number.isInteger(port) && port >= 0 && port <= 65535))) {
-		console.error(USAGE);
-		process.exit(2);
-	}
-	const [dataDir] = positionals;
-	const app = await startP3(context, {
-		...(dataDir === undefined ? {} : { dataDir }),
-		...(port === undefined ? {} : { port }),
-	});
-	console.log(`p3 on ${app.dataDir}. Open ${app.ownerLink()}`);
-	for (const signal of ["SIGINT", "SIGTERM"] as const) {
-		process.once(signal, () => void app.close(context).finally(() => process.exit(0)));
-	}
+ const port = values.port === undefined ? undefined : Number(values.port);
+ // A trust boundary: the command line.
+ if (positionals.length > 1 || (port !== undefined && !(Number.isInteger(port) && port >= 0 && port <= 65535))) {
+  console.error(USAGE);
+  process.exit(2);
+ }
+ const [dataDir] = positionals;
+ const app = await startP3(context, {
+  ...(dataDir === undefined ? {} : { dataDir }),
+  ...(port === undefined ? {} : { port }),
+ });
+ console.log(`p3 on ${app.dataDir}. Open ${app.ownerLink()}`);
+ for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => void app.close(context).finally(() => process.exit(0)));
+ }
 }
 ```
 
@@ -330,13 +330,13 @@ export const PLUGINS = join(ROOT, "plugins");
  * Neither prints Node's experimental warnings (type stripping, `node:sqlite`).
  */
 export const WORKER: WorkerOptions = SOURCE
-	? { entry: join(ROOT, "worker.ts"), execArgv: ["--conditions=source", "--disable-warning=ExperimentalWarning"] }
-	: { entry: join(import.meta.dirname, "worker.js"), execArgv: ["--disable-warning=ExperimentalWarning"] };
+ ? { entry: join(ROOT, "worker.ts"), execArgv: ["--conditions=source", "--disable-warning=ExperimentalWarning"] }
+ : { entry: join(import.meta.dirname, "worker.js"), execArgv: ["--disable-warning=ExperimentalWarning"] };
 
 /** p3's version: its `package.json`'s. */
 export function version(): string {
-	// p3's own manifest: the checkout's, or the one the release build generated.
-	return (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string }).version;
+ // p3's own manifest: the checkout's, or the one the release build generated.
+ return (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string }).version;
 }
 ```
 
@@ -375,15 +375,15 @@ const debug = debuglog("p3");
 
 /** What `startServer` takes: what the start script decides. */
 export type ServerOptions = {
-	/** The data directory (no environment variables): `~/.nycode/p3` by default. */
-	readonly dataDir?: string;
-	/** p3's built-in plugins root: a plugin of it failing stops the start. */
-	readonly root: string;
-	/** Where the server listens. */
-	readonly listen: ListenAddress;
-	/** How a session's worker starts. */
-	readonly worker: WorkerOptions;
-	readonly onError: (error: AppError) => void;
+ /** The data directory (no environment variables): `~/.nycode/p3` by default. */
+ readonly dataDir?: string;
+ /** p3's built-in plugins root: a plugin of it failing stops the start. */
+ readonly root: string;
+ /** Where the server listens. */
+ readonly listen: ListenAddress;
+ /** How a session's worker starts. */
+ readonly worker: WorkerOptions;
+ readonly onError: (error: AppError) => void;
 };
 
 /**
@@ -392,76 +392,76 @@ export type ServerOptions = {
  * workers' base is built right after the listen, from the files as they are then: a worker start waits for it.
  */
 export async function startServer(options: ServerOptions, context: Context): Promise<App> {
-	const { layout, cookieSecret, store, lock } = await openServer(
-		resolve(options.dataDir ?? defaultDataDir()),
-		context,
-	);
-	const { onError } = options;
-	const signIns = createSignIns(cookieSecret);
-	const host = createHost<P3Principal>({
-		address: Server(),
-		principal: PRINCIPALS.server,
-		store,
-		onError: (error) => onError({ kind: "host", error }),
-	});
-	const http = createHttp(
-		host,
-		{
-			listen: options.listen,
-			links: { path: "/chord", opened: signIns.opened },
-			onError: (error) => onError({ kind: "http", error }),
-		},
-		context,
-	);
-	const plugins = createPlugins(
-		{
-			roots: [{ path: resolve(options.root), required: true }],
-			api: { name: API.name, versions: API.versions },
-			kinds: Object.fromEntries(
-				Object.entries(KINDS).map(([name, { platform }]) => [name, { platform, hostPackages: apiModules(name) }]),
-			),
-			onError: (error) => onError({ kind: "plugins", error }),
-		},
-		context,
-	);
-	const server = { host, store, plugins };
-	const workers = sessionWorkers(
-		options.worker,
-		server,
-		layout,
-		(error) => onError({ kind: "workers", error }),
-		context,
-	);
-	const link = new OwnerLink();
-	const core = [
-		{ name: "chord.http", facet: http.facet },
-		{ name: "p3.info", facet: appInfoFacet({ dataDir: layout.dataDir, name: NAME, version: API.versions[0]! }) },
-		{ name: "p3.sign-ins", facet: signIns.facet },
-		{ name: "p3.owner", facet: ownerFacet(link) },
-	];
-	const app = new RunningApp({ host, http, workers, store, plugins, lock }, layout);
-	try {
-		const loading = performance.now();
-		await plugins.load(host, { kind: "server", core, modules: API.modules }, context);
-		debug("server plugins built and loaded in %d ms", Math.round(performance.now() - loading));
-		await ownerTokenFile(layout.ownerToken, host, context);
-		app.started(link.renew(), await http.listening(context));
-	} catch (error) {
-		await app.close(context);
-		throw error;
-	}
-	// Not awaited: the server answers meanwhile. `build` never rejects; a failure after the close is dropped.
-	const building = performance.now();
-	void workers.build().then((built) => {
-		debug("worker base built in %d ms", Math.round(performance.now() - building));
-		if (built.kind === "failed" && !app.closing()) onError({ kind: "base_build", error: built.error });
-	});
-	return app;
+ const { layout, cookieSecret, store, lock } = await openServer(
+  resolve(options.dataDir ?? defaultDataDir()),
+  context,
+ );
+ const { onError } = options;
+ const signIns = createSignIns(cookieSecret);
+ const host = createHost<P3Principal>({
+  address: Server(),
+  principal: PRINCIPALS.server,
+  store,
+  onError: (error) => onError({ kind: "host", error }),
+ });
+ const http = createHttp(
+  host,
+  {
+   listen: options.listen,
+   links: { path: "/chord", opened: signIns.opened },
+   onError: (error) => onError({ kind: "http", error }),
+  },
+  context,
+ );
+ const plugins = createPlugins(
+  {
+   roots: [{ path: resolve(options.root), required: true }],
+   api: { name: API.name, versions: API.versions },
+   kinds: Object.fromEntries(
+    Object.entries(KINDS).map(([name, { platform }]) => [name, { platform, hostPackages: apiModules(name) }]),
+   ),
+   onError: (error) => onError({ kind: "plugins", error }),
+  },
+  context,
+ );
+ const server = { host, store, plugins };
+ const workers = sessionWorkers(
+  options.worker,
+  server,
+  layout,
+  (error) => onError({ kind: "workers", error }),
+  context,
+ );
+ const link = new OwnerLink();
+ const core = [
+  { name: "chord.http", facet: http.facet },
+  { name: "p3.info", facet: appInfoFacet({ dataDir: layout.dataDir, name: NAME, version: API.versions[0]! }) },
+  { name: "p3.sign-ins", facet: signIns.facet },
+  { name: "p3.owner", facet: ownerFacet(link) },
+ ];
+ const app = new RunningApp({ host, http, workers, store, plugins, lock }, layout);
+ try {
+  const loading = performance.now();
+  await plugins.load(host, { kind: "server", core, modules: API.modules }, context);
+  debug("server plugins built and loaded in %d ms", Math.round(performance.now() - loading));
+  await ownerTokenFile(layout.ownerToken, host, context);
+  app.started(link.renew(), await http.listening(context));
+ } catch (error) {
+  await app.close(context);
+  throw error;
+ }
+ // Not awaited: the server answers meanwhile. `build` never rejects; a failure after the close is dropped.
+ const building = performance.now();
+ void workers.build().then((built) => {
+  debug("worker base built in %d ms", Math.round(performance.now() - building));
+  if (built.kind === "failed" && !app.closing()) onError({ kind: "base_build", error: built.error });
+ });
+ return app;
 }
 
 /** The API's modules a facet of kind `kind` may import: the shared and the kind's own module of every version. */
 function apiModules(kind: string): string[] {
-	return API.versions.flatMap((version) => [`${API.name}/${version}`, `${API.name}/${version}/${kind}`]);
+ return API.versions.flatMap((version) => [`${API.name}/${version}`, `${API.name}/${version}/${kind}`]);
 }
 
 /** How long a second server waits for the data directory's lock before it is refused. */
@@ -473,26 +473,26 @@ const SERVER_LOCK_MS = 1000;
  * secret and the server's store; the lock released when the rest fails.
  */
 async function openServer(
-	path: string,
-	context: Context,
+ path: string,
+ context: Context,
 ): Promise<{ layout: Layout; cookieSecret: string; store: Store; lock: ProcessLock }> {
-	const dataDir = await openDataDir(path);
-	const waited = AbortSignal.timeout(SERVER_LOCK_MS);
-	const lock = await processLock(`${NAME}-server:${dataDir}`, withAbortSignal(waited, context)).catch(
-		(error: unknown) => {
-			throw waited.aborted ? new Error(`startServer: another server runs on ${dataDir}`) : error;
-		},
-	);
-	try {
-		const layout = await createLayout(dataDir);
-		const cookieSecret = await secretFile(layout.cookieSecret);
-		await privateStore(layout.serverStore);
-		const store = await openStore(sqliteBackend(await openNodeSqliteDatabase(layout.serverStore)), context);
-		return { layout, cookieSecret, store, lock };
-	} catch (error) {
-		await lock.release();
-		throw error;
-	}
+ const dataDir = await openDataDir(path);
+ const waited = AbortSignal.timeout(SERVER_LOCK_MS);
+ const lock = await processLock(`${NAME}-server:${dataDir}`, withAbortSignal(waited, context)).catch(
+  (error: unknown) => {
+   throw waited.aborted ? new Error(`startServer: another server runs on ${dataDir}`) : error;
+  },
+ );
+ try {
+  const layout = await createLayout(dataDir);
+  const cookieSecret = await secretFile(layout.cookieSecret);
+  await privateStore(layout.serverStore);
+  const store = await openStore(sqliteBackend(await openNodeSqliteDatabase(layout.serverStore)), context);
+  return { layout, cookieSecret, store, lock };
+ } catch (error) {
+  await lock.release();
+  throw error;
+ }
 }
 ```
 
@@ -520,96 +520,96 @@ base cost at a start; without it nothing is formatted.
  * that did not build after the start (`base_build`: the server runs on, workers fail their start).
  */
 export type AppError =
-	| { readonly kind: "host"; readonly error: HostError }
-	| { readonly kind: "http"; readonly error: HttpError }
-	| { readonly kind: "workers"; readonly error: WorkersError }
-	| { readonly kind: "plugins"; readonly error: PluginsError }
-	| { readonly kind: "base_build"; readonly error: unknown };
+ | { readonly kind: "host"; readonly error: HostError }
+ | { readonly kind: "http"; readonly error: HttpError }
+ | { readonly kind: "workers"; readonly error: WorkersError }
+ | { readonly kind: "plugins"; readonly error: PluginsError }
+ | { readonly kind: "base_build"; readonly error: unknown };
 
 /** A running p3 server. */
 export interface App {
-	readonly host: Host<P3Principal>;
-	/** The session workers: their state, `stop` and `retry`. */
-	readonly workers: Workers<typeof Session>;
-	/** The data directory. */
-	readonly dataDir: string;
-	/** The owner link of this start (single use, 10 minutes): `http://127.0.0.1:<port>/_p3/owner#<token>`. */
-	ownerLink(): string;
-	/** The owner token file's path (a device sign-in of the owner, mode 0600). */
-	readonly ownerTokenFile: string;
-	/** Closes the HTTP component, the workers, the host, the store, the plugins and the data directory's lock. */
-	close(context: Context): Promise<void>;
+ readonly host: Host<P3Principal>;
+ /** The session workers: their state, `stop` and `retry`. */
+ readonly workers: Workers<typeof Session>;
+ /** The data directory. */
+ readonly dataDir: string;
+ /** The owner link of this start (single use, 10 minutes): `http://127.0.0.1:<port>/_p3/owner#<token>`. */
+ ownerLink(): string;
+ /** The owner token file's path (a device sign-in of the owner, mode 0600). */
+ readonly ownerTokenFile: string;
+ /** Closes the HTTP component, the workers, the host, the store, the plugins and the data directory's lock. */
+ close(context: Context): Promise<void>;
 }
 
 /** What a running app is made of and closes. */
 export type AppParts = {
-	readonly host: Host<P3Principal>;
-	readonly http: HttpComponent<P3Principal>;
-	readonly workers: Workers<typeof Session>;
-	readonly store: Store;
-	readonly plugins: Plugins;
-	readonly lock: ProcessLock;
+ readonly host: Host<P3Principal>;
+ readonly http: HttpComponent<P3Principal>;
+ readonly workers: Workers<typeof Session>;
+ readonly store: Store;
+ readonly plugins: Plugins;
+ readonly lock: ProcessLock;
 };
 
 /** The `App` of `startServer`: made before the server's plugins load, so a failed start closes what it opened. */
 export class RunningApp implements App {
-	readonly host: Host<P3Principal>;
-	readonly workers: Workers<typeof Session>;
-	readonly dataDir: string;
-	readonly ownerTokenFile: string;
-	readonly #parts: AppParts;
-	/** The owner link, once the server listens. */
-	#link: string | undefined;
-	#closing: Promise<void> | undefined;
+ readonly host: Host<P3Principal>;
+ readonly workers: Workers<typeof Session>;
+ readonly dataDir: string;
+ readonly ownerTokenFile: string;
+ readonly #parts: AppParts;
+ /** The owner link, once the server listens. */
+ #link: string | undefined;
+ #closing: Promise<void> | undefined;
 
-	constructor(parts: AppParts, layout: { readonly dataDir: string; readonly ownerToken: string }) {
-		this.host = parts.host;
-		this.workers = parts.workers;
-		this.dataDir = layout.dataDir;
-		this.ownerTokenFile = layout.ownerToken;
-		this.#parts = parts;
-	}
+ constructor(parts: AppParts, layout: { readonly dataDir: string; readonly ownerToken: string }) {
+  this.host = parts.host;
+  this.workers = parts.workers;
+  this.dataDir = layout.dataDir;
+  this.ownerTokenFile = layout.ownerToken;
+  this.#parts = parts;
+ }
 
-	/** The start finished: the owner link's token and the address it names (the one listened on). */
-	started(token: string, listening: ListenAddress): void {
-		this.#link = `http://${linkHost(listening.host)}:${listening.port}${OWNER_PATH}#${token}`;
-	}
+ /** The start finished: the owner link's token and the address it names (the one listened on). */
+ started(token: string, listening: ListenAddress): void {
+  this.#link = `http://${linkHost(listening.host)}:${listening.port}${OWNER_PATH}#${token}`;
+ }
 
-	ownerLink(): string {
-		if (this.#link === undefined) throw new Error("ownerLink: the server has not started");
-		return this.#link;
-	}
+ ownerLink(): string {
+  if (this.#link === undefined) throw new Error("ownerLink: the server has not started");
+  return this.#link;
+ }
 
-	/** Whether the app is closing or closed: what runs after the start reports nothing more. */
-	closing(): boolean {
-		return this.#closing !== undefined;
-	}
+ /** Whether the app is closing or closed: what runs after the start reports nothing more. */
+ closing(): boolean {
+  return this.#closing !== undefined;
+ }
 
-	close(context: Context): Promise<void> {
-		this.#closing ??= this.#close(context);
-		return this.#closing;
-	}
+ close(context: Context): Promise<void> {
+  this.#closing ??= this.#close(context);
+  return this.#closing;
+ }
 
-	/**
-	 * The close, in order: HTTP (it drains requests the host's close would seal), workers, host, store, the plugins'
-	 * watcher, then the data directory's lock.
-	 */
-	async #close(context: Context): Promise<void> {
-		const { http, workers, host, store, plugins, lock } = this.#parts;
-		await http.close(context);
-		await workers.close(context);
-		await host.close(context);
-		await store.close(context);
-		plugins.close();
-		await lock.release();
-	}
+ /**
+  * The close, in order: HTTP (it drains requests the host's close would seal), workers, host, store, the plugins'
+  * watcher, then the data directory's lock.
+  */
+ async #close(context: Context): Promise<void> {
+  const { http, workers, host, store, plugins, lock } = this.#parts;
+  await http.close(context);
+  await workers.close(context);
+  await host.close(context);
+  await store.close(context);
+  plugins.close();
+  await lock.release();
+ }
 }
 
 /** The host of the owner link for the address listened on: loopback for a wildcard, an IPv6 address in brackets. */
 function linkHost(host: string): string {
-	if (host === "0.0.0.0" || host === "") return "127.0.0.1";
-	if (host === "::") return "[::1]";
-	return host.includes(":") ? `[${host}]` : host;
+ if (host === "0.0.0.0" || host === "") return "127.0.0.1";
+ if (host === "::") return "[::1]";
+ return host.includes(":") ? `[${host}]` : host;
 }
 ```
 
@@ -625,7 +625,7 @@ The data directory, as `src/kit/layout.ts` makes it (the file is in the appendix
   owner-token                    0600
 ```
 
-# Signing In {#signing-in lede="No owner by loopback alone. A link printed at start, a token file, a cookie; all three are sign-ins."}
+## Signing In {#signing-in lede="No owner by loopback alone. A link printed at start, a token file, a cookie; all three are sign-ins."}
 
 A **sign-in** is a row in one document: an id, the hash of a secret, a principal. The token a client holds is
 `<id>.<secret>`; the server never stores the secret.
@@ -637,33 +637,33 @@ export type SignInKind = "browser" | "device";
 
 /** The kit's sign-ins (one per server): issue, verify, revoke, and the watchable list of them. */
 export const SignIns = local("p3.sign-ins", {
-	version: 1,
-	params: {},
-	members: {
-		/** The sign-ins: never a token or a hash. */
-		list: arr(
-			obj({
-				id: str(),
-				label: str(),
-				kind: oneOf("browser", "device"),
-				principal: P3Principal,
-				created: num(),
-				lastUsed: num(),
-			}),
-		),
-		/**
-		 * A new sign-in for `principal`: its id, its token (shown once, kept only hashed) and the sign-in cookie carrying
-		 * it for a browser (`Set-Cookie`; `secure` for a remote one).
-		 */
-		issue: method(
-			obj({ principal: P3Principal, label: str(), kind: oneOf("browser", "device"), secure: opt(bool()) }),
-			obj({ id: str(), token: str(), cookie: str() }),
-		),
-		/** The principal `token` authenticates as, or `null` (unknown, revoked, expired, malformed). */
-		verify: method(str(), union([P3Principal, nul()])),
-		/** Ends sign-in `id` at once: its token authenticates nothing more, and its open links are closed. */
-		revoke: method(str()),
-	},
+ version: 1,
+ params: {},
+ members: {
+  /** The sign-ins: never a token or a hash. */
+  list: arr(
+   obj({
+    id: str(),
+    label: str(),
+    kind: oneOf("browser", "device"),
+    principal: P3Principal,
+    created: num(),
+    lastUsed: num(),
+   }),
+  ),
+  /**
+   * A new sign-in for `principal`: its id, its token (shown once, kept only hashed) and the sign-in cookie carrying
+   * it for a browser (`Set-Cookie`; `secure` for a remote one).
+   */
+  issue: method(
+   obj({ principal: P3Principal, label: str(), kind: oneOf("browser", "device"), secure: opt(bool()) }),
+   obj({ id: str(), token: str(), cookie: str() }),
+  ),
+  /** The principal `token` authenticates as, or `null` (unknown, revoked, expired, malformed). */
+  verify: method(str(), union([P3Principal, nul()])),
+  /** Ends sign-in `id` at once: its token authenticates nothing more, and its open links are closed. */
+  revoke: method(str()),
+ },
 });
 
 /** The name of the sign-in cookie. */
@@ -671,22 +671,22 @@ export const SIGN_IN_COOKIE = "p3-sign-in";
 
 /** The stored sign-ins: by id, each with its secret's hash and its principal. */
 const SignInsDocument = defineState("p3.sign-ins", {
-	schema: obj({
-		signIns: map(
-			obj({
-				hash: str(),
-				label: str(),
-				kind: oneOf("browser", "device"),
-				principal: P3Principal,
-				created: num(),
-				lastUsed: num(),
-			}),
-		),
-	}),
-	version: 1,
-	initial: () => ({ signIns: {} }),
-	persist: true,
-	checkpointWhen: (_value, _ops, { deltasSinceBase }) => deltasSinceBase >= 50,
+ schema: obj({
+  signIns: map(
+   obj({
+    hash: str(),
+    label: str(),
+    kind: oneOf("browser", "device"),
+    principal: P3Principal,
+    created: num(),
+    lastUsed: num(),
+   }),
+  ),
+ }),
+ version: 1,
+ initial: () => ({ signIns: {} }),
+ persist: true,
+ checkpointWhen: (_value, _ops, { deltasSinceBase }) => deltasSinceBase >= 50,
 });
 ```
 
@@ -699,51 +699,51 @@ const SIGN_IN_IDLE_MS = 400 * 24 * 60 * 60_000;
 
 /** The facet of `createSignIns`. */
 function signInsFacet(cookieSecret: string, links: SignInLinks): Facet<P3Principal> {
-	return defineFacet<P3Principal>((host) =>
-		host.serve(SignIns, (_params, self) => {
-			const document = self.state(SignInsDocument);
-			links.serve((id) => {
-				const signIns = document.value.signIns;
-				return Object.hasOwn(signIns, id) && Date.now() - signIns[id]!.lastUsed <= SIGN_IN_IDLE_MS;
-			});
-			/** Ends sign-in `id`: removed from the store, then its open links closed. */
-			const end = async (id: string, context: Context): Promise<null> => {
-				await document.change((draft) => {
-					delete draft.signIns[id];
-				}, context);
-				links.close(id);
-				return null;
-			};
-			const authenticate = (token: string, context: Context) => authenticated(document, token, end, context);
-			self.contribute(Authenticators, (request, context) => {
-				const token = requestToken(request, cookieSecret);
-				const principal = token === undefined ? undefined : authenticate(token, context);
-				// A token that authenticates names its sign-in.
-				if (principal !== undefined) links.signedIn(request, signInOf(token!)!);
-				return principal;
-			});
-			self.contribute(Http, { wraps: [rollingCookie(cookieSecret, authenticate)] });
-			return {
-				list: self.derive([document], ([value]) =>
-					Object.entries(value.signIns).map(([id, { hash: _, ...shown }]) => ({ id, ...shown })),
-				),
-				issue: async ({ principal, label, kind, secure }, ctx) => {
-					const id = newToken(12);
-					const secret = newToken(32);
-					const now = Date.now();
-					await document.change((draft) => {
-						draft.signIns[id] = { hash: hashToken(secret), label, kind, principal, created: now, lastUsed: now };
-					}, ctx);
-					const token = `${id}.${secret}`;
-					// Only whether the browser is remote matters to the cookie (`Secure`).
-					const provenance: Provenance = secure === true ? { kind: "remote", host: "" } : { kind: "local" };
-					return { id, token, cookie: signInCookie(token, { provenance }, cookieSecret) };
-				},
-				verify: async (token, ctx) => authenticate(token, ctx) ?? null,
-				revoke: end,
-			};
-		}),
-	);
+ return defineFacet<P3Principal>((host) =>
+  host.serve(SignIns, (_params, self) => {
+   const document = self.state(SignInsDocument);
+   links.serve((id) => {
+    const signIns = document.value.signIns;
+    return Object.hasOwn(signIns, id) && Date.now() - signIns[id]!.lastUsed <= SIGN_IN_IDLE_MS;
+   });
+   /** Ends sign-in `id`: removed from the store, then its open links closed. */
+   const end = async (id: string, context: Context): Promise<null> => {
+    await document.change((draft) => {
+     delete draft.signIns[id];
+    }, context);
+    links.close(id);
+    return null;
+   };
+   const authenticate = (token: string, context: Context) => authenticated(document, token, end, context);
+   self.contribute(Authenticators, (request, context) => {
+    const token = requestToken(request, cookieSecret);
+    const principal = token === undefined ? undefined : authenticate(token, context);
+    // A token that authenticates names its sign-in.
+    if (principal !== undefined) links.signedIn(request, signInOf(token!)!);
+    return principal;
+   });
+   self.contribute(Http, { wraps: [rollingCookie(cookieSecret, authenticate)] });
+   return {
+    list: self.derive([document], ([value]) =>
+     Object.entries(value.signIns).map(([id, { hash: _, ...shown }]) => ({ id, ...shown })),
+    ),
+    issue: async ({ principal, label, kind, secure }, ctx) => {
+     const id = newToken(12);
+     const secret = newToken(32);
+     const now = Date.now();
+     await document.change((draft) => {
+      draft.signIns[id] = { hash: hashToken(secret), label, kind, principal, created: now, lastUsed: now };
+     }, ctx);
+     const token = `${id}.${secret}`;
+     // Only whether the browser is remote matters to the cookie (`Secure`).
+     const provenance: Provenance = secure === true ? { kind: "remote", host: "" } : { kind: "local" };
+     return { id, token, cookie: signInCookie(token, { provenance }, cookieSecret) };
+    },
+    verify: async (token, ctx) => authenticate(token, ctx) ?? null,
+    revoke: end,
+   };
+  }),
+ );
 }
 ```
 
@@ -760,42 +760,42 @@ const TOUCH_MS = 60_000;
  * made again by a later request.
  */
 function authenticated(
-	document: HandleOf<typeof SignInsDocument>,
-	token: string,
-	end: (id: string, context: Context) => Promise<null>,
-	context: Context,
+ document: HandleOf<typeof SignInsDocument>,
+ token: string,
+ end: (id: string, context: Context) => Promise<null>,
+ context: Context,
 ): P3Principal | undefined {
-	const id = signInOf(token);
-	// A trust boundary: `id` is the client's (`Object.hasOwn`: no inherited member is a sign-in).
-	const signIns = document.value.signIns;
-	if (id === undefined || !Object.hasOwn(signIns, id)) return undefined;
-	const signIn = signIns[id]!;
-	if (!matchesHash(token.slice(id.length + 1), signIn.hash)) return undefined;
-	const now = Date.now();
-	if (now - signIn.lastUsed > SIGN_IN_IDLE_MS) {
-		void end(id, context).catch(() => {});
-		return undefined;
-	}
-	if (now - signIn.lastUsed > TOUCH_MS) {
-		const touch = document.change((draft) => {
-			if (Object.hasOwn(draft.signIns, id)) draft.signIns[id]!.lastUsed = now;
-		}, context);
-		void touch.catch(() => {});
-	}
-	return signIn.principal;
+ const id = signInOf(token);
+ // A trust boundary: `id` is the client's (`Object.hasOwn`: no inherited member is a sign-in).
+ const signIns = document.value.signIns;
+ if (id === undefined || !Object.hasOwn(signIns, id)) return undefined;
+ const signIn = signIns[id]!;
+ if (!matchesHash(token.slice(id.length + 1), signIn.hash)) return undefined;
+ const now = Date.now();
+ if (now - signIn.lastUsed > SIGN_IN_IDLE_MS) {
+  void end(id, context).catch(() => {});
+  return undefined;
+ }
+ if (now - signIn.lastUsed > TOUCH_MS) {
+  const touch = document.change((draft) => {
+   if (Object.hasOwn(draft.signIns, id)) draft.signIns[id]!.lastUsed = now;
+  }, context);
+  void touch.catch(() => {});
+ }
+ return signIn.principal;
 }
 
 /** The id of the sign-in a token `<id>.<secret>` names, or `undefined` for a text that is no token. */
 function signInOf(token: string): string | undefined {
-	const dot = token.indexOf(".");
-	return dot > 0 ? token.slice(0, dot) : undefined;
+ const dot = token.indexOf(".");
+ return dot > 0 ? token.slice(0, dot) : undefined;
 }
 
 /** The token `request` carries: its bearer token first, else its sign-in cookie signed with `secret`. */
 function requestToken(request: HttpRequest, secret: string): string | undefined {
-	const header = request.headers.get("authorization");
-	const bearer = header === null ? null : /^Bearer\s+(\S+)$/i.exec(header);
-	return bearer?.[1] ?? readCookie(request, SIGN_IN_COOKIE, secret);
+ const header = request.headers.get("authorization");
+ const bearer = header === null ? null : /^Bearer\s+(\S+)$/i.exec(header);
+ return bearer?.[1] ?? readCookie(request, SIGN_IN_COOKIE, secret);
 }
 ```
 
@@ -807,7 +807,7 @@ The cookie and its renewal:
  * unused (400 days, renewed by `rollingCookie`).
  */
 function signInCookie(token: string, request: Pick<HttpRequest, "provenance">, secret: string): string {
-	return cookie(SIGN_IN_COOKIE, token, { secret, request, maxAge: SIGN_IN_IDLE_MS / 1000 });
+ return cookie(SIGN_IN_COOKIE, token, { secret, request, maxAge: SIGN_IN_IDLE_MS / 1000 });
 }
 
 /** How old a sign-in cookie gets before a response renews it: a day. */
@@ -819,30 +819,30 @@ const ROLL_MS = 24 * 60 * 60_000;
  * the route sets a cookie itself, nor for a token that no longer authenticates.
  */
 function rollingCookie(
-	secret: string,
-	authenticate: (token: string, context: Context) => P3Principal | undefined,
+ secret: string,
+ authenticate: (token: string, context: Context) => P3Principal | undefined,
 ): HttpWrap {
-	return {
-		name: "p3.rolling-cookie",
-		phase: "headers",
-		scope: "all",
-		wrap: async (request, next, ctx) => {
-			const response = await next(request);
-			const sets = Object.keys(response.headers ?? {}).some((name) => name.toLowerCase() === "set-cookie");
-			if (ctx.principal === undefined || sets) return response;
-			const signed = readSignedCookie(request, SIGN_IN_COOKIE, secret);
-			if (signed?.expires === undefined || signed.expires - Date.now() > SIGN_IN_IDLE_MS - ROLL_MS) return response;
-			if (authenticate(signed.value, ctx) === undefined) return response;
-			const renewed = signInCookie(signed.value, request, secret);
-			return { ...response, headers: { ...response.headers, "Set-Cookie": renewed } };
-		},
-	};
+ return {
+  name: "p3.rolling-cookie",
+  phase: "headers",
+  scope: "all",
+  wrap: async (request, next, ctx) => {
+   const response = await next(request);
+   const sets = Object.keys(response.headers ?? {}).some((name) => name.toLowerCase() === "set-cookie");
+   if (ctx.principal === undefined || sets) return response;
+   const signed = readSignedCookie(request, SIGN_IN_COOKIE, secret);
+   if (signed?.expires === undefined || signed.expires - Date.now() > SIGN_IN_IDLE_MS - ROLL_MS) return response;
+   if (authenticate(signed.value, ctx) === undefined) return response;
+   const renewed = signInCookie(signed.value, request, secret);
+   return { ...response, headers: { ...response.headers, "Set-Cookie": renewed } };
+  },
+ };
 }
 ```
 
 The part of the file about open links (`createSignIns`, `SignInLinks`) is in chapter IX, where it is used.
 
-## The owner's two ways in
+### The owner's two ways in
 
 `src/kit/owner.ts`, whole. The link's token is in the URL's fragment, which a browser never sends, so it reaches no
 log. `consume` uses the token up whether or not it has expired.
@@ -859,24 +859,24 @@ const OWNER_LINK_MS = 10 * 60_000;
 
 /** The owner link's one-time token: made at each start (the previous one dropped), consumed by its first use. */
 export class OwnerLink {
-	#hash: string | undefined;
-	#expires = 0;
+ #hash: string | undefined;
+ #expires = 0;
 
-	/** A fresh token (the previous one no longer valid), valid for 10 minutes. */
-	renew(): string {
-		const token = newToken();
-		this.#hash = hashToken(token);
-		this.#expires = Date.now() + OWNER_LINK_MS;
-		return token;
-	}
+ /** A fresh token (the previous one no longer valid), valid for 10 minutes. */
+ renew(): string {
+  const token = newToken();
+  this.#hash = hashToken(token);
+  this.#expires = Date.now() + OWNER_LINK_MS;
+  return token;
+ }
 
-	/** Whether `token` is the current one and has not expired; it is used up either way when it matches. */
-	consume(token: string): boolean {
-		const hash = this.#hash;
-		if (hash === undefined || !matchesHash(token, hash)) return false;
-		this.#hash = undefined;
-		return Date.now() < this.#expires;
-	}
+ /** Whether `token` is the current one and has not expired; it is used up either way when it matches. */
+ consume(token: string): boolean {
+  const hash = this.#hash;
+  if (hash === undefined || !matchesHash(token, hash)) return false;
+  this.#hash = undefined;
+  return Date.now() < this.#expires;
+ }
 }
 
 /** The path of the owner link's page and post. */
@@ -887,47 +887,47 @@ export const OWNER_PATH = "/_p3/owner";
  * which consumes it and answers with a sign-in cookie of the owner.
  */
 export function ownerFacet(link: OwnerLink): Facet<P3Principal> {
-	return defineFacet<P3Principal>((_host, self) =>
-		self.contribute(Http, {
-			routes: {
-				[`GET ${OWNER_PATH}`]: {
-					public: true,
-					handler: async (request) => ({ kind: "html", body: ownerPage(request.nonce) }),
-				},
-				[`POST ${OWNER_PATH}`]: {
-					public: true,
-					handler: async (request, ctx) => {
-						const body = (await request.json()) as { readonly token?: unknown } | null;
-						// A trust boundary: anyone may post here.
-						if (typeof body?.token !== "string" || !link.consume(body.token))
-							return { kind: "error", status: 403 };
-						const signIns = await ctx.get(SignIns, {});
-						const secure = request.provenance.kind !== "local";
-						const owner = {
-							principal: PRINCIPALS.owner,
-							label: "owner browser",
-							kind: "browser",
-							secure,
-						} as const;
-						const issued = await signIns.issue(owner, ctx);
-						return { kind: "json", value: "signed in", headers: { "Set-Cookie": issued.cookie } };
-					},
-				},
-			},
-		}),
-	);
+ return defineFacet<P3Principal>((_host, self) =>
+  self.contribute(Http, {
+   routes: {
+    [`GET ${OWNER_PATH}`]: {
+     public: true,
+     handler: async (request) => ({ kind: "html", body: ownerPage(request.nonce) }),
+    },
+    [`POST ${OWNER_PATH}`]: {
+     public: true,
+     handler: async (request, ctx) => {
+      const body = (await request.json()) as { readonly token?: unknown } | null;
+      // A trust boundary: anyone may post here.
+      if (typeof body?.token !== "string" || !link.consume(body.token))
+       return { kind: "error", status: 403 };
+      const signIns = await ctx.get(SignIns, {});
+      const secure = request.provenance.kind !== "local";
+      const owner = {
+       principal: PRINCIPALS.owner,
+       label: "owner browser",
+       kind: "browser",
+       secure,
+      } as const;
+      const issued = await signIns.issue(owner, ctx);
+      return { kind: "json", value: "signed in", headers: { "Set-Cookie": issued.cookie } };
+     },
+    },
+   },
+  }),
+ );
 }
 
 /** The owner link's page: its script (the response's nonce) posts the fragment's token, then opens p3. */
 function ownerPage(nonce: string): string {
-	return [
-		"<!doctype html><title>Sign in</title><p id=status>Signing in…</p>",
-		`<script nonce="${nonce}">`,
-		"const token = location.hash.slice(1); history.replaceState(null, '', location.pathname);",
-		`fetch(${JSON.stringify(OWNER_PATH)}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) })`,
-		"  .then((r) => { if (r.ok) location.replace('/'); else document.getElementById('status').textContent = 'This link is used up or expired.'; });",
-		"</script>",
-	].join("\n");
+ return [
+  "<!doctype html><title>Sign in</title><p id=status>Signing in…</p>",
+  `<script nonce="${nonce}">`,
+  "const token = location.hash.slice(1); history.replaceState(null, '', location.pathname);",
+  `fetch(${JSON.stringify(OWNER_PATH)}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) })`,
+  "  .then((r) => { if (r.ok) location.replace('/'); else document.getElementById('status').textContent = 'This link is used up or expired.'; });",
+  "</script>",
+ ].join("\n");
 }
 
 /**
@@ -936,29 +936,29 @@ function ownerPage(nonce: string): string {
  * 0600, in one step). Its token, for the start script.
  */
 export async function ownerTokenFile(path: string, host: Host<P3Principal>, context: Context): Promise<string> {
-	const existing = await readSecret(path);
-	return host.root(async (ctx) => {
-		const signIns = await ctx.get(SignIns, {});
-		if (existing !== undefined) {
-			if ((await signIns.verify(existing, ctx))?.kind === "owner") {
-				await chmod(path, 0o600);
-				return existing;
-			}
-		}
-		const owner = { principal: PRINCIPALS.owner, label: "owner token file", kind: "device" } as const;
-		const { token } = await signIns.issue(owner, ctx);
-		await writeSecret(path, token, existing === undefined ? "create" : "replace");
-		return token;
-	}, context);
+ const existing = await readSecret(path);
+ return host.root(async (ctx) => {
+  const signIns = await ctx.get(SignIns, {});
+  if (existing !== undefined) {
+   if ((await signIns.verify(existing, ctx))?.kind === "owner") {
+    await chmod(path, 0o600);
+    return existing;
+   }
+  }
+  const owner = { principal: PRINCIPALS.owner, label: "owner token file", kind: "device" } as const;
+  const { token } = await signIns.issue(owner, ctx);
+  await writeSecret(path, token, existing === undefined ? "create" : "replace");
+  return token;
+ }, context);
 }
 ```
 
 `src/kit/secrets.ts` (appendix) makes the tokens (`crypto.randomBytes`), hashes them (SHA-256) and writes secret
 files in one step with mode 0600.
 
-# One Plugin Owns Sessions {#plugin lede="Four files, 294 lines: the contracts, the store, the views, the worker's side."}
+## One Plugin Owns Sessions {#plugin lede="Four files, 294 lines: the contracts, the store, the views, the worker's side."}
 
-## The contracts: one per audience
+### The contracts: one per audience
 
 `plugins/sessions/contract.ts`, whole. Every `remote` contract has one variant, named after who it is for. `Sessions`
 has only methods; the list is its own contract because a list belongs to a screen (`view`).
@@ -992,14 +992,14 @@ export const CODING = "coding";
  * archived (`null`: it is not).
  */
 export const SessionRow = obj({
-	id: str(),
-	title: Title,
-	app: str(),
-	creator: Creator,
-	createdAt: num(),
-	state: SessionState,
-	lastTouch: num(),
-	archivedAt: union([num(), nul()]),
+ id: str(),
+ title: Title,
+ app: str(),
+ creator: Creator,
+ createdAt: num(),
+ state: SessionState,
+ lastTouch: num(),
+ archivedAt: union([num(), nul()]),
 });
 
 /** A session as lists and its worker see it (see `SessionRow`). */
@@ -1007,20 +1007,20 @@ export type SessionRow = Static<typeof SessionRow>;
 
 /** What the owner does with sessions. */
 export const Sessions = remote("sessions.sessions", {
-	version: 1,
-	params: {},
-	hostAddress: () => Server(),
-	variants: {
-		owner: {
-			methods: {
-				/** Makes a session; answers its id. */
-				create: method(obj({ title: opt(Title) }), str()),
-				rename: method(obj({ id: str(), title: Title })),
-				archive: method(obj({ id: str() })),
-				restore: method(obj({ id: str() })),
-			},
-		},
-	},
+ version: 1,
+ params: {},
+ hostAddress: () => Server(),
+ variants: {
+  owner: {
+   methods: {
+    /** Makes a session; answers its id. */
+    create: method(obj({ title: opt(Title) }), str()),
+    rename: method(obj({ id: str(), title: Title })),
+    archive: method(obj({ id: str() })),
+    restore: method(obj({ id: str() })),
+   },
+  },
+ },
 });
 
 /**
@@ -1029,15 +1029,15 @@ export const Sessions = remote("sessions.sessions", {
  * may follow; `more` loads the next page.
  */
 export const SessionsList = remote("sessions.list", {
-	version: 1,
-	params: { app: str(), set: oneOf("active", "archived"), view: str() },
-	hostAddress: () => Server(),
-	variants: {
-		owner: {
-			state: { list: obj({ rows: arr(SessionRow), moreAfter: bool() }) },
-			methods: { more: method() },
-		},
-	},
+ version: 1,
+ params: { app: str(), set: oneOf("active", "archived"), view: str() },
+ hostAddress: () => Server(),
+ variants: {
+  owner: {
+   state: { list: obj({ rows: arr(SessionRow), moreAfter: bool() }) },
+   methods: { more: method() },
+  },
+ },
 });
 
 /**
@@ -1045,18 +1045,18 @@ export const SessionsList = remote("sessions.list", {
  * for a session the server does not know.
  */
 export const SessionFacts = remote("sessions.facts", {
-	version: 1,
-	params: {},
-	hostAddress: () => Server(),
-	variants: { worker: { state: { session: union([SessionRow, nul()]) } } },
+ version: 1,
+ params: {},
+ hostAddress: () => Server(),
+ variants: { worker: { state: { session: union([SessionRow, nul()]) } } },
 });
 
 /** A session's worker as the owner sees it: the row it follows from the server. */
 export const SessionWorker = remote("sessions.worker", {
-	version: 1,
-	params: { session: str() },
-	hostAddress: ({ session }) => Session({ id: session }),
-	variants: { owner: { state: { session: union([SessionRow, nul()]) } } },
+ version: 1,
+ params: { session: str() },
+ hostAddress: ({ session }) => Session({ id: session }),
+ variants: { owner: { state: { session: union([SessionRow, nul()]) } } },
 });
 ```
 
@@ -1069,26 +1069,26 @@ the named queries with the schema of each one's arguments; any object on the ser
 
 /** The sessions: their rows as named queries, and the writes. Once per server. */
 export const SessionsStore = local("sessions.store", {
-	version: 1,
-	params: {},
-	members: {
-		sessions: queries(SessionRow, {
-			/** An app's sessions that are not archived, the last touched first. */
-			active: obj({ app: str() }),
-			/** An app's archived sessions, the last archived first. */
-			archived: obj({ app: str() }),
-			/** The session `id`, if there is one. */
-			one: obj({ id: str() }),
-		}),
-		create: method(obj({ title: Title, creator: Creator }), str()),
-		rename: method(obj({ id: str(), title: Title })),
-		archive: method(obj({ id: str() })),
-		restore: method(obj({ id: str() })),
-	},
+ version: 1,
+ params: {},
+ members: {
+  sessions: queries(SessionRow, {
+   /** An app's sessions that are not archived, the last touched first. */
+   active: obj({ app: str() }),
+   /** An app's archived sessions, the last archived first. */
+   archived: obj({ app: str() }),
+   /** The session `id`, if there is one. */
+   one: obj({ id: str() }),
+  }),
+  create: method(obj({ title: Title, creator: Creator }), str()),
+  rename: method(obj({ id: str(), title: Title })),
+  archive: method(obj({ id: str() })),
+  restore: method(obj({ id: str() })),
+ },
 });
 ```
 
-## The table, the store, the views
+### The table, the store, the views
 
 `plugins/sessions/server.ts`, whole. Read it in three parts: the table (to `Rows`), the store (the first
 `host.serve`), then four small objects that show parts of the store to one audience each.
@@ -1105,14 +1105,14 @@ export const SessionsStore = local("sessions.store", {
  * columns are never optional.
  */
 const ROW = {
-	id: hostColumn(Session),
-	title: str(),
-	app: str(),
-	creator: json(Creator, { version: 1 }),
-	createdAt: int(),
-	state: str(),
-	lastTouch: int(),
-	archivedAt: int(),
+ id: hostColumn(Session),
+ title: str(),
+ app: str(),
+ creator: json(Creator, { version: 1 }),
+ createdAt: int(),
+ state: str(),
+ lastTouch: int(),
+ archivedAt: int(),
 };
 
 /** A row of `Rows`. */
@@ -1123,90 +1123,90 @@ type Row = RowOf<typeof ROW>;
  * must be its index's after the columns its condition fixes, or SQLite sorts every page it reads.
  */
 const Rows = defineTable("sessions.rows", {
-	version: 1,
-	columns: ROW,
-	key: ["id"],
-	indexes: { active: ["app", "archivedAt", "lastTouch"], archived: ["app", "archivedAt"] },
+ version: 1,
+ columns: ROW,
+ key: ["id"],
+ indexes: { active: ["app", "archivedAt", "lastTouch"], archived: ["app", "archivedAt"] },
 });
 
 /** How many sessions a page of a list holds. */
 const PAGE = 50;
 
 export default defineFacet((host) => {
-	host.serve(SessionsStore, (_params, self) => {
-		const rows = self.table(Rows);
-		/** Sets `change` on session `id`'s row: an `update`, so only the reads that depend on those columns run. */
-		const update = (id: string, change: Partial<Row>, ctx: Ctx) =>
-			self.tx(async (tx) => {
-				const key = { id: Session({ id }) };
-				if ((await tx.get(rows, key)) === undefined) throw invalid("args", `sessions: no session ${id}`);
-				tx.update(rows, key, change);
-				return null;
-			}, ctx);
-		return {
-			sessions: self.queries(
-				rows,
-				{ map: shown },
-				{
-					// Index `active`: `app` and `archivedAt` fixed, in the order of `lastTouch`, then the key.
-					active: ({ app }: { app: string }) =>
-						query(Rows)
-							.where((s) => and(eq(s.app, app), eq(s.archivedAt, 0)))
-							.orderBy((s) => s.lastTouch, "desc"),
-					// Index `archived`: `app` fixed, a range of `archivedAt` in its order, then the key.
-					archived: ({ app }: { app: string }) =>
-						query(Rows)
-							.where((s) => and(eq(s.app, app), gt(s.archivedAt, 0)))
-							.orderBy((s) => s.archivedAt, "desc"),
-					// The key.
-					one: ({ id }: { id: string }) => query(Rows).where((s) => eq(s.id, Session({ id }))),
-				},
-			),
-			create: async ({ title, creator }, ctx) => {
-				const id = crypto.randomUUID();
-				const now = Date.now();
-				const state: SessionState = "settled";
-				const row = { id: Session({ id }), title, app: CODING, creator, state };
-				await self.tx(async (tx) => tx.put(rows, { ...row, createdAt: now, lastTouch: now, archivedAt: 0 }), ctx);
-				return id;
-			},
-			rename: ({ id, title }, ctx) => update(id, { title }, ctx),
-			archive: ({ id }, ctx) => update(id, { archivedAt: Date.now() }, ctx),
-			restore: ({ id }, ctx) => update(id, { archivedAt: 0 }, ctx),
-		};
-	});
+ host.serve(SessionsStore, (_params, self) => {
+  const rows = self.table(Rows);
+  /** Sets `change` on session `id`'s row: an `update`, so only the reads that depend on those columns run. */
+  const update = (id: string, change: Partial<Row>, ctx: Ctx) =>
+   self.tx(async (tx) => {
+    const key = { id: Session({ id }) };
+    if ((await tx.get(rows, key)) === undefined) throw invalid("args", `sessions: no session ${id}`);
+    tx.update(rows, key, change);
+    return null;
+   }, ctx);
+  return {
+   sessions: self.queries(
+    rows,
+    { map: shown },
+    {
+     // Index `active`: `app` and `archivedAt` fixed, in the order of `lastTouch`, then the key.
+     active: ({ app }: { app: string }) =>
+      query(Rows)
+       .where((s) => and(eq(s.app, app), eq(s.archivedAt, 0)))
+       .orderBy((s) => s.lastTouch, "desc"),
+     // Index `archived`: `app` fixed, a range of `archivedAt` in its order, then the key.
+     archived: ({ app }: { app: string }) =>
+      query(Rows)
+       .where((s) => and(eq(s.app, app), gt(s.archivedAt, 0)))
+       .orderBy((s) => s.archivedAt, "desc"),
+     // The key.
+     one: ({ id }: { id: string }) => query(Rows).where((s) => eq(s.id, Session({ id }))),
+    },
+   ),
+   create: async ({ title, creator }, ctx) => {
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    const state: SessionState = "settled";
+    const row = { id: Session({ id }), title, app: CODING, creator, state };
+    await self.tx(async (tx) => tx.put(rows, { ...row, createdAt: now, lastTouch: now, archivedAt: 0 }), ctx);
+    return id;
+   },
+   rename: ({ id, title }, ctx) => update(id, { title }, ctx),
+   archive: ({ id }, ctx) => update(id, { archivedAt: Date.now() }, ctx),
+   restore: ({ id }, ctx) => update(id, { archivedAt: 0 }, ctx),
+  };
+ });
 
-	host.serve(Sessions, (_params, principal, self) => {
-		if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
-		const store = self.get(SessionsStore, {});
-		return forward(store, Sessions, "owner", {
-			create: ({ title }, ctx) => store.create({ title: title ?? "", creator: { kind: "owner" } }, ctx),
-		});
-	});
+ host.serve(Sessions, (_params, principal, self) => {
+  if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
+  const store = self.get(SessionsStore, {});
+  return forward(store, Sessions, "owner", {
+   create: ({ title }, ctx) => store.create({ title: title ?? "", creator: { kind: "owner" } }, ctx),
+  });
+ });
 
-	host.serve(SessionsList, ({ app, set }, principal, self) => {
-		if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
-		const list = self.list("sessions", [[self.get(SessionsStore, {}).sessions[set], { app }]], { first: PAGE });
-		return { variant: "owner", members: { list: list.value, more: (ctx) => list.more(ctx) } };
-	});
+ host.serve(SessionsList, ({ app, set }, principal, self) => {
+  if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
+  const list = self.list("sessions", [[self.get(SessionsStore, {}).sessions[set], { app }]], { first: PAGE });
+  return { variant: "owner", members: { list: list.value, more: (ctx) => list.more(ctx) } };
+ });
 
-	host.serve(SessionFacts, (_params, principal, self) => {
-		if (principal.kind !== "worker") throw forbidden("sessions: a session's worker only");
-		const one = self.get(SessionsStore, {}).sessions.one;
-		const found = self.liveQuery(one, { id: principal.session }, { first: 1 });
-		return { variant: "worker", members: { session: self.derive([found], ([{ rows }]) => rows[0] ?? null) } };
-	});
+ host.serve(SessionFacts, (_params, principal, self) => {
+  if (principal.kind !== "worker") throw forbidden("sessions: a session's worker only");
+  const one = self.get(SessionsStore, {}).sessions.one;
+  const found = self.liveQuery(one, { id: principal.session }, { first: 1 });
+  return { variant: "worker", members: { session: self.derive([found], ([{ rows }]) => rows[0] ?? null) } };
+ });
 
-	host.serve(SessionRoute, ({ session }, self) => {
-		const found = self.liveQuery(self.get(SessionsStore, {}).sessions.one, { id: session }, { first: 1 });
-		return { exists: self.derive([found], ([{ rows }]) => rows.length === 1) };
-	});
+ host.serve(SessionRoute, ({ session }, self) => {
+  const found = self.liveQuery(self.get(SessionsStore, {}).sessions.one, { id: session }, { first: 1 });
+  return { exists: self.derive([found], ([{ rows }]) => rows.length === 1) };
+ });
 });
 
 /** A table row as lists and a session's worker see it. */
 function shown({ id, state, archivedAt, ...row }: Row): SessionRow {
-	// `state` holds only what this plugin wrote: a `SessionState`.
-	return { id: id.params.id, ...row, state: state as SessionState, archivedAt: archivedAt === 0 ? null : archivedAt };
+ // `state` holds only what this plugin wrote: a `SessionState`.
+ return { id: id.params.id, ...row, state: state as SessionState, archivedAt: archivedAt === 0 ? null : archivedAt };
 }
 ```
 
@@ -1224,7 +1224,7 @@ What each part decides:
 | `{ id: principal.session }` in `SessionFacts` | a worker cannot name another session: its link stamps its principal |
 | `SessionRoute` served here | the contract is the API's (base code reads it), the answer is the plugin's |
 
-## `forward`: a view's members from the store
+### `forward`: a view's members from the store
 
 Without it every view writes each member a second time (`rename: (args, ctx) => store.rename(args, ctx)`, four times
 here, 40 of 48 remote factories in p2). `src/kit/forward.ts`, whole:
@@ -1237,8 +1237,8 @@ here, 40 of 48 remote factories in p2). `src/kit/forward.ts`, whole:
 
 /** One variant of the remote contract `C` as its factory returns it. */
 type Served<C extends Contract, V extends string> = Extract<
-	Implementation<C, Ctx<P3Principal>>,
-	{ readonly variant: V }
+ Implementation<C, Ctx<P3Principal>>,
+ { readonly variant: V }
 >;
 
 /** The names of a remote contract's variants. */
@@ -1250,24 +1250,24 @@ type VariantOf<C extends Contract> = Extract<Implementation<C>, { readonly varia
  * called with the caller's `ctx`).
  */
 export function forward<
-	C extends Contract,
-	V extends VariantOf<C>,
-	// The names of the members `own` gives; none without it, so `store` owes every member.
-	K extends keyof Served<C, V>["members"] = never,
+ C extends Contract,
+ V extends VariantOf<C>,
+ // The names of the members `own` gives; none without it, so `store` owes every member.
+ K extends keyof Served<C, V>["members"] = never,
 >(
-	store: Omit<Served<C, V>["members"], K>,
-	Remote: C,
-	variant: V,
-	own?: Pick<Served<C, V>["members"], K>,
+ store: Omit<Served<C, V>["members"], K>,
+ Remote: C,
+ variant: V,
+ own?: Pick<Served<C, V>["members"], K>,
 ): Served<C, V> {
-	const { state, methods, events } = memberNames(Remote, variant);
-	const members: Record<string, unknown> = {};
-	for (const name of [...state, ...methods, ...events]) {
-		// The types require `store` to have every member `own` does not give; a reference's members are own properties.
-		members[name] = own !== undefined && Object.hasOwn(own, name) ? own[name as K] : store[name as never];
-	}
-	// The members are the variant's by construction (the names its contract lists).
-	return { variant, members } as Served<C, V>;
+ const { state, methods, events } = memberNames(Remote, variant);
+ const members: Record<string, unknown> = {};
+ for (const name of [...state, ...methods, ...events]) {
+  // The types require `store` to have every member `own` does not give; a reference's members are own properties.
+  members[name] = own !== undefined && Object.hasOwn(own, name) ? own[name as K] : store[name as never];
+ }
+ // The members are the variant's by construction (the names its contract lists).
+ return { variant, members } as Served<C, V>;
 }
 ```
 
@@ -1278,14 +1278,14 @@ export function forward<
   pin that (`npm run check` fails on an unused one).
 
 `memberNames` is the one thing `forward` needed from Chord, which had no public way to read a contract's members.
-`packages/chord/src/contracts/contract.ts`:
+`packages/chord/src/contracts/contract/contract.ts`:
 
 ```ts
 /** The member names of one variant of a contract, by kind. */
 export type MemberNames = {
-	readonly state: readonly string[];
-	readonly methods: readonly string[];
-	readonly events: readonly string[];
+ readonly state: readonly string[];
+ readonly methods: readonly string[];
+ readonly events: readonly string[];
 };
 
 /**
@@ -1294,13 +1294,13 @@ export type MemberNames = {
  * another object's members. A local contract's keyed and `queries` members are not among them.
  */
 export function memberNames(contract: Contract, variant: string = LOCAL): MemberNames {
-	const found = currentVariants(contract).get(variant);
-	if (found === undefined) throw new Error(`${contract.name}: no variant "${variant}"`);
-	return { state: [...found.state.keys()], methods: [...found.methods.keys()], events: [...found.events.keys()] };
+ const found = currentVariants(contract).get(variant);
+ if (found === undefined) throw new Error(`${contract.name}: no variant "${variant}"`);
+ return { state: [...found.state.keys()], methods: [...found.methods.keys()], events: [...found.events.keys()] };
 }
 ```
 
-## The worker's side
+### The worker's side
 
 `plugins/sessions/worker.ts`, whole. The object serves the owner, on the session's worker. Its
 `self.get(SessionFacts, {})` goes up the worker's link to the server, where it arrives as the worker.
@@ -1311,14 +1311,14 @@ export function memberNames(contract: Contract, variant: string = LOCAL): Member
 // §4), so a rename on the server reaches it live.
 
 export default defineFacet((host) => {
-	host.serve(SessionWorker, (_params, principal, self) => {
-		if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
-		return forward(self.get(SessionFacts, {}), SessionWorker, "owner");
-	});
+ host.serve(SessionWorker, (_params, principal, self) => {
+  if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
+  return forward(self.get(SessionFacts, {}), SessionWorker, "owner");
+ });
 });
 ```
 
-# One Request, End to End {#request lede="The owner opens his list of sessions. Eight stops, with the code and the real SQL at each."}
+## One Request, End to End {#request lede="The owner opens his list of sessions. Eight stops, with the code and the real SQL at each."}
 
 :::sequence animate | Opening the list. Only the accent steps do work that grows with the data; both are one index walk of 51 rows.
 actor client "owner's client" "a page, a terminal, a test" blue
@@ -1346,16 +1346,16 @@ as a command-line client on the same machine does: with the owner token file.
 
 ```ts
 export async function ownerClient(server: Reachable, context: Context): Promise<Host<P3Principal>> {
-	const { port } = new URL(server.ownerLink());
-	const token = (await readFile(server.ownerTokenFile, "utf8")).trim();
-	// Node's WebSocket (undici) takes an init object with headers; the DOM type knows only protocols, hence the cast.
-	const init = { headers: { authorization: `Bearer ${token}` } } as unknown as string[];
-	const socket = new WebSocket(`ws://127.0.0.1:${port}/chord`, init);
-	// A worker that fails its start fails a test in seconds, not after a minute.
-	const client = createHost<P3Principal>({ readyTimeout: 5000, onError: (error) => console.error("client:", error) });
-	client.connect(webSocketLink(socket), { principal: { kind: "server" } }, context);
-	await client.load([], context);
-	return client;
+ const { port } = new URL(server.ownerLink());
+ const token = (await readFile(server.ownerTokenFile, "utf8")).trim();
+ // Node's WebSocket (undici) takes an init object with headers; the DOM type knows only protocols, hence the cast.
+ const init = { headers: { authorization: `Bearer ${token}` } } as unknown as string[];
+ const socket = new WebSocket(`ws://127.0.0.1:${port}/chord`, init);
+ // A worker that fails its start fails a test in seconds, not after a minute.
+ const client = createHost<P3Principal>({ readyTimeout: 5000, onError: (error) => console.error("client:", error) });
+ client.connect(webSocketLink(socket), { principal: { kind: "server" } }, context);
+ await client.load([], context);
+ return client;
 }
 ```
 
@@ -1366,32 +1366,38 @@ and answers `{ kind: "owner" }`. The component then accepts the socket as a link
 that principal, and tells the kit (`links.opened`), which notes the link under its sign-in (chapter IX).
 
 +++ 3. The hold
+
 ```ts
 const list = await client.get(SessionsList, { app: "coding", set: "active", view: "screen-1" }, context);
 ```
+
 The contract says where the object lives (`hostAddress: () => Server()`), so the hold stops at the server. An object
 is one per (type, params, principal): this screen's list for the owner. `view` is the screen's own id: another id is
 another list, with its own loaded pages.
 
 +++ 4. The factory
+
 ```ts
-	host.serve(SessionsList, ({ app, set }, principal, self) => {
-		if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
-		const list = self.list("sessions", [[self.get(SessionsStore, {}).sessions[set], { app }]], { first: PAGE });
-		return { variant: "owner", members: { list: list.value, more: (ctx) => list.more(ctx) } };
-	});
+ host.serve(SessionsList, ({ app, set }, principal, self) => {
+  if (principal.kind !== "owner") throw forbidden("sessions: the owner's");
+  const list = self.list("sessions", [[self.get(SessionsStore, {}).sessions[set], { app }]], { first: PAGE });
+  return { variant: "owner", members: { list: list.value, more: (ctx) => list.more(ctx) } };
+ });
 ```
+
 A person or a worker is refused here (`forbidden`). `self.get(SessionsStore, {})` is a dependency: the list is live
 only once the store is. `sessions[set]` picks the named query `active` or `archived`.
 
 +++ 5. The named query
+
 ```ts
-					// Index `active`: `app` and `archivedAt` fixed, in the order of `lastTouch`, then the key.
-					active: ({ app }: { app: string }) =>
-						query(Rows)
-							.where((s) => and(eq(s.app, app), eq(s.archivedAt, 0)))
-							.orderBy((s) => s.lastTouch, "desc"),
+     // Index `active`: `app` and `archivedAt` fixed, in the order of `lastTouch`, then the key.
+     active: ({ app }: { app: string }) =>
+      query(Rows)
+       .where((s) => and(eq(s.app, app), eq(s.archivedAt, 0)))
+       .orderBy((s) => s.lastTouch, "desc"),
 ```
+
 The builder is a pure function of its arguments. Chord checks the arguments against the schema in the contract
 (`active: obj({ app: str() })`), builds the query, registers the read with the store, and runs it before the list
 goes live.
@@ -1408,6 +1414,7 @@ LIMIT ?
    parameters: ["coding", 0, 51]
    plan:       SEARCH t USING INDEX sessions.store:sessions.rows:active (app=? AND archivedAt=?)
 ```
+
 51 rows are asked for 50: the 51st says whether more follow. Chord adds the key (`id`) to the order, so ties of one
 millisecond have a fixed order. The plan is one search of the index `active`, in order, no sort.
 
@@ -1417,9 +1424,11 @@ Each row goes through `shown` (the address becomes its id, 0 becomes `null`). Th
 list is live: a session created now enters this page in the commit that creates it.
 
 +++ 8. More
+
 ```ts
 await list.more(context);        // list.list.value.rows.length: 100
 ```
+
 ```text
 SELECT ... FROM "sessions.store:sessions.rows" AS t
 WHERE (t."app" = ? AND t."archivedAt" = ?) AND (t."lastTouch", t."id") < (?, ?)
@@ -1428,6 +1437,7 @@ LIMIT ?
    parameters: ["coding", 0, 1794813861313, "session|d7a8c617-b9cd-444c-85d4-d522d08bfed4", 51]
    plan:       SEARCH t USING INDEX sessions.store:sessions.rows:active (app=? AND archivedAt=? AND (lastTouch,id)<(?,?))
 ```
+
 The second page starts after a **bookmark**: the order values of the last row of page 1. The index seeks to it. Only
 the 50 new rows cross the link; the first 50 stay the same objects in the client (the test asserts identity).
 :::
@@ -1439,7 +1449,7 @@ the 50 new rows cross the link; the first 50 stay the same objects in the client
 the same | at 1,000, 10,000 and 100,000 sessions
 :::
 
-## Why two indexes
+### Why two indexes
 
 The first version of the redo had one index for both lists. Sol asked SQLite for the plan and found a sort:
 
@@ -1461,9 +1471,9 @@ one:
 The archived list orders by `(archivedAt, id)`; in the shared index `lastTouch` sat between them, so every page read
 and sorted all rows of one archive time. Now each list has the index of its own order.
 
-# A Worker Per Session {#workers lede="A process per session, started by its first hold, if the route lets the hold through."}
+## A Worker Per Session {#workers lede="A process per session, started by its first hold, if the route lets the hold through."}
 
-## The route's policy
+### The route's policy
 
 `src/session-route.ts`, whole. Two questions, in this order. `mayReachSession` is synchronous and looks only at who
 asks. `sessionExists` is an **admission**: it reads data, and Chord follows its answer.
@@ -1475,7 +1485,7 @@ asks. `sessionExists` is an **admission**: it reads data, and Chord follows its 
 
 /** Who may reach a session's worker: the owner and the server (persons come with admission, slice 5). */
 export function mayReachSession(principal: P3Principal): boolean {
-	return principal.kind === "owner" || principal.kind === "server";
+ return principal.kind === "owner" || principal.kind === "server";
 }
 
 /**
@@ -1483,12 +1493,12 @@ export function mayReachSession(principal: P3Principal): boolean {
  * `SessionRoute`, a contract the API owns (a route is base code and never reloads) and the sessions plugin serves.
  */
 export function sessionExists(_principal: P3Principal, address: Address<typeof Session>, self: AdmitSelf) {
-	const route = self.get(SessionRoute, { session: address.params.id });
-	return self.derive([route.exists], ([exists]) => (exists ? allow(null) : deny("no such session")));
+ const route = self.get(SessionRoute, { session: address.params.id });
+ return self.derive([route.exists], ([exists]) => (exists ? allow(null) : deny("no such session")));
 }
 ```
 
-## The server's side
+### The server's side
 
 `src/kit/session-workers.ts`, whole. Chord's `createWorkers` does the work: it routes `Session` addresses, forks a
 process for the first hold of each, stops it after five idle minutes, and publishes a worker's exit only after its
@@ -1501,12 +1511,12 @@ link closed and its queued commits settled (so no plugin checks for stale worker
 
 /** How a session's worker starts: what the start script decides. */
 export type WorkerOptions = {
-	/**
-	 * The worker's entry module (it calls `startWorker`), bundled with the base code it imports at start (every worker
-	 * runs that snapshot until the server restarts), and its Node flags.
-	 */
-	readonly entry: string;
-	readonly execArgv?: readonly string[];
+ /**
+  * The worker's entry module (it calls `startWorker`), bundled with the base code it imports at start (every worker
+  * runs that snapshot until the server restarts), and its Node flags.
+  */
+ readonly entry: string;
+ readonly execArgv?: readonly string[];
 };
 
 /** What the server sends a worker at its start: its directory. */
@@ -1520,38 +1530,38 @@ export const WORKER_FACET = "worker";
  * `session-route.ts`'s, each worker gets its directory under the data directory and acts as `PRINCIPALS.worker`.
  */
 export function sessionWorkers(
-	options: WorkerOptions,
-	server: { readonly host: Host<P3Principal>; readonly store: Store; readonly plugins: Plugins },
-	layout: Layout,
-	onError: (error: WorkersError) => void,
-	context: Context,
+ options: WorkerOptions,
+ server: { readonly host: Host<P3Principal>; readonly store: Store; readonly plugins: Plugins },
+ layout: Layout,
+ onError: (error: WorkersError) => void,
+ context: Context,
 ): Workers<typeof Session> {
-	const { dataDir } = layout;
-	return createWorkers(
-		server.host,
-		Session,
-		{
-			kind: WORKER_FACET,
-			entry: options.entry,
-			...(options.execArgv === undefined ? {} : { execArgv: options.execArgv }),
-			baseDir: layout.workerBase,
-			compileCache: layout.compileCache,
-			// The server's: a worker's exit is published after the commits its calls queued there.
-			store: server.store,
-			authorize: mayReachSession,
-			admit: sessionExists,
-			principal: PRINCIPALS.worker,
-			start: (address): WorkerStart => ({ dir: workerDirectory(dataDir, address) }),
-			lock: (address) => `${NAME}-worker:${dataDir}:${address.key}`,
-			plugins: server.plugins,
-			onError,
-		},
-		context,
-	);
+ const { dataDir } = layout;
+ return createWorkers(
+  server.host,
+  Session,
+  {
+   kind: WORKER_FACET,
+   entry: options.entry,
+   ...(options.execArgv === undefined ? {} : { execArgv: options.execArgv }),
+   baseDir: layout.workerBase,
+   compileCache: layout.compileCache,
+   // The server's: a worker's exit is published after the commits its calls queued there.
+   store: server.store,
+   authorize: mayReachSession,
+   admit: sessionExists,
+   principal: PRINCIPALS.worker,
+   start: (address): WorkerStart => ({ dir: workerDirectory(dataDir, address) }),
+   lock: (address) => `${NAME}-worker:${dataDir}:${address.key}`,
+   plugins: server.plugins,
+   onError,
+  },
+  context,
+ );
 }
 ```
 
-## The worker's side
+### The worker's side
 
 `worker.ts` (the entry) is `startWorker({ onError: … })`. `src/kit/worker.ts`, whole:
 
@@ -1562,35 +1572,35 @@ export function sessionWorkers(
 
 /** Runs this process as a worker of p3: once the start message arrived, its host is up and its plugins loaded. */
 export function startWorker(options: {
-	/** The worker host's errors (`HostError`) and a failed start's. */
-	readonly onError: (error: unknown) => void;
+ /** The worker host's errors (`HostError`) and a failed start's. */
+ readonly onError: (error: unknown) => void;
 }): void {
-	workerMain(
-		async ({ address: started, start, parent, plugins, onClose }, context) => {
-			// The server's `sessionWorkers` forks workers of sessions only, each with a `WorkerStart`.
-			const address = started as Address<typeof Session>;
-			const { dir } = start as WorkerStart;
-			const file = join(dir, "store.sqlite");
-			await privateDirectory(dir);
-			await privateStore(file);
-			const store = await openStore(sqliteBackend(await openNodeSqliteDatabase(file)), context);
-			onClose((ctx) => store.close(ctx));
-			const principal = PRINCIPALS.worker(address);
-			const host = createHost<P3Principal>({ address, principal, store, onError: options.onError });
-			onClose((ctx) => host.close(ctx));
-			// First: the server sees the worker started, then the load runs.
-			host.connect(parent, { principal: PRINCIPALS.server, trusted: true }, context);
-			const core = [{ name: "p3.worker-info", facet: workerInfoFacet(address) }];
-			await plugins.load(host, { kind: WORKER_FACET, core }, context);
-			return {};
-		},
-		{
-			hostPackages: API.modules,
-			// Worker errors are public: a fixed message, never the error's own.
-			redact: () => ({ message: "worker failed" }),
-			onError: options.onError,
-		},
-	);
+ workerMain(
+  async ({ address: started, start, parent, plugins, onClose }, context) => {
+   // The server's `sessionWorkers` forks workers of sessions only, each with a `WorkerStart`.
+   const address = started as Address<typeof Session>;
+   const { dir } = start as WorkerStart;
+   const file = join(dir, "store.sqlite");
+   await privateDirectory(dir);
+   await privateStore(file);
+   const store = await openStore(sqliteBackend(await openNodeSqliteDatabase(file)), context);
+   onClose((ctx) => store.close(ctx));
+   const principal = PRINCIPALS.worker(address);
+   const host = createHost<P3Principal>({ address, principal, store, onError: options.onError });
+   onClose((ctx) => host.close(ctx));
+   // First: the server sees the worker started, then the load runs.
+   host.connect(parent, { principal: PRINCIPALS.server, trusted: true }, context);
+   const core = [{ name: "p3.worker-info", facet: workerInfoFacet(address) }];
+   await plugins.load(host, { kind: WORKER_FACET, core }, context);
+   return {};
+  },
+  {
+   hostPackages: API.modules,
+   // Worker errors are public: a fixed message, never the error's own.
+   redact: () => ({ message: "worker failed" }),
+   onError: options.onError,
+  },
+ );
 }
 ```
 
@@ -1604,42 +1614,42 @@ the server sees the worker as started. The start data both hosts serve, `src/kit
 
 /** What the server knows of the Nycode: its data directory, its name, its newest API version. */
 export const AppInfo = local("p3.info", {
-	version: 1,
-	params: {},
-	members: { dataDir: str(), name: str(), version: str() },
+ version: 1,
+ params: {},
+ members: { dataDir: str(), name: str(), version: str() },
 });
 
 /** What a worker knows of itself: its address (kind, params, key). */
 export const WorkerInfo = local("p3.worker-info", {
-	version: 1,
-	params: {},
-	members: { address: obj({ kind: str(), key: str(), params: unknown() }) },
+ version: 1,
+ params: {},
+ members: { address: obj({ kind: str(), key: str(), params: unknown() }) },
 });
 
 /** The facet serving `AppInfo` with `info`. */
 export function appInfoFacet(info: {
-	readonly dataDir: string;
-	readonly name: string;
-	readonly version: string;
+ readonly dataDir: string;
+ readonly name: string;
+ readonly version: string;
 }): Facet<P3Principal> {
-	return defineFacet<P3Principal>((host) =>
-		host.serve(AppInfo, () => ({
-			dataDir: constant(info.dataDir),
-			name: constant(info.name),
-			version: constant(info.version),
-		})),
-	);
+ return defineFacet<P3Principal>((host) =>
+  host.serve(AppInfo, () => ({
+   dataDir: constant(info.dataDir),
+   name: constant(info.name),
+   version: constant(info.version),
+  })),
+ );
 }
 
 /** The facet serving `WorkerInfo` for the worker at `address`. */
 export function workerInfoFacet(address: Address): Facet<P3Principal> {
-	// An address's params are JSON scalars (a host kind's params).
-	const info = { kind: address.kind, key: address.key, params: address.params as JsonValue };
-	return defineFacet<P3Principal>((host) => host.serve(WorkerInfo, () => ({ address: constant(info) })));
+ // An address's params are JSON scalars (a host kind's params).
+ const info = { kind: address.kind, key: address.key, params: address.params as JsonValue };
+ return defineFacet<P3Principal>((host) => host.serve(WorkerInfo, () => ({ address: constant(info) })));
 }
 ```
 
-## A hold of a session that does not exist
+### A hold of a session that does not exist
 
 :::sequence | The owner asks for the worker of an id nobody created. Nothing is forked.
 actor client "owner's client" "" blue
@@ -1659,7 +1669,7 @@ route --> client: failed { denied }: "no such session"
 hold is still there, `exists` turns true in that commit and the route starts the worker. In the first build this hold
 forked a worker for nothing.
 
-# A Rename Reaches the Worker {#rename lede="One update on the server; the reads that show that session run, no other."}
+## A Rename Reaches the Worker {#rename lede="One update on the server; the reads that show that session run, no other."}
 
 :::sequence animate | The owner renames session A while A's worker and another session's worker are running.
 actor owner "owner's client" "Sessions, SessionsList, SessionWorker" blue
@@ -1688,25 +1698,25 @@ and decides by the columns the update names:
 The test that pins it (`test/sessions.test.ts`); the counts come from Chord's own telemetry counters:
 
 ```ts
-	it("runs only the reads that show a renamed session", async () => {
-		const t = await start();
-		const { owner, sessions } = await ownerSessions(t);
-		const a = await sessions.create({ title: "A" }, context);
-		const b = await sessions.create({ title: "B" }, context);
-		const workerB = await owner.get(SessionWorker, { session: b }, context);
-		await owner.get(SessionWorker, { session: a }, context);
-		const before = [t.count("chord.query.runs"), t.count("chord.query.probes")];
-		await sessions.rename({ id: a, title: "A2" }, context);
-		// The list's page and session A's two reads (its worker's and its route's); B's are not run, and ask nothing.
-		assert.deepEqual([t.count("chord.query.runs") - before[0]!, t.count("chord.query.probes") - before[1]!], [3, 0]);
-		assert.equal(workerB.session.value?.title, "B");
-	});
+ it("runs only the reads that show a renamed session", async () => {
+  const t = await start();
+  const { owner, sessions } = await ownerSessions(t);
+  const a = await sessions.create({ title: "A" }, context);
+  const b = await sessions.create({ title: "B" }, context);
+  const workerB = await owner.get(SessionWorker, { session: b }, context);
+  await owner.get(SessionWorker, { session: a }, context);
+  const before = [t.count("chord.query.runs"), t.count("chord.query.probes")];
+  await sessions.rename({ id: a, title: "A2" }, context);
+  // The list's page and session A's two reads (its worker's and its route's); B's are not run, and ask nothing.
+  assert.deepEqual([t.count("chord.query.runs") - before[0]!, t.count("chord.query.probes") - before[1]!], [3, 0]);
+  assert.equal(workerB.session.value?.title, "B");
+ });
 ```
 
 If `rename` were a `put` of the whole row, Chord would not know which columns changed: B's reads would each ask
 SQLite a probe, and this test fails (it is one of the 48 mutations).
 
-# A Revoke Closes One Device {#revoke lede="The owner has two devices. One sign-in is revoked. Its socket dies; the other device notices nothing."}
+## A Revoke Closes One Device {#revoke lede="The owner has two devices. One sign-in is revoked. Its socket dies; the other device notices nothing."}
 
 Before review round 1, `revoke` deleted the stored sign-in and nothing else: an open socket kept its principal and
 went on creating sessions. `host.revoke` could not fix it: it ends objects by principal, and both devices are
@@ -1717,13 +1727,13 @@ The rest of `src/kit/sign-ins.ts`:
 ```ts
 /** The kit's sign-ins: the facet for the server's core facets, and the links endpoint's `opened` hook. */
 export type KitSignIns = {
-	readonly facet: Facet<P3Principal>;
-	/**
-	 * A link was accepted for `request`: `close` ends it when the sign-in the request authenticated with ends, at once
-	 * when it has ended already. The signature is Chord's (`createHttp`'s `links.opened`): the kit needs the sign-in,
-	 * which it noted when it authenticated the request, not the principal.
-	 */
-	readonly opened: (request: HttpRequest, principal: unknown, close: () => void) => (() => void) | undefined;
+ readonly facet: Facet<P3Principal>;
+ /**
+  * A link was accepted for `request`: `close` ends it when the sign-in the request authenticated with ends, at once
+  * when it has ended already. The signature is Chord's (`createHttp`'s `links.opened`): the kit needs the sign-in,
+  * which it noted when it authenticated the request, not the principal.
+  */
+ readonly opened: (request: HttpRequest, principal: unknown, close: () => void) => (() => void) | undefined;
 };
 
 /**
@@ -1732,57 +1742,57 @@ export type KitSignIns = {
  * and the links hook through which a sign-in that ends closes its open links.
  */
 export function createSignIns(cookieSecret: string): KitSignIns {
-	const links = new SignInLinks();
-	return {
-		facet: signInsFacet(cookieSecret, links),
-		opened: (request, _principal, close) => links.opened(request, close),
-	};
+ const links = new SignInLinks();
+ return {
+  facet: signInsFacet(cookieSecret, links),
+  opened: (request, _principal, close) => links.opened(request, close),
+ };
 }
 
 /** The open links of each sign-in, by its id: what closes each; and which sign-in each request authenticated with. */
 class SignInLinks {
-	readonly #closes = new Map<string, Set<() => void>>();
-	/** The sign-in each request authenticated with, kept while the HTTP component keeps the request. */
-	readonly #requests = new WeakMap<HttpRequest, string>();
-	/** Whether a sign-in is live now: `SignIns` says, once it serves; before, none is. */
-	#live: (id: string) => boolean = () => false;
+ readonly #closes = new Map<string, Set<() => void>>();
+ /** The sign-in each request authenticated with, kept while the HTTP component keeps the request. */
+ readonly #requests = new WeakMap<HttpRequest, string>();
+ /** Whether a sign-in is live now: `SignIns` says, once it serves; before, none is. */
+ #live: (id: string) => boolean = () => false;
 
-	/** `SignIns` serves: `live` says whether a sign-in exists and has not expired, read when a link opens. */
-	serve(live: (id: string) => boolean): void {
-		this.#live = live;
-	}
+ /** `SignIns` serves: `live` says whether a sign-in exists and has not expired, read when a link opens. */
+ serve(live: (id: string) => boolean): void {
+  this.#live = live;
+ }
 
-	/** `request` authenticated with sign-in `id`: a link it opens is that sign-in's. */
-	signedIn(request: HttpRequest, id: string): void {
-		this.#requests.set(request, id);
-	}
+ /** `request` authenticated with sign-in `id`: a link it opens is that sign-in's. */
+ signedIn(request: HttpRequest, id: string): void {
+  this.#requests.set(request, id);
+ }
 
-	/**
-	 * A link opened for `request`; `close` ends it. Its sign-in is the one the request authenticated with, never read
-	 * from the request again: a cookie that expired meanwhile would name none. A request another authenticator signed
-	 * in is not the kit's to close. A sign-in may end between the authenticator's answer and this call (the upgrade is
-	 * asynchronous): the link of one that is not live now is closed at once, and the check and the registration are
-	 * one synchronous step, so an end after it finds the link. Returns what to call when the link closed.
-	 */
-	opened(request: HttpRequest, close: () => void): (() => void) | undefined {
-		const id = this.#requests.get(request);
-		if (id === undefined) return undefined;
-		if (!this.#live(id)) {
-			close();
-			return undefined;
-		}
-		const closes = this.#closes.get(id) ?? new Set();
-		this.#closes.set(id, closes.add(close));
-		return () => {
-			closes.delete(close);
-			if (closes.size === 0) this.#closes.delete(id);
-		};
-	}
+ /**
+  * A link opened for `request`; `close` ends it. Its sign-in is the one the request authenticated with, never read
+  * from the request again: a cookie that expired meanwhile would name none. A request another authenticator signed
+  * in is not the kit's to close. A sign-in may end between the authenticator's answer and this call (the upgrade is
+  * asynchronous): the link of one that is not live now is closed at once, and the check and the registration are
+  * one synchronous step, so an end after it finds the link. Returns what to call when the link closed.
+  */
+ opened(request: HttpRequest, close: () => void): (() => void) | undefined {
+  const id = this.#requests.get(request);
+  if (id === undefined) return undefined;
+  if (!this.#live(id)) {
+   close();
+   return undefined;
+  }
+  const closes = this.#closes.get(id) ?? new Set();
+  this.#closes.set(id, closes.add(close));
+  return () => {
+   closes.delete(close);
+   if (closes.size === 0) this.#closes.delete(id);
+  };
+ }
 
-	/** Closes every open link of sign-in `id`: only its own, whoever else is signed in as the same principal. */
-	close(id: string): void {
-		for (const close of this.#closes.get(id) ?? []) close();
-	}
+ /** Closes every open link of sign-in `id`: only its own, whoever else is signed in as the same principal. */
+ close(id: string): void {
+  for (const close of this.#closes.get(id) ?? []) close();
+ }
 }
 ```
 
@@ -1790,31 +1800,31 @@ Chord's side is one argument. `packages/chord/src/node/http/upgrades.ts`, the li
 socket without a close handshake a peer could ignore:
 
 ```ts
-	link<P extends Principal>(
-		message: IncomingMessage,
-		stream: Duplex,
-		head: Buffer,
-		admission: Admission<P> & LinkOptions,
-		host: Host<P>,
-		context: Context,
-		opened: (close: () => void) => (() => void) | undefined,
-	): void {
-		const { principal, limits } = admission;
-		upgrade(message, stream, head, admission.maxPayload ?? DEFAULT_LINK_PAYLOAD, (socket) => {
-			const link = webSocketLink(limitedSocket(socket));
-			const upgraded = {
-				socket,
-				allowed: admission.allowed,
-				relay: admission.relay,
-				handler: undefined,
-				seal: () => link.close(),
-			};
-			this.#keep(upgraded);
-			host.accept(link, { principal, ...(limits === undefined ? {} : { limits }) }, context);
-			const closed = opened(() => end(upgraded));
-			if (closed !== undefined) socket.once("close", closed);
-		});
-	}
+ link<P extends Principal>(
+  message: IncomingMessage,
+  stream: Duplex,
+  head: Buffer,
+  admission: Admission<P> & LinkOptions,
+  host: Host<P>,
+  context: Context,
+  opened: (close: () => void) => (() => void) | undefined,
+ ): void {
+  const { principal, limits } = admission;
+  upgrade(message, stream, head, admission.maxPayload ?? DEFAULT_LINK_PAYLOAD, (socket) => {
+   const link = webSocketLink(limitedSocket(socket));
+   const upgraded = {
+    socket,
+    allowed: admission.allowed,
+    relay: admission.relay,
+    handler: undefined,
+    seal: () => link.close(),
+   };
+   this.#keep(upgraded);
+   host.accept(link, { principal, ...(limits === undefined ? {} : { limits }) }, context);
+   const closed = opened(() => end(upgraded));
+   if (closed !== undefined) socket.once("close", closed);
+  });
+ }
 ```
 
 :::sequence animate | Two devices of the owner. The laptop's sign-in is revoked.
@@ -1833,7 +1843,7 @@ http --> laptop: socket terminated
 phone -> kit: Sessions.create (works: its link, its objects, its list untouched)
 :::
 
-## The race the reviewers found
+### The race the reviewers found
 
 An upgrade is asynchronous: between the authenticator's answer and `opened`, a revoke can commit. Three rules in
 `SignInLinks` close that window:
@@ -1847,82 +1857,82 @@ An upgrade is asynchronous: between the authenticator's answer and `opened`, a r
 The test forces the order by wrapping the kit's authenticator (`test/kit/sign-ins.test.ts`):
 
 ```ts
-	it("are closed at once when the sign-in ended between its authentication and the link's registration", async () => {
-		// Review round 2 (Sol's and Astra's reproductions): the upgrade is asynchronous, so a sign-in can end after the
-		// authenticator answered and before the kit hears of the link. The test forces that order: it wraps the kit's
-		// authenticator so that a request marked `x-race` is revoked, or outlives its 400 days (its cookie's too),
-		// right after it authenticated; with a bearer token and with a cookie.
-		const root = fileURLToPath(new URL("../../plugins/", import.meta.url));
-		const { app, port } = await kitApp({ root });
-		const owner: P3Principal = { kind: "owner" };
-		const authenticators = await app.host.registry(Authenticators, context);
-		// The composed entry is replaced for this test only: a scheduling hook, restored below.
-		const found = authenticators.value.find(({ plugin }) => plugin === "p3.sign-ins");
-		const entry = found as { authenticate: Authenticator };
-		const original = entry.authenticate;
-		entry.authenticate = async (request, ctx) => {
-			const principal = await original(request, ctx);
-			const [race, id] = (request.headers.get("x-race") ?? "").split(" ");
-			if (race === "revoke") {
-				await app.host.root(async (scope) => (await scope.get(SignIns, {})).revoke(id!, scope), context);
-			}
-			if (race === "expire") mock.timers.enable({ apis: ["Date"], now: Date.now() + 401 * DAY });
-			return principal;
-		};
-		const kept = await device(port, credentials(await issue(app, owner, "device"), "bearer"));
-		try {
-			for (const [carry, race] of [
-				["bearer", "revoke"],
-				["bearer", "expire"],
-				["cookie", "revoke"],
-				["cookie", "expire"],
-			] as const) {
-				const issued = await issue(app, owner, carry === "cookie" ? "browser" : "device");
-				const raced = await device(port, { ...credentials(issued, carry), "x-race": `${race} ${issued.id}` });
-				for (let waited = 0; !raced.state.closed && waited < 400; waited += 1) {
-					await new Promise((resolve) => setImmediate(resolve));
-				}
-				mock.timers.reset();
-				assert.equal(raced.state.closed, true, `${carry}, ${race}`);
-				await raced.host.close(context);
-			}
-			// The owner's other device signed in before and is untouched.
-			const others = await kept.host.get(Sessions, {}, context);
-			await others.create({ title: "by the other device" }, context);
-			assert.equal(kept.state.closed, false);
-		} finally {
-			entry.authenticate = original;
-			await kept.host.close(context);
-		}
-	});
+ it("are closed at once when the sign-in ended between its authentication and the link's registration", async () => {
+  // Review round 2 (Sol's and Astra's reproductions): the upgrade is asynchronous, so a sign-in can end after the
+  // authenticator answered and before the kit hears of the link. The test forces that order: it wraps the kit's
+  // authenticator so that a request marked `x-race` is revoked, or outlives its 400 days (its cookie's too),
+  // right after it authenticated; with a bearer token and with a cookie.
+  const root = fileURLToPath(new URL("../../plugins/", import.meta.url));
+  const { app, port } = await kitApp({ root });
+  const owner: P3Principal = { kind: "owner" };
+  const authenticators = await app.host.registry(Authenticators, context);
+  // The composed entry is replaced for this test only: a scheduling hook, restored below.
+  const found = authenticators.value.find(({ plugin }) => plugin === "p3.sign-ins");
+  const entry = found as { authenticate: Authenticator };
+  const original = entry.authenticate;
+  entry.authenticate = async (request, ctx) => {
+   const principal = await original(request, ctx);
+   const [race, id] = (request.headers.get("x-race") ?? "").split(" ");
+   if (race === "revoke") {
+    await app.host.root(async (scope) => (await scope.get(SignIns, {})).revoke(id!, scope), context);
+   }
+   if (race === "expire") mock.timers.enable({ apis: ["Date"], now: Date.now() + 401 * DAY });
+   return principal;
+  };
+  const kept = await device(port, credentials(await issue(app, owner, "device"), "bearer"));
+  try {
+   for (const [carry, race] of [
+    ["bearer", "revoke"],
+    ["bearer", "expire"],
+    ["cookie", "revoke"],
+    ["cookie", "expire"],
+   ] as const) {
+    const issued = await issue(app, owner, carry === "cookie" ? "browser" : "device");
+    const raced = await device(port, { ...credentials(issued, carry), "x-race": `${race} ${issued.id}` });
+    for (let waited = 0; !raced.state.closed && waited < 400; waited += 1) {
+     await new Promise((resolve) => setImmediate(resolve));
+    }
+    mock.timers.reset();
+    assert.equal(raced.state.closed, true, `${carry}, ${race}`);
+    await raced.host.close(context);
+   }
+   // The owner's other device signed in before and is untouched.
+   const others = await kept.host.get(Sessions, {}, context);
+   await others.create({ title: "by the other device" }, context);
+   assert.equal(kept.state.closed, false);
+  } finally {
+   entry.authenticate = original;
+   await kept.host.close(context);
+  }
+ });
 });
 ```
 
-# A Row Moves Between Pages {#reorder lede="The one blocker of the reviews was in Chord, found through p3's archived list."}
+## A Row Moves Between Pages {#reorder lede="The one blocker of the reviews was in Chord, found through p3's archived list."}
 
 51 archived sessions, two loaded pages. The last one is archived again, so it moves from page 2 to the top of page
 1. Both pages changed in one commit; the list set its value once per page; Chord sent the list's member twice in one
 state message; the client rejected that as a protocol error and closed the owner's whole link.
 
 The fix is in Chord's `FramedSource` (lists and live queries): however often a commit sets it, it is listed for
-delivery once, and its one frame is the diff from the value before the commit. `src/state/framed.ts`:
+delivery once, and its one frame is the diff from the value before the commit. `src/state/sources/framed.ts`:
 
 ```ts
-	/**
-	 * Its state becomes `next` in the batch running now. The first change of a batch lists it for that batch's frame
-	 * and keeps what its watches have, which the frame diffs from; a later one lists nothing (a source listed twice
-	 * delivers twice: two frames of one member in one commit, which a link refuses). Every change marks its
-	 * dependents: one may have read the value since the last.
-	 */
-	#change(next: FramedState): void {
-		if (this.watched && this.#framed === undefined) {
-			const state = this.#state;
-			this.#framed = state.kind === "value" ? state.value : NO_VALUE;
-			this.batch.changed(this);
-		}
-		this.#state = next;
-		for (const dependent of this.dependents) dependent.invalidate();
-	}
+ /**
+  * Its state becomes `next` in the batch running now. The first change of a batch lists it for that batch's frame
+  * and keeps what its watches have, which the frame diffs from; a later one lists nothing (a source listed twice
+  * delivers twice: two frames of one member in one commit, which a link refuses). Every change marks its
+  * dependents: one may have read the value since the last.
+  */
+ #change(next: FramedState): void {
+  if (this.watched && this.#framed === undefined) {
+   const state = this.#state;
+   this.#framed = state.kind === "value" ? state.value : NO_VALUE;
+   this.batch.changed(this);
+  }
+  this.#state = next;
+  for (const dependent of this.dependents) dependent.invalidate();
+ }
 }
 ```
 
@@ -1930,25 +1940,25 @@ A watched derive had the same flaw by another path (read between two changes in 
 got the same rule. p3's regression test is Astra's reproduction:
 
 ```ts
-	it("moves a row from its last page to its first in one frame: the link stays open", async () => {
-		// Review round 1 (Astra): both pages changed in one commit, the list's member was sent twice in one state
-		// message, and the client closed the owner's link for the protocol error.
-		const t = await start();
-		const { owner, sessions } = await ownerSessions(t);
-		for (let i = 0; i < 51; i++) await sessions.archive({ id: await sessions.create({}, context) }, context);
-		const archived = await owner.get(SessionsList, ARCHIVED, context);
-		await archived.more(context);
-		assert.equal(archived.list.value.rows.length, 51);
-		const last = archived.list.value.rows.at(-1)!.id;
-		// Archived again, strictly later: the last archived first.
-		await new Promise((resolve) => setTimeout(resolve, 2));
-		await sessions.archive({ id: last }, context);
-		assert.deepEqual([archived.list.value.rows[0]?.id, archived.list.value.rows.length], [last, 51]);
-		assert.equal(archived.state.value.kind, "live");
-	});
+ it("moves a row from its last page to its first in one frame: the link stays open", async () => {
+  // Review round 1 (Astra): both pages changed in one commit, the list's member was sent twice in one state
+  // message, and the client closed the owner's link for the protocol error.
+  const t = await start();
+  const { owner, sessions } = await ownerSessions(t);
+  for (let i = 0; i < 51; i++) await sessions.archive({ id: await sessions.create({}, context) }, context);
+  const archived = await owner.get(SessionsList, ARCHIVED, context);
+  await archived.more(context);
+  assert.equal(archived.list.value.rows.length, 51);
+  const last = archived.list.value.rows.at(-1)!.id;
+  // Archived again, strictly later: the last archived first.
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  await sessions.archive({ id: last }, context);
+  assert.deepEqual([archived.list.value.rows[0]?.id, archived.list.value.rows.length], [last, 51]);
+  assert.equal(archived.state.value.kind, "live");
+ });
 ```
 
-# Before and After {#before-after lede="What the first build of slice 1 did, and why the redo does not."}
+## Before and After {#before-after lede="What the first build of slice 1 did, and why the redo does not."}
 
 The first build (committed `0db9861ec`, on Chord before its slice 14) is replaced.
 
@@ -1973,23 +1983,23 @@ const NEWEST = query(Rows).orderBy((row) => row.createdAt, "desc");
 ```
 
 ```ts
-		const newest = self.query(rows, NEWEST, LIST);
-		/** Replaces session `id`'s row by `change(row)` and writes its facts from the new row, in one transaction. */
-		const update = (id: string, change: (row: Row) => Row, ctx: Ctx) =>
-			self.tx(async (tx) => {
-				const old = await tx.get(rows, { id: Session({ id }) });
-				if (old === undefined) throw invalid("args", `sessions: no session ${id}`);
-				const row = change(old);
-				tx.put(rows, row);
-				await writeFacts(tx, facts, row);
-			}, ctx);
+  const newest = self.query(rows, NEWEST, LIST);
+  /** Replaces session `id`'s row by `change(row)` and writes its facts from the new row, in one transaction. */
+  const update = (id: string, change: (row: Row) => Row, ctx: Ctx) =>
+   self.tx(async (tx) => {
+    const old = await tx.get(rows, { id: Session({ id }) });
+    if (old === undefined) throw invalid("args", `sessions: no session ${id}`);
+    const row = change(old);
+    tx.put(rows, row);
+    await writeFacts(tx, facts, row);
+   }, ctx);
 ```
 
 ```ts
 /** Writes the facts of `row`'s session from it, inside `tx`. */
 async function writeFacts(tx: Tx, facts: HandleOf<typeof FactsDocs>, row: Row): Promise<void> {
-	const draft = await tx.draft(facts, row.id);
-	draft.session = infoOf(row);
+ const draft = await tx.draft(facts, row.id);
+ draft.session = infoOf(row);
 }
 ```
 
@@ -2006,7 +2016,7 @@ The same bench on the same day and Chord (slayer, three runs each):
 | worker start, warm | 102–104 ms | 91–92 ms |
 | idle worker `RssAnon` | 37.4–37.9 MiB | 34.4–34.5 MiB |
 
-# What Breaks If a Line Goes {#mutations lede="Each rule undone alone in a copy; the test that fails says the rule is real."}
+## What Breaks If a Line Goes {#mutations lede="Each rule undone alone in a copy; the test that fails says the rule is real."}
 
 48 mutations, each caught. The most telling ones:
 
@@ -2038,7 +2048,7 @@ The same bench on the same day and Chord (slayer, three runs each):
 Two tests had waits without a bound and hung under a mutation; both are bounded now. The script is
 `/tmp/p3-s1-redo/mutate.py` on slayer: it copies nothing into the repository.
 
-# The Tests {#tests lede="65 tests of slice 1, three tiers and the kit's own, about two seconds."}
+## The Tests {#tests lede="65 tests of slice 1, three tiers and the kit's own, about two seconds."}
 
 | Tier | Where | What runs | Tests |
 | --- | --- | --- | --- |
@@ -2052,95 +2062,95 @@ The topology is what makes most tests take milliseconds. `test/topology.ts`, its
 real policy, and a worker made as the kit makes one (connected first, then loaded).
 
 ```ts
-	async start(): Promise<void> {
-		const context = this.#context;
-		const store = await storeAt(this.#store.kind === "file" ? this.#store.path : ":memory:", context);
-		const onError = (error: HostError) => this.#errors.push(error);
-		const server = createHost<P3Principal>({
-			address: Server(),
-			principal: PRINCIPALS.server,
-			store,
-			telemetry: this.#telemetry,
-			readyTimeout: READY,
-			onError,
-		});
-		this.#server = { host: server, store };
-		const route = {
-			authorize: mayReachSession,
-			admit: sessionExists,
-			resolve: (address: Address<typeof Session>) => this.#worker(address),
-		};
-		server.route(Session, route, context);
-		try {
-			throwFailed(await server.load([this.#info, { name: SESSIONS, facet: sessionsServer }], context));
-		} catch (error) {
-			// Nobody gets the topology: what it opened closes here (the kit closes a failed start the same way).
-			await this.close();
-			throw error;
-		}
-	}
+ async start(): Promise<void> {
+  const context = this.#context;
+  const store = await storeAt(this.#store.kind === "file" ? this.#store.path : ":memory:", context);
+  const onError = (error: HostError) => this.#errors.push(error);
+  const server = createHost<P3Principal>({
+   address: Server(),
+   principal: PRINCIPALS.server,
+   store,
+   telemetry: this.#telemetry,
+   readyTimeout: READY,
+   onError,
+  });
+  this.#server = { host: server, store };
+  const route = {
+   authorize: mayReachSession,
+   admit: sessionExists,
+   resolve: (address: Address<typeof Session>) => this.#worker(address),
+  };
+  server.route(Session, route, context);
+  try {
+   throwFailed(await server.load([this.#info, { name: SESSIONS, facet: sessionsServer }], context));
+  } catch (error) {
+   // Nobody gets the topology: what it opened closes here (the kit closes a failed start the same way).
+   await this.close();
+   throw error;
+  }
+ }
 
-	/** Starts the worker at `address`, as the kit does: connected first, then loaded (W6); its link for the route. */
-	async #worker(address: Address<typeof Session>) {
-		const context = this.#context;
-		const principal = PRINCIPALS.worker(address);
-		const store = await storeAt(":memory:", context);
-		const onError = (error: HostError) => this.#errors.push(error);
-		const host = createHost<P3Principal>({ address, principal, store, readyTimeout: READY, onError });
-		const facets = [{ name: "p3.worker-info", facet: workerInfoFacet(address) }, ...WORKER_PLUGINS];
-		this.#workers.set(address.key, { host, store, facets });
-		const [up, down] = memoryLinkPair();
-		host.connect(up, { principal: PRINCIPALS.server, trusted: true }, context);
-		// Not awaited: the route returns the link before the worker loaded (its load may wait on the server).
-		void host.load(facets, context).then(
-			(report) => {
-				if (report.failed.length > 0) {
-					this.#errors.push({ kind: "worker_load_failed", worker: address.key, failed: report.failed });
-				}
-			},
-			(error: unknown) =>
-				this.#errors.push({ kind: "worker_load_failed", worker: address.key, failed: [{ plugin: "", error }] }),
-		);
-		return { link: down, principal, trusted: true };
-	}
+ /** Starts the worker at `address`, as the kit does: connected first, then loaded (W6); its link for the route. */
+ async #worker(address: Address<typeof Session>) {
+  const context = this.#context;
+  const principal = PRINCIPALS.worker(address);
+  const store = await storeAt(":memory:", context);
+  const onError = (error: HostError) => this.#errors.push(error);
+  const host = createHost<P3Principal>({ address, principal, store, readyTimeout: READY, onError });
+  const facets = [{ name: "p3.worker-info", facet: workerInfoFacet(address) }, ...WORKER_PLUGINS];
+  this.#workers.set(address.key, { host, store, facets });
+  const [up, down] = memoryLinkPair();
+  host.connect(up, { principal: PRINCIPALS.server, trusted: true }, context);
+  // Not awaited: the route returns the link before the worker loaded (its load may wait on the server).
+  void host.load(facets, context).then(
+   (report) => {
+    if (report.failed.length > 0) {
+     this.#errors.push({ kind: "worker_load_failed", worker: address.key, failed: report.failed });
+    }
+   },
+   (error: unknown) =>
+    this.#errors.push({ kind: "worker_load_failed", worker: address.key, failed: [{ plugin: "", error }] }),
+  );
+  return { link: down, principal, trusted: true };
+ }
 ```
 
 It can reload the sessions plugin on the server and on a worker, as an Apply will (slice 2). The reload test under
 an open list of three pages:
 
 ```ts
-	it("keeps its pages across a reload of the sessions plugin", async () => {
-		const t = await start();
-		const { owner, sessions } = await ownerSessions(t);
-		for (let i = 0; i < 120; i++) await sessions.create({ title: `s${i}` }, context);
-		const list = await owner.get(SessionsList, { ...ACTIVE, view: "later" }, context);
-		await list.more(context);
-		await list.more(context);
-		const loaded = ids(list.list.value);
-		assert.deepEqual([loaded.length, list.list.value.moreAfter], [120, false]);
-		const worker = await owner.get(SessionWorker, { session: loaded[0]! }, context);
-		const sizes: number[] = [];
-		const watch = await list.list.watch(context);
-		watch.start(async (call) => {
-			if (call.kind === "value") sizes.push(call.value.rows.length);
-		});
-		await t.reloadSessions();
-		await new Promise((resolve) => setTimeout(resolve, 2));
-		const id = await sessions.create({ title: "after" }, context);
-		await sessions.rename({ id: loaded[0]!, title: "renamed after" }, context);
-		await until(list.list, ({ rows }) => rows[0]?.id === id && rows[1]?.title === "renamed after", context);
-		await until(worker.session, (session) => session?.title === "renamed after", context);
-		await watch.stop();
-		assert.deepEqual(ids(list.list.value), [id, ...loaded]);
-		// No frame showed fewer rows than were loaded: the successor opened the pages the list had.
-		assert.ok(sizes.length > 0 && sizes.every((size) => size >= 120));
-	});
+ it("keeps its pages across a reload of the sessions plugin", async () => {
+  const t = await start();
+  const { owner, sessions } = await ownerSessions(t);
+  for (let i = 0; i < 120; i++) await sessions.create({ title: `s${i}` }, context);
+  const list = await owner.get(SessionsList, { ...ACTIVE, view: "later" }, context);
+  await list.more(context);
+  await list.more(context);
+  const loaded = ids(list.list.value);
+  assert.deepEqual([loaded.length, list.list.value.moreAfter], [120, false]);
+  const worker = await owner.get(SessionWorker, { session: loaded[0]! }, context);
+  const sizes: number[] = [];
+  const watch = await list.list.watch(context);
+  watch.start(async (call) => {
+   if (call.kind === "value") sizes.push(call.value.rows.length);
+  });
+  await t.reloadSessions();
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  const id = await sessions.create({ title: "after" }, context);
+  await sessions.rename({ id: loaded[0]!, title: "renamed after" }, context);
+  await until(list.list, ({ rows }) => rows[0]?.id === id && rows[1]?.title === "renamed after", context);
+  await until(worker.session, (session) => session?.title === "renamed after", context);
+  await watch.stop();
+  assert.deepEqual(ids(list.list.value), [id, ...loaded]);
+  // No frame showed fewer rows than were loaded: the successor opened the pages the list had.
+  assert.ok(sizes.length > 0 && sizes.every((size) => size >= 120));
+ });
 });
 ```
 
 After every topology test, nothing may have failed in the background but the refusals the test asked for.
 
-# The Numbers {#numbers lede="Measured by bench/slice-1.ts on slayer (Linux x64, Node 24.4.1), three runs."}
+## The Numbers {#numbers lede="Measured by bench/slice-1.ts on slayer (Linux x64, Node 24.4.1), three runs."}
 
 :::stats
 42 ms | server listening
@@ -2149,7 +2159,7 @@ After every topology test, nothing may have failed in the background but the ref
 0.7 ms | opening a list, at any size
 :::
 
-## What a worker really costs
+### What a worker really costs
 
 USS is `Private_Clean + Private_Dirty` of `/proc/<pid>/smaps_rollup`: memory no other process shares. PSS adds each
 shared page divided by its sharers.
@@ -2164,7 +2174,7 @@ shared page divided by its sharers.
 Ten cost ten times one. 100 idle session workers need about 3.5 GiB. Nearly all of it is Node and Chord loaded in
 each process: the worker's own plugin code is 13 lines.
 
-## The list, and where its time goes
+### The list, and where its time goes
 
 Medians of 30 runs; each run opens a fresh list (50 rows) and calls `more` once.
 
@@ -2197,7 +2207,7 @@ open plus one `more`): the link (encoding, decoding, replicas) 0.35–0.40 ms; S
 around them 0.20 ms; socket I/O 0.21 ms; objects 0.12 ms; the list's pages 0.06 ms; the plugin's mapping 0.03 ms.
 Nothing dominates, and nothing grows with the number of sessions.
 
-# Open Points {.epilogue lede="What the owner decided, what the slice leaves for later, and what to look at in the review."}
+## Open Points {.epilogue lede="What the owner decided, what the slice leaves for later, and what to look at in the review."}
 
 **Decided for the redo (owner, 2026-11-15):** the kit is typed to p3; `forward` takes the view's own members as a
 fourth argument; state and last touch get their writers with the harness (slice 3); the kit's names are p3's
@@ -2221,7 +2231,7 @@ exports `memberNames`; a sign-in that ends closes its own links through Chord's 
   own links when its credential ends.
 - A `~/.p3` from the first build is not read any more; the data directory is `~/.nycode/p3`.
 
-# The Remaining Kit Files {.appendix}
+## The Remaining Kit Files {.appendix}
 
 `src/kit/layout.ts`, whole:
 
@@ -2234,19 +2244,19 @@ exports `memberNames`; a sign-in that ends closes its own links through Chord's 
 
 /** The paths of a data directory. */
 export type Layout = {
-	readonly dataDir: string;
-	readonly serverStore: string;
-	readonly cookieSecret: string;
-	/** The session workers' base (`WorkersOptions.baseDir`): written again at every start. */
-	readonly workerBase: string;
-	/** Node's compile cache for the workers (`NODE_COMPILE_CACHE`). */
-	readonly compileCache: string;
-	readonly ownerToken: string;
+ readonly dataDir: string;
+ readonly serverStore: string;
+ readonly cookieSecret: string;
+ /** The session workers' base (`WorkersOptions.baseDir`): written again at every start. */
+ readonly workerBase: string;
+ /** Node's compile cache for the workers (`NODE_COMPILE_CACHE`). */
+ readonly compileCache: string;
+ readonly ownerToken: string;
 };
 
 /** The data directory unless the start script names one: `~/.nycode/p3`. */
 export function defaultDataDir(): string {
-	return join(homedir(), ".nycode", NAME);
+ return join(homedir(), ".nycode", NAME);
 }
 
 /**
@@ -2255,39 +2265,39 @@ export function defaultDataDir(): string {
  * tightening a directory others use or failing on `EPERM`). Its mode is set on the real path, never through a link.
  */
 export async function openDataDir(path: string): Promise<string> {
-	await mkdir(path, { recursive: true, mode: 0o700 });
-	const dataDir = await realpath(path);
-	const home = await realpath(homedir());
-	if (dataDir === home || dataDir === parse(dataDir).root) {
-		const what = dataDir === home ? "the home directory" : "a file system's root";
-		throw new Error(`startServer: the data directory ${dataDir} is ${what}; name a directory of p3's own`);
-	}
-	const { uid } = await stat(dataDir);
-	if (process.getuid !== undefined && uid !== process.getuid()) {
-		throw new Error(`startServer: the data directory ${dataDir} belongs to another user (uid ${uid})`);
-	}
-	return dataDir;
+ await mkdir(path, { recursive: true, mode: 0o700 });
+ const dataDir = await realpath(path);
+ const home = await realpath(homedir());
+ if (dataDir === home || dataDir === parse(dataDir).root) {
+  const what = dataDir === home ? "the home directory" : "a file system's root";
+  throw new Error(`startServer: the data directory ${dataDir} is ${what}; name a directory of p3's own`);
+ }
+ const { uid } = await stat(dataDir);
+ if (process.getuid !== undefined && uid !== process.getuid()) {
+  throw new Error(`startServer: the data directory ${dataDir} belongs to another user (uid ${uid})`);
+ }
+ return dataDir;
 }
 
 /** The layout of `dataDir` (a real path, `openDataDir`'s), its directories made private (`privateDirectory`). */
 export async function createLayout(dataDir: string): Promise<Layout> {
-	const layout: Layout = {
-		dataDir,
-		serverStore: join(dataDir, "server", "store.sqlite"),
-		cookieSecret: join(dataDir, "server", "cookie-secret"),
-		workerBase: join(dataDir, "cache", "worker"),
-		compileCache: join(dataDir, "cache", "node"),
-		ownerToken: join(dataDir, "owner-token"),
-	};
-	const parents = [dataDir, join(dataDir, "server"), join(dataDir, "workers"), join(dataDir, "cache")];
-	for (const dir of [...parents, layout.workerBase, layout.compileCache]) await privateDirectory(dir);
-	return layout;
+ const layout: Layout = {
+  dataDir,
+  serverStore: join(dataDir, "server", "store.sqlite"),
+  cookieSecret: join(dataDir, "server", "cookie-secret"),
+  workerBase: join(dataDir, "cache", "worker"),
+  compileCache: join(dataDir, "cache", "node"),
+  ownerToken: join(dataDir, "owner-token"),
+ };
+ const parents = [dataDir, join(dataDir, "server"), join(dataDir, "workers"), join(dataDir, "cache")];
+ for (const dir of [...parents, layout.workerBase, layout.compileCache]) await privateDirectory(dir);
+ return layout;
 }
 
 /** Makes `dir` (and missing parents) with mode 0700, and sets 0700 on it when it existed. */
 export async function privateDirectory(dir: string): Promise<void> {
-	await mkdir(dir, { recursive: true, mode: 0o700 });
-	await chmod(dir, 0o700);
+ await mkdir(dir, { recursive: true, mode: 0o700 });
+ await chmod(dir, 0o700);
 }
 
 /**
@@ -2295,17 +2305,17 @@ export async function privateDirectory(dir: string): Promise<void> {
  * its journal files the database's mode), else set to 0600 with the journal files it has.
  */
 export async function privateStore(path: string): Promise<void> {
-	await (await open(path, "a", 0o600)).close();
-	for (const file of [path, `${path}-wal`, `${path}-shm`]) {
-		await chmod(file, 0o600).catch((error: NodeJS.ErrnoException) => {
-			if (error.code !== "ENOENT") throw error;
-		});
-	}
+ await (await open(path, "a", 0o600)).close();
+ for (const file of [path, `${path}-wal`, `${path}-shm`]) {
+  await chmod(file, 0o600).catch((error: NodeJS.ErrnoException) => {
+   if (error.code !== "ENOENT") throw error;
+  });
+ }
 }
 
 /** The directory of the worker at `address`: `workers/<kind>/<its key, encoded>`. */
 export function workerDirectory(dataDir: string, address: Address): string {
-	return join(dataDir, "workers", address.kind, encodedKey(address.key));
+ return join(dataDir, "workers", address.kind, encodedKey(address.key));
 }
 
 /** The longest key kept readable as a directory name; a longer one is named by its hash. */
@@ -2317,11 +2327,11 @@ const READABLE_KEY = 160;
  * on a case-insensitive file system (macOS) `p|A` and `p|a` would otherwise share a directory.
  */
 function encodedKey(key: string): string {
-	const encoded = encodeURIComponent(key).replace(
-		/(%[0-9A-F]{2})|[.!'()*~A-Z]/g,
-		(match, escaped: string | undefined) => escaped ?? `%${match.charCodeAt(0).toString(16).toUpperCase()}`,
-	);
-	return encoded.length <= READABLE_KEY ? encoded : `sha256-${createHash("sha256").update(key).digest("hex")}`;
+ const encoded = encodeURIComponent(key).replace(
+  /(%[0-9A-F]{2})|[.!'()*~A-Z]/g,
+  (match, escaped: string | undefined) => escaped ?? `%${match.charCodeAt(0).toString(16).toUpperCase()}`,
+ );
+ return encoded.length <= READABLE_KEY ? encoded : `sha256-${createHash("sha256").update(key).digest("hex")}`;
 }
 ```
 
@@ -2334,38 +2344,38 @@ function encodedKey(key: string): string {
 
 /** A fresh random token of `bytes` bytes, base64url. */
 export function newToken(bytes = 32): string {
-	return randomBytes(bytes).toString("base64url");
+ return randomBytes(bytes).toString("base64url");
 }
 
 /** The hash a token is kept as (SHA-256, hex): what leaks from a store is no credential. */
 export function hashToken(token: string): string {
-	return createHash("sha256").update(token).digest("hex");
+ return createHash("sha256").update(token).digest("hex");
 }
 
 /** Whether `token` hashes to `hash`, compared in constant time. */
 export function matchesHash(token: string, hash: string): boolean {
-	const given = Buffer.from(hashToken(token), "hex");
-	const kept = Buffer.from(hash, "hex");
-	return given.length === kept.length && timingSafeEqual(given, kept);
+ const given = Buffer.from(hashToken(token), "hex");
+ const kept = Buffer.from(hash, "hex");
+ return given.length === kept.length && timingSafeEqual(given, kept);
 }
 
 /** The secret in the file at `path`, created (mode 0600, in one step) with a fresh token when it does not exist yet. */
 export async function secretFile(path: string): Promise<string> {
-	const existing = await readSecret(path);
-	if (existing !== undefined) return existing;
-	const secret = newToken();
-	const written = await writeSecret(path, secret, "create");
-	return written === "exists" ? ((await readSecret(path)) ?? secret) : secret;
+ const existing = await readSecret(path);
+ if (existing !== undefined) return existing;
+ const secret = newToken();
+ const written = await writeSecret(path, secret, "create");
+ return written === "exists" ? ((await readSecret(path)) ?? secret) : secret;
 }
 
 /** The text of the secret file at `path`, or `undefined` when it does not exist. */
 export async function readSecret(path: string): Promise<string | undefined> {
-	try {
-		return (await readFile(path, "utf8")).trim();
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-		throw error;
-	}
+ try {
+  return (await readFile(path, "utf8")).trim();
+ } catch (error) {
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+  throw error;
+ }
 }
 
 /**
@@ -2373,31 +2383,31 @@ export async function readSecret(path: string): Promise<string | undefined> {
  * linked into place (`create`: refused when `path` exists, `"exists"` returned) or renamed over it (`replace`).
  */
 export async function writeSecret(
-	path: string,
-	text: string,
-	mode: "create" | "replace",
+ path: string,
+ text: string,
+ mode: "create" | "replace",
 ): Promise<"written" | "exists"> {
-	const temporary = join(dirname(path), `.${newToken(9)}.tmp`);
-	const handle = await open(temporary, "wx", 0o600);
-	try {
-		await handle.writeFile(`${text}\n`);
-		await handle.sync();
-	} finally {
-		await handle.close();
-	}
-	try {
-		if (mode === "replace") {
-			await rename(temporary, path);
-			return "written";
-		}
-		await link(temporary, path);
-		return "written";
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "EEXIST") return "exists";
-		throw error;
-	} finally {
-		await unlink(temporary).catch(() => {});
-	}
+ const temporary = join(dirname(path), `.${newToken(9)}.tmp`);
+ const handle = await open(temporary, "wx", 0o600);
+ try {
+  await handle.writeFile(`${text}\n`);
+  await handle.sync();
+ } finally {
+  await handle.close();
+ }
+ try {
+  if (mode === "replace") {
+   await rename(temporary, path);
+   return "written";
+  }
+  await link(temporary, path);
+  return "written";
+ } catch (error) {
+  if ((error as NodeJS.ErrnoException).code === "EEXIST") return "exists";
+  throw error;
+ } finally {
+  await unlink(temporary).catch(() => {});
+ }
 }
 ```
 
@@ -2414,14 +2424,14 @@ export async function writeSecret(
  * or restarts. A contribution that needs nothing at run time belongs to the facet's own `self.contribute` instead.
  */
 export function contribute(
-	host: FacetHost<P3Principal>,
-	name: string,
-	register: (self: StoreSelf<P3Principal>) => void,
+ host: FacetHost<P3Principal>,
+ name: string,
+ register: (self: StoreSelf<P3Principal>) => void,
 ): void {
-	host.serve(local(name, { version: 1, params: {}, members: {} }), (_params, self) => {
-		register(self);
-		return {};
-	});
+ host.serve(local(name, { version: 1, params: {}, members: {} }), (_params, self) => {
+  register(self);
+  return {};
+ });
 }
 ```
 
@@ -2435,7 +2445,7 @@ export function contribute(
 startWorker({ onError: (error) => console.error("p3 worker:", error) });
 ```
 
-# How to Run It {.appendix}
+## How to Run It {.appendix}
 
 ```sh
 export PATH=/home/badlogic/node-v24.4.1-linux-x64/bin:$PATH

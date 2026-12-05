@@ -2,6 +2,8 @@
 // how often, and errors still unanswered. A compaction summary paraphrases them away; after one, the journal is given
 // back once as <context_mode_state>, at most 2 KiB, filled greedily by value per byte with repeats of a section decayed.
 
+import { sliceHead } from "../tools/truncate.ts";
+
 export const STATE_MAX_BYTES = 2048;
 const MAX_PROMPTS = 5;
 const MAX_ERRORS = 8;
@@ -12,7 +14,7 @@ const WEIGHT: Readonly<Record<Section, number>> = { error: 3, request: 2, edited
 
 const clip = (text: string) => {
 	const line = text.replace(/\s+/g, " ").trim();
-	return line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)}…` : line;
+	return line.length > LINE_MAX ? `${sliceHead(line, LINE_MAX)}…` : line;
 };
 
 export class SessionJournal {
@@ -62,7 +64,8 @@ export class SessionJournal {
 			const score = (c: (typeof pool)[number]) =>
 				(WEIGHT[c.section] * (1 + c.recency / 10) * 0.7 ** (taken.get(c.section) ?? 0)) / Buffer.byteLength(c.line);
 			pool.sort((a, b) => score(b) - score(a));
-			const next = pool.shift() as (typeof pool)[number];
+			const next = pool.shift();
+			if (!next) break;
 			const size = Buffer.byteLength(next.line) + 1;
 			if (used + size > maxBytes) continue;
 			used += size;

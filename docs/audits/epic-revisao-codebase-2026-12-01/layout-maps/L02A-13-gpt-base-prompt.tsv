@@ -1,0 +1,3 @@
+packages/coding-agent/src/extensions/model-prompt/gpt-prompt.ts	packages/coding-agent/src/extensions/gpt-base-prompt/gpt-prompt.ts
+packages/coding-agent/src/extensions/model-prompt/index.ts	packages/coding-agent/src/extensions/gpt-base-prompt/index.ts
+packages/coding-agent/test/harness/model-prompt/model-prompt.test.ts	packages/coding-agent/test/harness/gpt-base-prompt/model-prompt.test.ts

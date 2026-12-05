@@ -1459,6 +1459,7 @@ validation and copies the v2 kernel added around Delta.
   await worker.close(ctx);
   await store.close();
   ```
+
 - **A Chord transaction enters the commit step as Durable's does (owner, 2026-10-26; slice 6a point 2: "if this is
   Durable's proven flow we should use it here too"; checked against Durable's `#runCommit`):** the object's line ~~(and
   the facet's)~~ (facet documents removed the same day) is held from the callback until the step returned; an abort or error before the step discards
@@ -1471,12 +1472,13 @@ validation and copies the v2 kernel added around Delta.
   `storage_failed` (the commit stays published if it was adopted). A transaction with only in-memory writes never
   enters the queue and commits synchronously as before (W12): no extra await or promise.
 
-  ```
+  ```text
   line -> fn -> (abort/error: discard) -> prepare, checkpointWhen
     -> await store.commit(writes, adopt)   // queue; BEGIN; revision, version, rows, outbox, head; COMMIT
          adopt(seq) = host.batch.commit(() => { persisted; in-memory; staged })
     -> release line(s) -> settle staged -> drafts revoked
   ```
+
 - **Facet documents are removed; persisted data stays in objects (owner, 2026-10-26; slice 6a point 5; reviews
   `/tmp/facet-persist-review-{astra,fable,opus,sol}.md`):** cut C16 accepted (supersedes its rejection in "Slice 1
   approved"): a facet has no documents (`FacetSelf.state` goes), so no facet line, no lock order across two lines, no
@@ -1514,6 +1516,7 @@ validation and copies the v2 kernel added around Delta.
     tx.updateWhere(edits, (e) => prefix(e.path, from), { path: replacePrefix(from, to) });
   }, ctx);
   ```
+
 - **Chunks of `rows` migrations (owner, 2026-10-26; slice 6a point 6):** 100 rows per commit, a fixed constant.
   Measured on slayer (`node:sqlite`, WAL, 20,000 rows of about 3 KB, a primary-key `UPDATE` plus an outbox `INSERT`
   per row): the total is flat from 100 to 1000 rows per chunk (about 15 µs per row); the step's median is 0.94 ms at
@@ -2435,7 +2438,7 @@ validation and copies the v2 kernel added around Delta.
   `LD_LIBRARY_PATH` copied when the launcher has one: needed to run the same binary, set by the user), its directory
   a private empty one, `--permission` with nothing granted (no file system, network, child processes, workers,
   addons, inspector, WASI), `--no-experimental-sqlite` (SQLite opens files past the permission model, Node gist
-  https://gist.github.com/badlogic/a83cd80d0669dbcf77e029ac7b25ac96). Messages are length-prefixed binary frames on
+  <https://gist.github.com/badlogic/a83cd80d0669dbcf77e029ac7b25ac96>). Messages are length-prefixed binary frames on
   the pipes, not Node's IPC. The JavaScript layer stays as a second barrier (evaluation only through the bootstrap,
   the builtin allowlist, a frozen substitute `process`); the V8 code-generation toggle goes (the bridge evaluates
   strings anyway). Known gaps, accepted until Node closes them: the child can signal the user's processes
@@ -2477,7 +2480,7 @@ validation and copies the v2 kernel added around Delta.
   the first catalog (servers, tests, logs); no module-level current locale, since one process may run many hosts and a
   server renders per recipient. Also from the build: the typed message is `MessageData<N, K>` (the link protocol owns
   `Message`), `t.message` takes only keys whose arguments are JSON scalars, and the theme choice and the locale choice
-  share one per-principal preference store (`src/surfaces/preference.ts`).
+  share one per-principal preference store (`src/surfaces/preferences/preference.ts`).
 - **Chord v2 becomes the package's root (owner, 2026-11-03: "src/old", "subpaths", "yes", "yes", "no, chord is
   wip"; for merging nycode-private into nycode this week; trial `/home/badlogic/chord-root-move/report.md`):** `src/next` is
   the package's `src` (its main export), the Node parts `src/next-node` are `src/node` with short subpaths (`/http`,
@@ -2637,7 +2640,7 @@ validation and copies the v2 kernel added around Delta.
   reload's staging compares), the type is served with `{ admit }`, the factory is `(params, principal, admitted,
   self)`. `admit` declares references, registries, derives and live queries; it runs first in every attempt, one
   microtask after its start, without waiting for the previous attempt's teardown. (2) **One decision object
-  (`host/admission.ts`)** per attempt, and per principal and address for a route: what `admit` declared, what it
+  (`host/admission/admission.ts`)** per attempt, and per principal and address for a route: what `admit` declared, what it
   says, its watch. It keeps the last allow or denial as one object while the value stays equal (canonical JSON; a
   denial by its reason), so "nothing changed" is an identity comparison. A source that only loads keeps the last
   decision; a failed or ended one, and a decision that throws when read, do not (fail closed). (3) **The seal**
@@ -2649,7 +2652,7 @@ validation and copies the v2 kernel added around Delta.
   denied (`ReferenceSource.deny`), a consumer drops its replicas; what application code already took stays with
   it. (5) **Admissions' requests are the object's to release:** a sealed attempt's stay until a later attempt's
   admission bound its own (also when that later one never comes: they go with the object). (6) **Wire:** the cause
-  kind `denied` (binary 3, text `d`); **one binding fence per unacknowledged `bound`** in `remote/hold.ts`, and a
+  kind `denied` (binary 3, text `d`); **one binding fence per unacknowledged `bound`** in `remote/provider/hold.ts`, and a
   call sent after its consumer was told a failure is refused with it (before: one previous name table, so a call
   sent with B's indexes could be decoded by A's). `PROTOCOL_VERSION` stays 1 until p3 ships. (7) **A route's
   admission** gates its paths (`remote/path.ts`): a hold is on no link until its decision allows it; a denial
@@ -2743,8 +2746,8 @@ validation and copies the v2 kernel added around Delta.
   again closed the owner's connection). The rule: a framed source is listed in a batch by its first change only,
   which keeps the value its watches have; the batch's one frame is the state the batch left (its last value, or its
   failure), diffed from that kept value. Every change still marks its dependents (a derive may have read the value
-  between two changes). It covers `failWith` and every user of the class (lists, live queries). (`state/framed.ts`;
-  `test/state/framed.test.ts`, `test/host/list.test.ts`.)
+  between two changes). It covers `failWith` and every user of the class (lists, live queries). (`state/sources/framed.ts`;
+  `test/state/sources/framed.test.ts`, `test/host/queries/list.test.ts`.)
 - **A derive read between two changes of its source in one batch publishes one frame (owner, 2026-11-15; found with
   the framed source's fix, reproduced):** the same defect in `Derive.invalidate`. A derive is marked dirty by a
   change of a source; a read inside the batch (a reference of the host keeping or binding the member in that
@@ -2754,7 +2757,7 @@ validation and copies the v2 kernel added around Delta.
   a link got `member twice in one state` and closed. The rule, as for a framed source: a watched derive is listed by
   its first marking in a batch only, which keeps what its watches have; its one frame is its value (or failure) at
   the end of the batch, diffed from that. Every marking still marks its dependents. (`state/derive.ts`;
-  `test/state/derive.test.ts`, `test/remote/provider.test.ts`.)
+  `test/state/derive.test.ts`, `test/remote/provider/provider/`.)
 - **Swaps: dependents first; calls during a swap never see `not_ready` (owner, 2026-11-04: "if swaps can be invisible
   to dependents that's cool, but I fear correctness bugs"; analysis `/tmp/swap-analysis.md`):** the problem: a reload
   swapping a provider and its pure dependent (61's `todo.store` and `todo.todos(groceries)`) parked the dependent
@@ -3082,7 +3085,7 @@ validation and copies the v2 kernel added around Delta.
   computes where its object lives is `hostAddress: (params) => Address` (it returns the address of the host that serves
   the object, the vocabulary of `createHost({ address })`, routes and holds); supersedes the name of "`placement`, not
   `host`" (2026-10-21). The error reason `invalid/placement` is `invalid/host_address`; the internal module that decides
-  where a request goes (`host/placement.ts`, `Placement`) is `host/destination.ts`, `Destination`. Earlier entries' and
+  where a request goes (`host/placement.ts`, `Placement`) is `host/routing/destination.ts`, `Destination`. Earlier entries' and
   slice specs' "placement" reads "host address"; they keep their wording as history.
 - **Every remote type declares its placement (owner, 2026-10-29: "yes, let's remove it"):** `placement` is required in
   `remote()` (a type error without it, and a declaration error at runtime); a remote type without placement, a leftover
@@ -3339,7 +3342,7 @@ validation and copies the v2 kernel added around Delta.
   by their own `readyTimeout`. (3) A host without an address uses `client` as its host kind in store addresses (owner
   strings, table names), so a browser tab with sqlite-wasm can have a store later.
 - **The commit-step benchmark (owner, 2026-10-26; S3's condition "SQLite must not get slower"):** in 6a
-  `test/bench/store.ts` measures the store without outbox against Durable's `SqliteStorage` per commit on (a) a
+  `test/bench/store/store.ts` measures the store without outbox against Durable's `SqliteStorage` per commit on (a) a
   commit of one document delta, (b) a commit with one table `put`, (c) 1,000 commits back to back, in bursts (median
   and p95 over several runs) with memory after GC; each must be no slower. The outbox's extra cost per commit is
   reported separately. A failed gate goes to the owner with numbers and options before the build continues. 6b repeats
@@ -3809,13 +3812,13 @@ From `research/chord-on-durable-objects.md`, adopted for the Chord v2 kernel bec
   equal to a fresh run after every commit) with a mutation check.
 
 - **Identical live reads share one source (owner, 2026-11-26: "fix the mechanism, never work around it in plugins";
-  ERNDL-1176; bench `test/bench/identical-reads.ts`; review rounds 1 and 2 by Opus, Astra and Fable):** the problem: 100
+  ERNDL-1176; bench `test/bench/queries/identical-reads.ts`; review rounds 1 and 2 by Opus, Astra and Fable):** the problem: 100
   callers each with their own object reading the same named query, arguments and window made 100 `OpenQuery`s and
   `Read`s, and every write ran, decoded and diffed it 100 times (notes 8 ms, a 500-item checklist 45 ms per write),
   against 1.5 ms for one shared object. The rule: readers of the same provider instance's named query (its `OwnQuery`,
   which goes with the provider's attempt and keeps its `SharedReads`) with the same arguments (their canonical JSON,
   made once per read) and shape (`rows <first>` or `count`; the key text is made per read) share one live read
-  (`store/shared-read.ts`), reference-counted by its subscribers: one `OpenQuery`, one `Read` in the index and commit
+  (`store/live-reads/shared-read.ts`), reference-counted by its subscribers: one `OpenQuery`, one `Read` in the index and commit
   index, one run, one decode and one value per write. The first reader makes it and starts its first run; a later
   one takes its current value at once (and waits for nothing once there is one); the last one to leave closes it, and
   a run adopted after that is decoded for nobody. What a shared read keeps (round 1): nothing of the reader that made
@@ -3849,11 +3852,11 @@ From `research/chord-on-durable-objects.md`, adopted for the Chord v2 kernel bec
   what it wrote. (D3, built with ERNDL-1242) A list nobody follows has no window; followed again it opens a first
   page. (D4, built with ERNDL-1242) The marker is ERNDL-1180's option C, named `whileFollowed(schema)` by decision 141
   (`listOf(Row)` implies it); a reader only followed members read does not run at activation. (D5) A UI binding keeps
-  its watch while its component is mounted, hidden or not. (D6) Built now: one window per list (`store/window.ts`) following each commit
+  its watch while its component is mounted, hidden or not. (D6) Built now: one window per list (`store/windows/window.ts`) following each commit
   by key (the query's statement restricted to what a written row pairs with; a write it cannot follow runs it through
   its end); other arguments open a first page; a restart with the same arguments, order and table opens through the kept
   end, exactly. Next, with ERNDL-1176: one window per target shared by readers' ends. Measured
-  (`test/host/list-cost.test.ts`): a write in front, a touch or a rename of a loaded row costs no run, one keyed lookup
+  (`test/host/lists/list-cost.test.ts`): a write in front, a touch or a rename of a loaded row costs no run, one keyed lookup
   and one row at 50, 500 and 1,000 loaded rows (the pages ran 52 to 502 rows); a delete or a row of another bucket
   nothing. Review round 2 (Opus, Astra, Fable) added, each with its reproduction as a test: a `more` waits for a run
   that takes its request (a commit's adoption overtaking the load, a held table, a binding change carry it on); a warm
@@ -3868,16 +3871,16 @@ From `research/chord-on-durable-objects.md`, adopted for the Chord v2 kernel bec
   joined text or a shared declaration's mutated name); the kept end and the requests it served are one checkpoint taken
   once the rows are shown; a `more` asked of a pending window is its first run's; a `more` on a failed list with an end
   still asks; refused arguments reject waiting calls; a closed window's queued `more` keeps nothing. Round 6: a request
-  belongs to the read it was asked of (`host/list-requests.ts`): a window of the same read takes it over, a window of
+  belongs to the read it was asked of (`host/lists/list-requests.ts`): a window of the same read takes it over, a window of
   another read drops it, one asked while the provider restarts is the successor's; refused arguments keep it for the
   same read; a window that shows everything takes it when it shows its rows. Round 7 (main session for the owner, D61
   and D70, 2026-11-28; the rule "no O(n) walk where an index or a keyed read exists"): a followed commit touches only
-  the rows it changed (`store/window-rows.ts`). The window keeps its rows by order, key and pair; a commit's change is
+  the rows it changed (`store/windows/window-rows.ts`). The window keeps its rows by order, key and pair; a commit's change is
   splices found by key and placed by binary search; the splices alone change the adopted rows, the commit index's keys,
   the decoded rows and the frame (splice ops; a row replaced where it stands as its own diff). The one O(n) term: one
   flat copy of the run's row array and of the value's rows per list and committed batch (the value is a JSON array
   readers keep; removing it would change the API). A commit group's later steps read the group's changes laid over the
-  rows before it, kept by the backend transaction (no undo). The window's progress is its own class (`store/window.ts`)
+  rows before it, kept by the backend transaction (no undo). The window's progress is its own class (`store/windows/window.ts`)
   beside `Read`. A window's keyed lookup has its limit in the statement's text and no order (a bound `LIMIT ?` made
   SQLite compile it at every run, about 10 µs more a lookup; see "A bound limit is `LIMIT +?`"). Round 8 (review round 7): the keys an adopted splice took out are unfiled by
   delta unless a view still kept has them (a group's later whole step had left them filed under a closed read); a host
@@ -3918,7 +3921,7 @@ From `research/chord-on-durable-objects.md`, adopted for the Chord v2 kernel bec
   no `ANALYZE`). That is the comparison D83 asked for, not a replay of the bare `LIMIT ?`: SQLite looks at a bound
   limit when it compiles, but a bare `?` bound a JS number (a REAL) does not plan as the integer literal does (Astra,
   review round 1); the store binds numbers.
-  Guarded per read kind by a test counting compiles (`test/sqlite/helpers.ts`' `compileCounting`, where node:sqlite
+  Guarded per read kind by a test counting compiles (`test/sqlite/fake-durable-object-storage.ts`' `compileCounting`, where node:sqlite
   has `setAuthorizer`).
 - **The commit index files only the keys that come or go (owner, 2026-11-26; ERNDL-1176 step 4 and its review by Opus,
   Astra and Fable):** a read's run is filed by walking only its key sets that changed (a set kept again, the same
@@ -4018,7 +4021,7 @@ From `research/chord-on-durable-objects.md`, adopted for the Chord v2 kernel bec
   of the over form goes through that cleanup, also a superseded attachment's that settles late and the current one's
   at the attempt's end. The runtime's `detach` runs outside any batch. Attachments are counted
   (`chord.follow.attaches`, by reason `value` or `retry`). (Review rounds 1 to 7: Opus, Astra, Fable.)
-  **Built as an attach of its own** (`host/follow-over.ts`; main session, 2026-11-27, decision 140, reversible, from
+  **Built as an attach of its own** (`host/object/follow/follow-over.ts`; main session, 2026-11-27, decision 140, reversible, from
   Fable's review): to `FollowSource` the form over a changing source is one attachment, so a plain follow pays nothing for
   it; its one new rule: a `failed` call fails the member until the next value, which replaces it whole (Durable
   never sends one: it ends its observer). `self.follow(attach)` keeps R4 otherwise.
@@ -4031,14 +4034,14 @@ From `research/chord-on-durable-objects.md`, adopted for the Chord v2 kernel bec
   takes the attachment apart and keeps `detach` alone, called on its own (also at a plain follow's end, which called it
   as a method of its state); `FollowAttachment.detach` is `readonly detach: (this: void) => void`, so "called without
   a receiver" is part of its type for functions and object literals (every known runtime passes an arrow: Durable's
-  observations, p3's things and transcript, the follow over a changing source, `node/app/folder-views.ts`, p2's
+  observations, p3's things and transcript, the follow over a changing source, `node/app/files/folder-views.ts`, p2's
   runtime; a class method reading `this` would still type-check, so a runtime binds it). The runtime must not keep it
   either: Durable's `observeConversation()` and `observeTaskGraph()` kept each observer's first revision because
   `observe()` held it in a local its `create` callback set, and every closure made in that scope (the guard's error
   report, and `create`, which the release closure's scope kept) kept the scope for the observer's life. `attach` now
   hands the first revision back, so no scope holds it; the mounts always kept only each observer's latest revision.
   The release is also built in a method of its own, so an observer no longer keeps the attachment's context and
-  `create` either. GC tests fail on each old closure (`test/host/follow.test.ts` "GC"; Durable's
+  `create` either. GC tests fail on each old closure (`test/host/object/follow/follow.test.ts` "GC"; Durable's
   `harness-observers.test.ts`, values and contexts; p3's transcript worker test). Review round 1 (Astra) also fixed,
   at the same handover: a reader that reused a mount while its window was read put it back after its last observer let
   it go, missing the publications since (the mount is now looked up after the read), and the transcript follower kept
@@ -4339,7 +4342,7 @@ From `research/chord-on-durable-objects.md`, adopted for the Chord v2 kernel bec
   `ChordObject.resolveQuery`, `Attempt.resolveQuery` through every facade), not by the thrown error's code: a provider
   that failed with Chord's own `not_ready` (a native read before it opened) fails a re-read; `page` and a first open
   still throw the same errors (`NamedQueryHandle.provided` unwraps the resolution). A list through a facade keeps its end by the
-  facade's path (provider, member, name). Bench `test/bench/query-facade.ts` (`benchmarks.md`, "A facade over named
+  facade's path (provider, member, name). Bench `test/bench/queries/query-facade.ts` (`benchmarks.md`, "A facade over named
   queries").
 
 - **A worker says what it runs; the rollout decides at its turn (ERNDL-1296, closes ERNDL-1196; decided by the main

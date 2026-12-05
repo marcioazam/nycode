@@ -1,0 +1,14 @@
+packages/chord/src/remote/provider.ts	packages/chord/src/remote/provider/provider.ts
+packages/chord/test/remote/provider.test.ts	packages/chord/test/remote/provider/provider.test.ts
+packages/chord/src/remote/hold.ts	packages/chord/src/remote/provider/hold.ts
+packages/chord/test/remote/hold.test.ts	packages/chord/test/remote/provider/hold.test.ts
+packages/chord/src/remote/relay.ts	packages/chord/src/remote/provider/relay.ts
+packages/chord/test/remote/relay.test.ts	packages/chord/test/remote/provider/relay.test.ts
+packages/chord/src/remote/calls.ts	packages/chord/src/remote/provider/calls.ts
+packages/chord/test/remote/calls.test.ts	packages/chord/test/remote/provider/calls.test.ts
+packages/chord/src/remote/consumer.ts	packages/chord/src/remote/consumer/consumer.ts
+packages/chord/test/remote/consumer.test.ts	packages/chord/test/remote/consumer/consumer.test.ts
+packages/chord/src/remote/remote-object.ts	packages/chord/src/remote/consumer/remote-object.ts
+packages/chord/test/remote/remote-object.test.ts	packages/chord/test/remote/consumer/remote-object.test.ts
+packages/chord/src/remote/replica.ts	packages/chord/src/remote/consumer/replica.ts
+packages/chord/test/remote/replica.test.ts	packages/chord/test/remote/consumer/replica.test.ts

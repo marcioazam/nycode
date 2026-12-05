@@ -7,6 +7,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
+import { atomicWriteFileSync } from "../../fs/atomic-write.ts";
 import {
 	type CrossSessionAckStatus,
 	type CrossSessionFrame,
@@ -17,6 +18,9 @@ import {
 	type SessionAgentMetadata,
 } from "./protocol.ts";
 import { currentUid, ensurePeerToken, ensureSecureSocketDir, verifyPeerToken } from "./socket-dir.ts";
+
+/** Maximum bytes buffered per UDS peer before the connection is dropped. */
+export const MAX_FRAME_BYTES = 1024 * 1024;
 
 export interface InboundCrossSessionMessage {
 	id: string;
@@ -42,7 +46,7 @@ interface IdleWaiter {
 	timer: ReturnType<typeof setTimeout>;
 }
 
-function safeSessionFileStem(sessionId: string): string {
+export function safeSessionFileStem(sessionId: string): string {
 	const cleaned = sessionId.replace(/[^A-Za-z0-9._-]+/g, "_");
 	if (cleaned.length === 0 || cleaned === "." || cleaned === "..") {
 		throw new Error(`Invalid sessionId: "${sessionId}"`);
@@ -93,10 +97,15 @@ export class CrossSessionServer {
 		const uid = currentUid();
 		this.peerToken = ensurePeerToken(this.socketDir, uid);
 
-		// Remove stale socket file if it belongs to us and is not a symlink.
-		if (fs.existsSync(this.socketPath)) {
-			const st = fs.lstatSync(this.socketPath);
-			if (st.isSymbolicLink() || st.uid !== uid) {
+		// Remove stale socket file if it belongs to us and is not a symlink (lstat catches dangling symlinks).
+		let existing: fs.Stats | undefined;
+		try {
+			existing = fs.lstatSync(this.socketPath);
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+		}
+		if (existing) {
+			if (existing.isSymbolicLink() || existing.uid !== uid) {
 				throw new Error(`Refusing to replace untrusted socket path "${this.socketPath}"`);
 			}
 			fs.unlinkSync(this.socketPath);
@@ -162,10 +171,15 @@ export class CrossSessionServer {
 			crossSessionInbound: this.inboundPolicy,
 			updatedAt: Date.now(),
 		};
-		const tmp = `${this.metaPath}.${process.pid}.tmp`;
-		fs.writeFileSync(tmp, `${JSON.stringify(meta, null, 2)}\n`, { mode: 0o600 });
-		fs.renameSync(tmp, this.metaPath);
-		fs.chmodSync(this.metaPath, 0o600);
+		try {
+			const existing = fs.lstatSync(this.metaPath);
+			if (existing.isSymbolicLink()) {
+				throw new Error(`Refusing to overwrite symlinked metadata path "${this.metaPath}"`);
+			}
+		} catch (err) {
+			if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+		}
+		atomicWriteFileSync(this.metaPath, `${JSON.stringify(meta, null, 2)}\n`, { mode: 0o600 });
 	}
 
 	private registerIdleWaiter(socket: net.Socket, id: string, maxWaitMs: number): void {
@@ -195,12 +209,19 @@ export class CrossSessionServer {
 	private handleConnection(socket: net.Socket): void {
 		this.sockets.add(socket);
 		socket.once("close", () => this.sockets.delete(socket));
+		socket.on("error", () => {
+			socket.destroy();
+		});
 		let buffer = "";
 		let peer: { fromSessionId: string; fromName?: string; cwd: string } | undefined;
 
 		socket.setEncoding("utf-8");
 		socket.on("data", (chunk: string) => {
 			buffer += chunk;
+			if (Buffer.byteLength(buffer, "utf-8") > MAX_FRAME_BYTES) {
+				socket.destroy();
+				return;
+			}
 			while (true) {
 				const nl = buffer.indexOf("\n");
 				if (nl === -1) break;
@@ -218,7 +239,11 @@ export class CrossSessionServer {
 						socket.destroy();
 						return;
 					}
-					peer = { fromSessionId: frame.fromSessionId, fromName: frame.fromName, cwd: frame.cwd };
+					peer = {
+						fromSessionId: frame.fromSessionId,
+						...(frame.fromName !== undefined ? { fromName: frame.fromName } : {}),
+						cwd: frame.cwd,
+					};
 					continue;
 				}
 
@@ -240,7 +265,7 @@ export class CrossSessionServer {
 							{
 								id: frame.id,
 								fromSessionId: peer.fromSessionId,
-								fromName: peer.fromName,
+								...(peer.fromName !== undefined ? { fromName: peer.fromName } : {}),
 								cwd: peer.cwd,
 								text: frame.text,
 							},
@@ -292,6 +317,7 @@ export class CrossSessionServer {
 
 export function listActiveAgents(socketDir: string, expectedUid: number = currentUid()): SessionAgentMetadata[] {
 	ensureSecureSocketDir(socketDir, expectedUid);
+	const resolvedDir = path.resolve(socketDir);
 	const agents: SessionAgentMetadata[] = [];
 	for (const entry of fs.readdirSync(socketDir)) {
 		if (!entry.endsWith(".meta.json")) continue;
@@ -301,8 +327,12 @@ export function listActiveAgents(socketDir: string, expectedUid: number = curren
 			if (stat.isSymbolicLink() || stat.uid !== expectedUid) continue;
 			const meta = JSON.parse(fs.readFileSync(full, "utf-8")) as SessionAgentMetadata;
 			if (!meta || typeof meta.sessionId !== "string" || typeof meta.socketPath !== "string") continue;
-			if (!isPidAlive(meta.pid) || !fs.existsSync(meta.socketPath)) continue;
-			agents.push(meta);
+			if (!isPidAlive(meta.pid)) continue;
+			const resolvedSock = path.resolve(meta.socketPath);
+			if (path.dirname(resolvedSock) !== resolvedDir || !path.basename(resolvedSock).endsWith(".sock")) continue;
+			const sockStat = fs.lstatSync(resolvedSock);
+			if (sockStat.isSymbolicLink() || !sockStat.isSocket() || sockStat.uid !== expectedUid) continue;
+			agents.push({ ...meta, socketPath: resolvedSock });
 		} catch {
 			// Skip unreadable or stale metadata files.
 		}
@@ -317,30 +347,52 @@ function sendFrameAndAwaitAck(
 	expectedId: string,
 	timeoutMs: number,
 	waitForStatus?: CrossSessionAckStatus,
+	signal?: AbortSignal,
 ): Promise<Extract<CrossSessionFrame, { kind: "ack" }>> {
+	if (signal?.aborted) {
+		return Promise.reject(
+			signal.reason instanceof Error ? signal.reason : new Error("Cross-session request aborted"),
+		);
+	}
 	return new Promise((resolve, reject) => {
 		const socket = net.createConnection(socketPath);
 		let buffer = "";
 		let settled = false;
 
-		const finish = (err?: Error, ack?: Extract<CrossSessionFrame, { kind: "ack" }>) => {
-			if (settled) return;
-			settled = true;
+		const cleanup = () => {
 			clearTimeout(timer);
+			signal?.removeEventListener("abort", onAbort);
 			socket.destroy();
-			if (err) reject(err);
-			else resolve(ack!);
 		};
 
+		const fail = (err: Error) => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			reject(err);
+		};
+
+		const succeed = (ack: Extract<CrossSessionFrame, { kind: "ack" }>) => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			resolve(ack);
+		};
+
+		const onAbort = () => {
+			fail(signal?.reason instanceof Error ? signal.reason : new Error("Cross-session request aborted"));
+		};
+		signal?.addEventListener("abort", onAbort, { once: true });
+
 		const timer = setTimeout(() => {
-			finish(new Error(`Cross-session request timed out after ${timeoutMs} ms`));
+			fail(new Error(`Cross-session request timed out after ${timeoutMs} ms`));
 		}, timeoutMs);
 		timer.unref?.();
 
 		socket.setEncoding("utf-8");
-		socket.once("error", (err) => finish(err));
+		socket.once("error", (err) => fail(err));
 		socket.once("close", () => {
-			if (!settled) finish(new Error("Peer closed cross-session socket before acknowledging"));
+			if (!settled) fail(new Error("Peer closed cross-session socket before acknowledging"));
 		});
 		socket.once("connect", () => {
 			socket.write(encodeFrame(hello));
@@ -348,6 +400,10 @@ function sendFrameAndAwaitAck(
 		});
 		socket.on("data", (chunk: string) => {
 			buffer += chunk;
+			if (Buffer.byteLength(buffer, "utf-8") > MAX_FRAME_BYTES) {
+				fail(new Error("Cross-session response exceeded maximum frame size"));
+				return;
+			}
 			while (true) {
 				const nl = buffer.indexOf("\n");
 				if (nl === -1) break;
@@ -359,7 +415,7 @@ function sendFrameAndAwaitAck(
 					if (waitForStatus && frame.status !== waitForStatus && frame.status !== "refused") {
 						continue;
 					}
-					finish(undefined, frame);
+					succeed(frame);
 					return;
 				}
 			}
@@ -376,6 +432,7 @@ export async function sendCrossSessionMessage(options: {
 	text: string;
 	notifyWhenIdle?: boolean;
 	timeoutMs?: number;
+	signal?: AbortSignal;
 }): Promise<Extract<CrossSessionFrame, { kind: "ack" }>> {
 	const token = ensurePeerToken(options.socketDir);
 	const agents = listActiveAgents(options.socketDir);
@@ -383,6 +440,8 @@ export async function sendCrossSessionMessage(options: {
 	if (!target) {
 		throw new Error(`No active agent found for "${options.targetSessionId}"`);
 	}
+	const rawTimeout =
+		options.timeoutMs !== undefined && Number.isFinite(options.timeoutMs) ? options.timeoutMs : 10_000;
 	const id = crypto.randomUUID();
 	return sendFrameAndAwaitAck(
 		target.socketPath,
@@ -400,7 +459,9 @@ export async function sendCrossSessionMessage(options: {
 			...(options.notifyWhenIdle ? { notifyWhenIdle: true } : {}),
 		},
 		id,
-		options.timeoutMs ?? 10_000,
+		Math.max(1, Math.floor(rawTimeout)),
+		undefined,
+		options.signal,
 	);
 }
 
@@ -411,6 +472,7 @@ export async function subscribeUntilIdle(options: {
 	fromName?: string;
 	cwd: string;
 	maxWaitMs?: number;
+	signal?: AbortSignal;
 }): Promise<Extract<CrossSessionFrame, { kind: "ack" }>> {
 	const token = ensurePeerToken(options.socketDir);
 	const agents = listActiveAgents(options.socketDir);
@@ -418,7 +480,9 @@ export async function subscribeUntilIdle(options: {
 	if (!target) {
 		throw new Error(`No active agent found for "${options.targetSessionId}"`);
 	}
-	const maxWaitMs = Math.max(1, Math.min(Math.floor(options.maxWaitMs ?? MAX_NOTIFY_IDLE_MS), MAX_NOTIFY_IDLE_MS));
+	const rawWait =
+		options.maxWaitMs !== undefined && Number.isFinite(options.maxWaitMs) ? options.maxWaitMs : MAX_NOTIFY_IDLE_MS;
+	const maxWaitMs = Math.max(1, Math.min(Math.floor(rawWait), MAX_NOTIFY_IDLE_MS));
 	const id = crypto.randomUUID();
 	return sendFrameAndAwaitAck(
 		target.socketPath,
@@ -437,5 +501,6 @@ export async function subscribeUntilIdle(options: {
 		id,
 		maxWaitMs + 5_000,
 		"idle",
+		options.signal,
 	);
 }

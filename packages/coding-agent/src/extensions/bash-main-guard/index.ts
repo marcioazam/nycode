@@ -8,9 +8,9 @@
  */
 
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { resolveNycodeSettings } from "../../core/settings-nycode.ts";
+import { resolveNycodeSettings } from "../../core/settings/settings-nycode.ts";
 import { isMainInteractive } from "../_shared/ui/main-session.ts";
-import { SLEEP_LIMIT_S, waitsInForeground } from "./espera.ts";
+import { SLEEP_LIMIT_S, waitsInForeground } from "./foreground-wait.ts";
 
 /** `run wait` limit of the main interactive session, in seconds. */
 export const MAIN_WAIT_S = 30;

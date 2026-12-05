@@ -6,6 +6,7 @@ import * as childProcess from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { sharedSlot } from "../../_shared/seams/shared-slot.ts";
 import { subagentDepth } from "../nesting/index.ts";
 import { backgroundRun, cancelBackgroundRun } from "./background.ts";
 import { detachAll, hasForeground } from "./detach.ts";
@@ -29,7 +30,11 @@ import {
 	type StopOutcome,
 } from "./types.ts";
 
-const SOURCE_SLOT = Symbol.for("nycode.fleet.source");
+interface SourceBox {
+	deps: FleetSourceDeps;
+	source: FleetSource;
+}
+const sourceSlot = sharedSlot<SourceBox>("fleet.source");
 const KILL_GRACE_MS = 5000;
 const POLL_MS = 1000;
 const DEBOUNCE_MS = 100;
@@ -129,7 +134,7 @@ export function sendEnabled(): boolean {
 const SEND_MAX_CHARS = 4000;
 const SEND_PER_RUN = 20;
 const SEND_PER_PROCESS = 60;
-const SENT_SLOT = Symbol.for("nycode.fleet.send-count");
+const sentSlot = sharedSlot<{ n: number }>("fleet.send-count");
 
 /** Who the child is told the text comes from: never the user. */
 function senderLabel(dir: string): string {
@@ -139,7 +144,7 @@ function senderLabel(dir: string): string {
 }
 
 function resumeWithLabel(rec: RunRecord, text: string): boolean {
-	const box = (globalThis as Record<symbol, { deps: FleetSourceDeps } | undefined>)[SOURCE_SLOT];
+	const box = sourceSlot.get();
 	return rec.depth === 1 && rec.background && box !== undefined && box.deps.resume(rec.id, text, false);
 }
 
@@ -156,9 +161,8 @@ export function sendFromLead(id: string, text: string, afterAppend?: () => void)
 	const rec = dir ? readRecord(dir, id) : undefined;
 	if (!dir || !rec) return "unknown";
 	if (rec.ownerPid !== process.pid) return "not-owned";
-	const holder = globalThis as Record<symbol, { n: number } | undefined>;
-	const sent = holder[SENT_SLOT] ?? { n: 0 };
-	holder[SENT_SLOT] = sent;
+	const sent = sentSlot.get() ?? { n: 0 };
+	sentSlot.set(sent);
 	if (sent.n >= SEND_PER_PROCESS) return "process-limit";
 	if (readInbox(dir, id, 0).items.length >= SEND_PER_RUN) return "run-limit";
 	const labelled = `${senderLabel(dir)}${body}`;
@@ -202,6 +206,7 @@ function tryWatch(): void {
 	if (watcher || !dir) return;
 	try {
 		const w = fs.watch(dir, fire);
+		w.unref?.();
 		w.on("error", () => {
 			w.close();
 			if (watcher === w) watcher = undefined;
@@ -284,20 +289,29 @@ export function createFleetSource(deps: FleetSourceDeps): FleetSource {
 
 /** Memoised on globalThis so /reload keeps one source; the newest deps win. */
 export function getFleetSource(deps: FleetSourceDeps): FleetSource {
-	const holder = globalThis as Record<symbol, { deps: FleetSourceDeps; source: FleetSource } | undefined>;
-	const existing = holder[SOURCE_SLOT];
+	const existing = sourceSlot.get();
 	if (existing) {
 		existing.deps = deps;
 		return existing.source;
 	}
-	const box = { deps, source: undefined as unknown as FleetSource };
-	box.source = createFleetSource({ resume: (id, text) => box.deps.resume(id, text) });
-	holder[SOURCE_SLOT] = box;
-	return box.source;
+	let currentDeps = deps;
+	const source = createFleetSource({
+		resume: (id, text, fromUser) => currentDeps.resume(id, text, fromUser),
+	});
+	sourceSlot.set({
+		get deps() {
+			return currentDeps;
+		},
+		set deps(next: FleetSourceDeps) {
+			currentDeps = next;
+		},
+		source,
+	});
+	return source;
 }
 
 export function fleetSourceForUi(): FleetSource {
-	const box = (globalThis as Record<symbol, { source: FleetSource } | undefined>)[SOURCE_SLOT];
+	const box = sourceSlot.get();
 	if (!box) throw new Error("fleet source not created yet (session_start at depth 0 creates it)");
 	return box.source;
 }

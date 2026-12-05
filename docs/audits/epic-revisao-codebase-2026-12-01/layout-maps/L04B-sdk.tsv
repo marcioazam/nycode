@@ -1,0 +1,14 @@
+packages/coding-agent/examples/sdk/01-minimal.ts	packages/coding-agent/examples/sdk/01-session-inputs/01-minimal.ts
+packages/coding-agent/examples/sdk/02-custom-model.ts	packages/coding-agent/examples/sdk/01-session-inputs/02-custom-model.ts
+packages/coding-agent/examples/sdk/03-custom-prompt.ts	packages/coding-agent/examples/sdk/01-session-inputs/03-custom-prompt.ts
+packages/coding-agent/examples/sdk/04-skills.ts	packages/coding-agent/examples/sdk/01-session-inputs/04-skills.ts
+packages/coding-agent/examples/sdk/05-tools.ts	packages/coding-agent/examples/sdk/01-session-inputs/05-tools.ts
+packages/coding-agent/examples/sdk/06-extensions.ts	packages/coding-agent/examples/sdk/01-session-inputs/06-extensions.ts
+packages/coding-agent/examples/sdk/07-context-files.ts	packages/coding-agent/examples/sdk/01-session-inputs/07-context-files.ts
+packages/coding-agent/examples/sdk/08-prompt-templates.ts	packages/coding-agent/examples/sdk/02-services-and-runtime/08-prompt-templates.ts
+packages/coding-agent/examples/sdk/09-api-keys-and-oauth.ts	packages/coding-agent/examples/sdk/02-services-and-runtime/09-api-keys-and-oauth.ts
+packages/coding-agent/examples/sdk/10-settings.ts	packages/coding-agent/examples/sdk/02-services-and-runtime/10-settings.ts
+packages/coding-agent/examples/sdk/11-sessions.ts	packages/coding-agent/examples/sdk/02-services-and-runtime/11-sessions.ts
+packages/coding-agent/examples/sdk/12-full-control.ts	packages/coding-agent/examples/sdk/02-services-and-runtime/12-full-control.ts
+packages/coding-agent/examples/sdk/13-session-runtime.ts	packages/coding-agent/examples/sdk/02-services-and-runtime/13-session-runtime.ts
+packages/coding-agent/examples/sdk/14-codemode-mcp.ts	packages/coding-agent/examples/sdk/02-services-and-runtime/14-codemode-mcp.ts

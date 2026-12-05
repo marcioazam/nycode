@@ -25,8 +25,9 @@ function signatureTypeOf(signature: string): string {
 
 /** Stores `signature` in `thinkingSignature` without losing its type. */
 export function packThinkingSignature(signature: string, signatureType?: string): string {
-	if (!signatureType || signatureType === signatureTypeOf(signature)) return signature;
-	return `${signatureType}${TYPE_SEPARATOR}${signature}`;
+	const resolvedType = signatureType || signatureTypeOf(signature);
+	if (!signature.includes(TYPE_SEPARATOR) && resolvedType === signatureTypeOf(signature)) return signature;
+	return `${resolvedType}${TYPE_SEPARATOR}${signature}`;
 }
 
 /** Inverse of `packThinkingSignature`. */

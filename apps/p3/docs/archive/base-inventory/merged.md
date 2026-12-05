@@ -90,7 +90,7 @@ is missing), **DECIDED** (owner decision today). Coverage counts are the reports
    layers on top (`apps/p2/plugins/subagents/contract.worker.ts` `resolveTools`). This replaces Sol's six per-part
    registries with offer/filter/chain/wrap [S F4/G01] and Opus's single `Limits` registry [O Tier 2 item 6], and agrees
    with Astra's B05/B06 roles. Built-in Durable tasks (generation, tool, compaction) cannot be wrapped by installing an
-   extension (`packages/durable/src/harness/registry.ts:7-33`); their hooks are the seam [S G01 caveat].
+   extension (`packages/durable/src/harness/extensions/registry.ts:7-33`); their hooks are the seam [S G01 caveat].
 
 5. **Model providers and environments as contributions** (NEEDED). Durable takes one `models` and one `env` function
    (`HarnessOptions`); p3 composes them from plugin contributions (several providers, a virtual router; several

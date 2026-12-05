@@ -19,13 +19,31 @@ export type State = "running" | "done" | "failed" | "partial";
 
 const safeLine = (text: string): string => sanitizarTextoPlano(text).replace(/\s+/g, " ").trim();
 
-function sanitizeValue(value: unknown): unknown {
+function sanitizeArgs(value: unknown, seen = new WeakSet<object>()): Record<string, unknown> {
+	if (!value || typeof value !== "object" || Array.isArray(value) || seen.has(value)) return {};
+	seen.add(value);
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(value)) {
+		Object.defineProperty(out, sanitizarTextoPlano(k), {
+			value: sanitizeValue(v, seen),
+			enumerable: true,
+			writable: true,
+			configurable: true,
+		});
+	}
+	return out;
+}
+
+function sanitizeValue(value: unknown, seen = new WeakSet<object>()): unknown {
 	if (typeof value === "string") return sanitizarTextoPlano(value);
-	if (Array.isArray(value)) return value.map(sanitizeValue);
+	if (Array.isArray(value)) {
+		if (seen.has(value)) return "[circular]";
+		seen.add(value);
+		return value.map((item) => sanitizeValue(item, seen));
+	}
 	if (value && typeof value === "object") {
-		const out: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value)) out[sanitizarTextoPlano(k)] = sanitizeValue(v);
-		return out;
+		if (seen.has(value)) return "[circular]";
+		return sanitizeArgs(value, seen);
 	}
 	return value;
 }
@@ -64,7 +82,7 @@ function runningDetail(t: T, r: SingleResult): string {
 	const items = getDisplayItems(r.messages);
 	const last = items.findLast((i) => i.type === "toolCall");
 	if (!last) return t.fg("muted", items.length ? "working…" : "starting…");
-	const { verb, arg } = toolParts(sanitizarTextoPlano(last.name), sanitizeValue(last.args) as Record<string, unknown>);
+	const { verb, arg } = toolParts(sanitizarTextoPlano(last.name), sanitizeArgs(last.args));
 	const safeVerb = safeLine(verb);
 	const safeArg = safeLine(arg);
 	return t.fg("accent", safeVerb) + t.fg("dim", clip(` ${safeArg}`, LINE_MAX - safeVerb.length));
@@ -91,7 +109,7 @@ function addToolList(container: Container, r: SingleResult, t: T): void {
 		if (item.type === "toolCall")
 			container.addChild(
 				new Text(
-					`${t.fg("muted", "⎿")} ${formatToolCall(sanitizarTextoPlano(item.name), sanitizeValue(item.args) as Record<string, unknown>, safeFg)}`,
+					`${t.fg("muted", "⎿")} ${formatToolCall(sanitizarTextoPlano(item.name), sanitizeArgs(item.args), safeFg)}`,
 					0,
 					0,
 				),
@@ -192,7 +210,14 @@ function totals(entries: Entry[]): string {
 
 function totalUsage(entries: Entry[]): string {
 	const sum = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 0 };
-	for (const { r } of entries) for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += r.usage[k];
+	for (const { r } of entries) {
+		sum.input += r.usage.input;
+		sum.output += r.usage.output;
+		sum.cacheRead += r.usage.cacheRead;
+		sum.cacheWrite += r.usage.cacheWrite;
+		sum.cost += r.usage.cost;
+		sum.turns += r.usage.turns;
+	}
 	return formatUsageStats(sum);
 }
 

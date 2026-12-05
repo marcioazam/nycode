@@ -6,7 +6,6 @@
  * deferred exposure (`tool_search`) or DuckDuckGo fallback under NYCODE_KEEP_WEB_SEARCH=1.
  */
 
-import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
 import type { LookupFunction } from "node:net";
 import { TextDecoder } from "node:util";
@@ -14,12 +13,14 @@ import type { AgentToolResult } from "@nycode/agent-core";
 import type { Usage } from "@nycode/ai";
 import { type Static, Type } from "typebox";
 import { getAgentDir } from "../../config.ts";
-import { ByteLruCache, DEFAULT_BYTE_LRU_MAX_BYTES } from "../../core/byte-lru-cache.ts";
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
-import { experimentalEnabled, resolveNycodeSettings } from "../../core/settings-nycode.ts";
+import { isPrivateAddress, pinnedLookup } from "../../core/http/ip-address-ranges.ts";
+import { experimentalEnabled, resolveNycodeSettings } from "../../core/settings/settings-nycode.ts";
+import { ByteLruCache, DEFAULT_BYTE_LRU_MAX_BYTES } from "../../core/web/byte-lru-cache.ts";
 import { ACCEPT_MARKDOWN, escapeUntrustedFence, extractDocument, isBinaryBody } from "../../core/web/extract.ts";
 import { DEFAULT_SLICE_CHARS, pageCacheDir, readPage, slicePage, writePage } from "../../core/web/page-cache.ts";
-import { neutralizeSystemReminderTags } from "../../utils/sanitize-invisible.ts";
+import { isOfflineModeEnabled } from "../../management-http/offline-mode.ts";
+import { neutralizeSystemReminderTags } from "../../text/sanitize-invisible.ts";
 import { resolveSmallFastModel } from "../_shared/model/fast-model.ts";
 import { type CompletionRegistry, completeText } from "../_shared/model/model-complete.ts";
 import { parseNumericEnv } from "../_shared/util/values.ts";
@@ -97,72 +98,6 @@ function capFetchChars(text: string): string {
 	return text.length > MAX_FETCH_CHARS
 		? `${text.slice(0, MAX_FETCH_CHARS)}\n[truncated ${text.length - MAX_FETCH_CHARS} chars]`
 		: text;
-}
-
-/**
- * IPv4-mapped (::ffff:...) and NAT64 (64:ff9b::...) forms embed an IPv4 in the low 32 bits,
- * in either dotted-decimal or hex; the WHATWG URL parser normalizes literals to the hex form.
- */
-function embeddedIpv4(addr: string): string | null {
-	const dotted = /^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(addr);
-	if (dotted) return dotted[1];
-	const hex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(addr);
-	if (!hex) return null;
-	const hi = Number.parseInt(hex[1], 16);
-	const lo = Number.parseInt(hex[2], 16);
-	return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
-}
-
-function isPrivateIpv6(addr: string): boolean {
-	const embedded = embeddedIpv4(addr);
-	if (embedded) return isPrivateAddress(embedded);
-	if (addr === "::1" || addr === "::") return true;
-	if (/^fe[89ab]/.test(addr)) return true; // link-local fe80::/10
-	if (/^fe[cdef]/.test(addr)) return true; // site-local fec0::/10, deprecated but still routed
-	if (addr.startsWith("ff")) return true; // multicast ff00::/8
-	return /^f[cd]/.test(addr); // unique local fc00::/7
-}
-
-function isPrivateIpv4(addr: string): boolean {
-	const parts = addr.split(".").map(Number);
-	if (parts.length !== 4 || parts.some((p) => Number.isNaN(p) || p < 0 || p > 255)) return true;
-	return isReservedIpv4(parts);
-}
-
-/** True when the four parsed octets fall in a loopback, private, link-local, CGNAT or other non-public range. */
-function isReservedIpv4(parts: number[]): boolean {
-	const [a, b] = parts;
-	if (a === 0 || a === 10 || a === 127) return true;
-	if (a === 169 && b === 254) return true;
-	if (a === 172 && b >= 16 && b <= 31) return true;
-	if (a === 192 && b === 168) return true;
-	if (a === 192 && b === 0 && parts[2] === 0) return true; // protocol assignments 192.0.0/24
-	if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking 198.18/15
-	if (a >= 224) return true; // multicast 224/4, reserved 240/4, broadcast 255.255.255.255
-	return a === 100 && b >= 64 && b <= 127;
-}
-
-/** SSRF guard: true for loopback, RFC1918, link-local, CGNAT, and private IPv6 ranges. Fails closed on unparseable input. */
-export function isPrivateAddress(ip: string): boolean {
-	const addr = ip
-		.toLowerCase()
-		.replace(/^\[|\]$/g, "")
-		.split("%")[0];
-	return addr.includes(":") ? isPrivateIpv6(addr) : isPrivateIpv4(addr);
-}
-
-/** A lookup that always yields `addresses`, so the socket cannot resolve the host again. */
-export function pinnedLookup(addresses: LookupAddress[]): LookupFunction {
-	return (_hostname, options, callback) => {
-		const cb = (typeof options === "function" ? options : callback) as (
-			err: Error | null,
-			address: unknown,
-			family?: number,
-		) => void;
-		if (typeof options !== "function" && options.all) return cb(null, addresses);
-		const [first] = addresses;
-		cb(null, first.address, first.family);
-	};
 }
 
 /**
@@ -550,9 +485,7 @@ async function fetchPageV2(
 		details: {},
 		usage,
 	});
-	// The same reading of NYCODE_OFFLINE as main.ts and tools-manager.ts.
-	if (/^(1|true|yes)$/i.test(process.env.NYCODE_OFFLINE ?? ""))
-		return reply("web_fetch is off: NYCODE_OFFLINE is set.");
+	if (isOfflineModeEnabled()) return reply("web_fetch is off: NYCODE_OFFLINE is set.");
 	let dir: string | undefined;
 	try {
 		dir = pageCacheDir(getAgentDir());

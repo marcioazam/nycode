@@ -2,7 +2,9 @@
 import type { Context } from "@nycode/chord/context";
 import { withoutAbortSignal } from "@nycode/chord/context";
 import { SessionFailed } from "../errors.ts";
-import type { CommitResult, Seq, StorageWrite } from "../types.ts";
+import type { CommitResult } from "../session-types.ts";
+import type { StorageWrite } from "../storage/types.ts";
+import type { Seq } from "../types.ts";
 
 /** A part's own failure at publication: memory could not adopt it, or one of the Session's own observers threw. */
 export type PublishFailure = { readonly kind: "adoption" | "listener"; readonly error: unknown };

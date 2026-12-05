@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Requests That Wait · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="../index.html#today">&larr; Five Answers to One Question</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="states.html">Loading or Waiting &rarr;</a></nav>
+<section class="chapter" id="requests"><header class="opener"><div class="numeral">II</div><h2>Requests That Wait</h2><p class="lede">A reference is a request with a holder; it outlives every provider it meets.</p></header>
+<p class="dropcap">The first change is a separation the code makes only halfway today: between what a reference <strong>asks for</strong> and what
+currently <strong>answers</strong> it. When the notes view on W does <code>self.get(NoteStore, {})</code>, it asks for &quot;the NoteStore of this
+host, as the host, at contract version 3&quot;. Which object answers is a second question, and the answer can change: no
+object yet, an object activating, a live one, a failed one, none again after a reload, a new one after the next.</p>
+<h3 id="a-request-and-its-holder">A request and its holder</h3>
+<p>A <strong>request</strong> is the asking part: type (or registry), params, principal and the consumer&#39;s contract version. Every
+request has exactly one <strong>holder</strong>, which made it and is the only one that ends it.</p>
+<table>
+<thead>
+<tr>
+<th>Holder</th>
+<th>Made by</th>
+<th>Ends when</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>an attempt</td>
+<td><code>self.get</code>, <code>self.registry</code>, a keyed pin <code>ref.notes.at(key)</code></td>
+<td>the attempt ends (its object ended, or a reload replaced it)</td>
+</tr>
+<tr>
+<td>a call</td>
+<td><code>ctx.get</code></td>
+<td>the call settles</td>
+</tr>
+<tr>
+<td>outside code</td>
+<td><code>host.get</code>, <code>host.hold</code>, <code>host.registry</code></td>
+<td><code>release()</code>, or the getter gives up</td>
+</tr>
+<tr>
+<td>a peer host</td>
+<td>a <code>hold</code> arriving over a link</td>
+<td>the peer releases it, or its link or origin closes</td>
+</tr>
+<tr>
+<td>any of them</td>
+<td></td>
+<td>revocation of its principal; its own host closes</td>
+</tr>
+</tbody></table>
+<p>That list is the whole of how a request ends. <strong>A request never ends because its provider is missing, went away or
+does not fit.</strong> Today it does in two places: a <code>self.get</code> of a type nobody serves throws before the request exists,
+and a reload that removes a type sends <code>gone</code>. Both go.</p>
+<h3 id="the-address-decides-where">The address decides where</h3>
+<p>A request goes to one place, and the address decides which. For a <code>local</code> type, the place is this
+host. For a <code>remote</code> type, the consumer computes the address from the params with its own contract&#39;s
+<code>hostAddress</code> function (design §3; <code>placement</code> until 2026-10-29): <code>Notes { session: &quot;S1&quot; }</code> is placed on <code>Session { id: &quot;S1&quot; }</code>. If that is this host&#39;s
+address, the request goes here; otherwise over the route for that kind, or over the parent link.</p>
+<p>Until 2026-10-29 the code checked something else first: whether the type is registered here. A type placed on this host but not
+registered yet was sent over the parent link, which is wrong twice. Sol&#39;s example: the server has address <code>Server</code>,
+the catalog type is placed on <code>Server</code>, and no facet serves it yet. That code, <code>Placement.reference</code> (<code>host/placement.ts</code>, now <code>host/routing/destination.ts</code>), sent the server&#39;s
+own request over a parent link the server never had, and when the catalog plugin was installed later, nothing woke
+that request, because it was never registered as waiting here. The rename removed the first half; slice 7 builds the
+wait.</p>
+<figure class="fig wide"><svg viewBox="0 0 720 231" width="100%" role="img" aria-label="The destination by address. The destination follows from the address alone; only then is the provider found there checked." xmlns="http://www.w3.org/2000/svg" style="font-family:'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif;max-width:760px"><defs><marker id="f2m" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#7b7468"/></marker><marker id="f2a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b4472f"/></marker><marker id="f2b" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2e6a8a"/></marker></defs><text x="16" y="22" font-size="10" fill="#b4472f" text-anchor="start" font-weight="600" letter-spacing="2">WHERE</text><text x="16" y="144" font-size="10" fill="#7b7468" text-anchor="start" font-weight="600" letter-spacing="2">THEN</text><rect x="19" y="36" width="210" height="44" rx="4" fill="#fff" stroke="#b4472f" stroke-width="1.5"/><text x="124" y="55.3" font-size="11" fill="#2a2723" text-anchor="middle">the request's address</text><text x="124" y="69.3" font-size="9.5" fill="#7b7468" text-anchor="middle">from the consumer's own `hostAddress`</text><rect x="255" y="36" width="210" height="44" rx="4" fill="#fff" stroke="#c9bfae"/><text x="360" y="55.3" font-size="11" fill="#2a2723" text-anchor="middle">here</text><text x="360" y="69.3" font-size="9.5" fill="#7b7468" text-anchor="middle">a local type, or this host's address</text><rect x="491" y="36" width="210" height="44" rx="4" fill="#fff" stroke="#2e6a8a" stroke-width="1.5"/><text x="596" y="55.3" font-size="11" fill="#2a2723" text-anchor="middle">a route or the parent</text><text x="596" y="69.3" font-size="9.5" fill="#7b7468" text-anchor="middle">every other address</text><rect x="137" y="158" width="210" height="55" rx="4" fill="#fff" stroke="#c9bfae"/><text x="242" y="176.5" font-size="11" fill="#2a2723" text-anchor="middle">check the provider here</text><text x="242" y="190.5" font-size="9.5" fill="#7b7468" text-anchor="middle">served? fitting version? authorize,</text><text x="242" y="203" font-size="9.5" fill="#7b7468" text-anchor="middle">own host address</text><rect x="373" y="158" width="210" height="55" rx="4" fill="#fff" stroke="#2e6a8a" stroke-width="1.5"/><text x="478" y="176.5" font-size="11" fill="#2a2723" text-anchor="middle">hold over the path</text><text x="478" y="190.5" font-size="9.5" fill="#7b7468" text-anchor="middle">the provider host checks it the same</text><text x="478" y="203" font-size="9.5" fill="#7b7468" text-anchor="middle">way</text><path d="M229 58 L253 58" fill="none" stroke="#7b7468" marker-end="url(#f2m)"/><path d="M124 32 Q360 -12 596 32" fill="none" stroke="#7b7468" marker-end="url(#f2m)"/><path d="M360 80 L242 156" fill="none" stroke="#7b7468" marker-end="url(#f2m)"/><path d="M596 80 L478 156" fill="none" stroke="#7b7468" marker-end="url(#f2m)"/></svg><figcaption><span class="fignum">Figure 2.</span> The destination by address. The destination follows from the address alone; only then is the provider found there checked.</figcaption></figure>
+<p>The rule, from the reviews (Sol B1, Astra F1): the destination never depends on what is registered when the type names an
+address. A request placed here whose provider is missing is <strong>unbound here</strong>, waiting for the name. A version check
+compares the consumer with the provider actually selected, never with a same-name registration on the consumer&#39;s own
+host (today <code>#assertRoute</code> does that before choosing the destination, so worker W1 serving <code>Notes</code> v1 rejects a <code>Notes</code> v2 request
+placed on W2, which serves v2).</p>
+<p>Every <code>remote</code> type declares its <code>hostAddress</code> (owner, 2026-10-29, who also renamed <code>placement</code> to it). Until then
+<code>remote()</code> allowed leaving it out, a
+leftover of slice 3a, which built remote objects over one link before host kinds existed; such a type went &quot;here if
+served, otherwise the parent&quot;, which needed its own fallback and a re-placement when a tab that loads before it
+connects gets its first parent link (Opus, Sol). Opus and Fable proposed making it required; the owner agreed.</p>
+<h3 id="what-the-check-finds">What the check finds</h3>
+<p>Once placed, the provider found there is checked: served, a fitting version (the current one or an accepted older one,
+with the fingerprint computed from the provider&#39;s own history), <code>authorize</code>, and the provider&#39;s own host-address check.
+The request is then <strong>bound</strong> (to an object here, or to a hold over a path), or <strong>unbound</strong> with a reason:</p>
+<table>
+<thead>
+<tr>
+<th>The check finds</th>
+<th>The request</th>
+<th>Shows</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>a fitting provider</td>
+<td>bound</td>
+<td>its object&#39;s state</td>
+</tr>
+<tr>
+<td>this host has not published its facets yet</td>
+<td>unbound <code>unpublished</code></td>
+<td><code>loading</code></td>
+</tr>
+<tr>
+<td>nobody serves the name at its address</td>
+<td>unbound <code>not_served</code></td>
+<td><code>failed { waiting }</code></td>
+</tr>
+<tr>
+<td>no fitting version, a fingerprint that differs at the same version, a host address the provider computes elsewhere</td>
+<td>unbound <code>version</code></td>
+<td><code>failed { waiting }</code></td>
+</tr>
+<tr>
+<td>the registry is served, but its first <code>compose</code>, or the reader&#39;s version mapping, threw</td>
+<td>unbound <code>compose</code></td>
+<td><code>failed { waiting }</code></td>
+</tr>
+<tr>
+<td>the provider host is installing, and the hold does not fit its current code</td>
+<td>unbound <code>installing</code>, at the provider</td>
+<td><code>loading</code></td>
+</tr>
+<tr>
+<td>the path has no link (a drop, a route resolving)</td>
+<td>waits on the path</td>
+<td><code>loading</code></td>
+</tr>
+<tr>
+<td><code>authorize</code> refused, or the params are invalid</td>
+<td>refused</td>
+<td><code>failed { broken }</code>, as today</td>
+</tr>
+</tbody></table>
+<p>The reasons that wait for a name (<code>unpublished</code>, <code>not_served</code>, <code>version</code>, <code>compose</code>) are kept in an index under that
+name, on the host that decided them: the consumer&#39;s host for a local request, the provider&#39;s host for a hold that
+arrived over a link. The provider already keeps such holds today as <strong>refused</strong> (<code>remote/provider/hold.ts</code>), and <code>retry</code> re-runs
+them. <code>installing</code> belongs to the provider host&#39;s own install; <code>no_link</code> lives on the path, where the next link holds
+the request again, as today. Every index drops an entry when its request ends, so a released getter, a closed tab or a
+revoked guest leaves nothing behind. A refused request (no authority, bad params) is never indexed: a later
+publication cannot grant authority.</p>
+<h3 id="the-publication-gate">The publication gate</h3>
+<p>There is one short gate. Before a host has run its facets&#39; setups, it does not know what it serves, so it cannot tell
+&quot;not served&quot; from &quot;not registered yet&quot;. A worker connects to its parent before it loads (W6), so holds can arrive in
+that window, and p2&#39;s web shell holds references before its own <code>load</code> resolved.</p>
+<p>So a request made on a host, or arriving on its links, before the host&#39;s <strong>first publication</strong> is not placed at all:
+it is unbound <code>unpublished</code> and shows <code>loading</code>. The publication places it. Without this gate the request would be
+placed by a half-empty registration table (Fable&#39;s trace: W1&#39;s own <code>Notes</code> sent over the parent, relayed back by the
+server, forever), and a tab would see &quot;not served&quot; during every worker start (Opus&#39;s trace).</p>
+<p>The gate is not the barrier. It lasts only until the setups ran, and the setups are synchronous code at the start of
+<code>load</code>: they register types and registries and contribute, and wait for nothing. That is the difference that ends
+the startup deadlock (chapter VI).</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="../index.html#today">&larr; Five Answers to One Question</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="states.html">Loading or Waiting &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

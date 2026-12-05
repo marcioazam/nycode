@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What Wakes Whom · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="parked.html">&larr; Parked</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../loading/startup.html">Starting Up &rarr;</a></nav>
+<section class="chapter" id="wakes"><header class="opener"><div class="numeral">V</div><h2>What Wakes Whom</h2><p class="lede">Two kinds of event replace every poll and every dependency deadline.</p></header>
+<p class="dropcap">A model without timers lives or dies by its wakes: a wake that is lost leaves an object parked forever. So the wakes
+are kept to two kinds of event, each with one owner, and every unbound request and every parked attempt is
+subscribed to exactly the events that can change it.</p>
+<table>
+<thead>
+<tr>
+<th>Event</th>
+<th>Who is told</th>
+<th>Exists today?</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>a target changes state</strong>: an object goes live, loading or failed, or gets a new cause; a hold receives <code>bound</code>, <code>loading</code> or <code>failed</code>, also after a re-hold on a new link</td>
+<td>the requests bound to it, and the attempts that depend on those requests</td>
+<td>partly: <code>dependencyLive</code> covers only &quot;goes live&quot;</td>
+</tr>
+<tr>
+<td><strong>a name becomes usable on a host</strong>: a publication (<code>load</code>&#39;s setups, a reload&#39;s commit, an install&#39;s commit) serves a type, a registry or a version; a registry composes or maps a value at a version</td>
+<td>the unbound requests indexed under that name on that host; a refused hold re-runs its start and sends <code>loading</code>, then <code>bound</code> or <code>failed</code></td>
+<td>partly: refused holds and <code>retry</code> exist; the re-run at publication is new; a registry wakes only at its first value</td>
+</tr>
+</tbody></table>
+<h3 id="every-change-not-only-quot-live-quot">Every change, not only &quot;live&quot;</h3>
+<p>Draft 1 woke a parked attempt only when a dependency went live. Astra, Fable and Sol found the same hole: a dependency
+that moves from <code>loading</code> to <code>failed</code>, or from one cause to another, leaves its dependent showing a stale state, and a
+dependent that should now show <code>failed { waiting }</code> keeps parking calls. So a parked attempt re-evaluates on every
+state change of any of its dependencies and updates what it shows. It leaves parking only when all of them are live.
+Its factory never re-runs on a wake.</p>
+<p>Three details keep this correct and cheap:</p>
+<ul>
+<li><strong>Coalesced, after the batch.</strong> Wakes run after the batch that caused them (a publication, a commit, an inbound
+<code>bound</code>), once per object, so a commit that changes three dependencies wakes their dependent once, and no factory
+runs inside another owner&#39;s batch.</li>
+<li><strong>Remembered.</strong> A change that arrives while the attempt runs its own steps or tears down is remembered and applied
+after (today&#39;s R18 wake memory, generalized).</li>
+<li><strong>Indexed by name.</strong> A publication touches only the unbound requests waiting for the names it serves. A reload of
+<code>notes</code> never looks at requests waiting for <code>search</code>.</li>
+</ul>
+<h3 id="across-a-link-no-new-message">Across a link: no new message</h3>
+<p>The wake across hosts needs no new message kind. Today a provider keeps a hold it could not serve as refused, and a
+<code>retry</code> from the consumer re-runs its start. The model adds one thing: the provider re-runs its refused holds itself,
+at its own publication, for the names that publication serves.</p>
+<figure class="fig anim"><svg viewBox="0 0 720 353" width="100%" role="img" aria-label="The search indexer on W waits for the server's feed, which a reload on S adds." xmlns="http://www.w3.org/2000/svg" style="font-family:'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif;max-width:760px"><defs><marker id="f4m" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#7b7468"/></marker><marker id="f4a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b4472f"/></marker><marker id="f4b" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2e6a8a"/></marker></defs><line x1="188" y1="52" x2="188" y2="345" stroke="#c9bfae" stroke-dasharray="3 3"/><rect x="103" y="10" width="170" height="42" rx="4" fill="#fff" stroke="#c9bfae"/><text x="188" y="27" font-size="11" fill="#2a2723" text-anchor="middle">worker W</text><text x="188" y="41" font-size="9.5" fill="#7b7468" text-anchor="middle">Indexer, parked</text><line x1="532" y1="52" x2="532" y2="345" stroke="#c9bfae" stroke-dasharray="3 3"/><rect x="447" y="10" width="170" height="42" rx="4" fill="#fff" stroke="#c9bfae"/><text x="532" y="27" font-size="11" fill="#2a2723" text-anchor="middle">server S</text><text x="532" y="41" font-size="9.5" fill="#7b7468" text-anchor="middle">search plugin missing</text><g class="step edge" style="--i:1"><line x1="188" y1="78" x2="529" y2="78" stroke="#7b7468" marker-end="url(#f4m)"/><text x="360" y="72" font-size="10" fill="#2a2723" text-anchor="middle">hold SearchFeed</text></g><g class="step edge" style="--i:2"><line x1="532" y1="110" x2="191" y2="110" stroke="#7b7468" stroke-dasharray="4 3" marker-end="url(#f4m)"/><text x="360" y="104" font-size="10" fill="#2a2723" text-anchor="middle">failed { waiting, not_served }</text></g><g class="step" style="--i:3"><rect x="26" y="128" width="324" height="23" rx="3" fill="#f4eee2" stroke="#c2b18c"/><text x="188" y="142" font-size="10" fill="#5b5549" text-anchor="middle">Indexer shows failed { waiting }; no timer, no retries</text></g><g class="step" style="--i:4"><line x1="16" y1="175" x2="704" y2="175" stroke="#c9bfae" stroke-dasharray="2 4"/><rect x="244" y="165" width="232" height="18" fill="#fbf8f2"/><text x="360" y="179" font-size="9.5" fill="#7b7468" text-anchor="middle" font-weight="600" letter-spacing="1.5">A RELOAD ON S ADDS THE SEARCH PLUGIN</text></g><g class="step edge" style="--i:5"><path d="M532 203 h-34 v14 h32" fill="none" stroke="#7b7468" marker-end="url(#f4m)"/><text x="490" y="213" font-size="10" fill="#2a2723" text-anchor="end">publication serves SearchFeed; re-run refused holds for it</text></g><g class="step edge" style="--i:6"><line x1="532" y1="249" x2="191" y2="249" stroke="#7b7468" stroke-dasharray="4 3" marker-end="url(#f4m)"/><text x="360" y="243" font-size="10" fill="#2a2723" text-anchor="middle">loading</text></g><g class="step edge" style="--i:7"><line x1="532" y1="281" x2="191" y2="281" stroke="#7b7468" stroke-dasharray="4 3" marker-end="url(#f4m)"/><text x="360" y="275" font-size="10" fill="#2a2723" text-anchor="middle">bound (snapshot)</text></g><g class="step edge" style="--i:8"><path d="M188 307 h34 v14 h-32" fill="none" stroke="#b4472f" marker-end="url(#f4a)"/><text x="230" y="317" font-size="10" fill="#b4472f" text-anchor="start">a target changed state: Indexer re-evaluates, passes the check, goes live</text></g></svg><figcaption><button class="replay" type="button">Replay</button><span class="fignum">Figure 4.</span> The search indexer on W waits for the server&#39;s feed, which a reload on S adds.</figcaption></figure>
+<p>Two existing messages change: <code>failed</code> carries the new cause kind <code>waiting</code>, and <code>loading</code> and a <code>waiting</code> <code>failed</code>
+carry the provider&#39;s attempt id for the cycle probe (chapter VIII). The pinned list of causes and its test change with
+them, and <code>PROTOCOL_VERSION</code> stays 1 until p3 ships.</p>
+<h3 id="registries-and-wakes">Registries</h3>
+<p>A registry reader is woken at every transition of the registry&#39;s value at its version to usable: when the registry
+is served, when it composes for the first time, when an older reader&#39;s mapping succeeds again after it failed. Today
+<code>RegistryValueSource</code> wakes only at the very first good value (<code>#valued</code>), which a registry whose provider is removed
+and added again would never pass a second time.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="parked.html">&larr; Parked</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../loading/startup.html">Starting Up &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getAgentDir } from "../../config.ts";
 import { isBypassOn } from "../../core/permissions/bypass-state.ts";
+import { atomicWriteFileSync } from "../../fs/atomic-write.ts";
 
 export type PermissionMode = "default" | "auto_edit" | "yolo";
 export type RuntimeUpdateMode = "automatic" | "notify" | "manual";
@@ -77,9 +78,7 @@ export function saveToolActivityMode(mode: ToolActivityMode, file = resolveConfi
 function writeConfig(config: AntigravityAcpConfig, file: string): void {
 	const directory = path.dirname(file);
 	fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-	const temporary = `${file}.${process.pid}.tmp`;
-	fs.writeFileSync(temporary, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-	fs.renameSync(temporary, file);
+	atomicWriteFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
 }
 
 export function isPermissionMode(value: unknown): value is PermissionMode {

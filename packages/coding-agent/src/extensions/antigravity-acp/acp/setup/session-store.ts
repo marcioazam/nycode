@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getAgentDir } from "../../../../config.ts";
+import { atomicWriteFileSync } from "../../../../fs/atomic-write.ts";
 import { withStoreLock } from "./store-lock.ts";
 
 export interface SavedSessionRecord {
@@ -68,9 +69,7 @@ export class AcpSessionStore {
 			return;
 		}
 		fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-		const temporary = `${this.file}.${process.pid}.tmp`;
-		fs.writeFileSync(temporary, `${JSON.stringify(records, null, 2)}\n`, { mode: 0o600 });
-		fs.renameSync(temporary, this.file);
+		atomicWriteFileSync(this.file, `${JSON.stringify(records, null, 2)}\n`, { mode: 0o600 });
 	}
 }
 

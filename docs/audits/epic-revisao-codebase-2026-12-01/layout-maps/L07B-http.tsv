@@ -1,0 +1,15 @@
+packages/chord/src/node/http/request.ts	packages/chord/src/node/http/request/request.ts
+packages/chord/src/node/http/incoming.ts	packages/chord/src/node/http/request/incoming.ts
+packages/chord/src/node/http/admission.ts	packages/chord/src/node/http/request/admission.ts
+packages/chord/src/node/http/authenticate.ts	packages/chord/src/node/http/request/authenticate.ts
+packages/chord/src/node/http/cookies.ts	packages/chord/src/node/http/request/cookies.ts
+packages/chord/src/node/http/response.ts	packages/chord/src/node/http/response/response.ts
+packages/chord/src/node/http/headers.ts	packages/chord/src/node/http/response/headers.ts
+packages/chord/src/node/http/file.ts	packages/chord/src/node/http/response/file.ts
+packages/chord/test/node/http/request.test.ts	packages/chord/test/node/http/request/request.test.ts
+packages/chord/test/node/http/admission.test.ts	packages/chord/test/node/http/request/admission.test.ts
+packages/chord/test/node/http/authenticate.test.ts	packages/chord/test/node/http/request/authenticate.test.ts
+packages/chord/test/node/http/cookies.test.ts	packages/chord/test/node/http/request/cookies.test.ts
+packages/chord/test/node/http/response.test.ts	packages/chord/test/node/http/response/response.test.ts
+packages/chord/test/node/http/headers.test.ts	packages/chord/test/node/http/response/headers.test.ts
+packages/chord/test/node/http/file.test.ts	packages/chord/test/node/http/response/file.test.ts

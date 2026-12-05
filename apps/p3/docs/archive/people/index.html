@@ -169,9 +169,9 @@ for detail, <code>details.md</code> next to it.</li>
 <li><strong><code>apps/p3/docs/rundown/book.md</code></strong> chapters &quot;The Rule Under Everything&quot;, &quot;Resources and Bringing&quot;, &quot;Who May&quot;,
 &quot;Sharing and Locks&quot;, &quot;The Filters&quot;.</li>
 <li><strong>Chord:</strong> <code>packages/chord/docs/design.md</code> §1, §4 (principals, revocation), §6–§7 (the factory rule), §10 &quot;Data
-belonging to a host&quot;, §16–§18, §21 &quot;The plugin model&quot;, §23 &quot;The app kit&quot;; code: <code>src/node/app/sign-ins.ts</code>,
-<code>pairing.ts</code>, <code>invite.ts</code>, <code>users.ts</code>, <code>worker.ts</code>, <code>app.ts</code>; <code>src/node/http/authenticate.ts</code> and <code>http.ts</code> (the
-accept path); <code>src/host/revocation.ts</code>; <code>src/remote/hold.ts</code> (<code>#bindTo</code>, the rebind race).</li>
+belonging to a host&quot;, §16–§18, §21 &quot;The plugin model&quot;, §23 &quot;The app kit&quot;; code: <code>src/node/app/auth/sign-ins.ts</code>,
+<code>pairing.ts</code>, <code>invite.ts</code>, <code>users.ts</code>, <code>worker.ts</code>, <code>app.ts</code>; <code>src/node/http/request/authenticate.ts</code> and <code>http.ts</code> (the
+accept path); <code>src/host/admission/revocation.ts</code>; <code>src/remote/provider/hold.ts</code> (<code>#bindTo</code>, the rebind race).</li>
 <li><strong>p2 as precedent</strong> (not reused): <code>apps/p2/src/runtime/principals.ts</code> (the guest principal),
 <code>apps/p2/plugins/sharing/server.ts</code> and <code>store.ts</code> (guests, revisions, Radius email shares),
 <code>apps/p2/src/runtime/session-lock.ts</code>, <code>tool-access.ts</code>, <code>durable.ts</code>, <code>apps/p2/plugins/envs/schema.ts</code>,
@@ -611,7 +611,7 @@ bearer token (terminal) or completes with the sign-in cookie (browser).</li>
 identity providers redeem into the common sign-in; a direct Radius authentication, if kept, has a fixed order.</li>
 </ol>
 <p>Separately in Chord (found by Sol, needed anyway): a variant change within one round trip (A → B → C before B is
-acknowledged) can decode a call with the wrong method table (<code>remote/hold.ts #bindTo</code> keeps one previous binding);
+acknowledged) can decode a call with the wrong method table (<code>remote/provider/hold.ts #bindTo</code> keeps one previous binding);
 fence per acknowledgement or do not send the next binding before the previous one is acknowledged.</p>
 </section>
 

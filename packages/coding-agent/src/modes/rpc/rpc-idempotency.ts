@@ -56,7 +56,13 @@ export class PromptIdStore {
 			return response;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			this.reject(command, promptId, { id, type: "response", command, success: false, error: message });
+			this.reject(command, promptId, {
+				...(id !== undefined ? { id } : {}),
+				type: "response",
+				command,
+				success: false,
+				error: message,
+			});
 			throw error;
 		}
 	}

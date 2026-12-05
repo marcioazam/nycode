@@ -2,13 +2,12 @@
  * Plan modal (UI only): the whole plan in an overlay, each step with its title and the description kept
  * from the plan text (`TodoItem.description`). Pure rendering and key handling: the owner (index.ts) opens
  * the overlay, reads the plan title and opens the file.
- * Record: docs/pi-plan-modal-2026-11-14.md.
  */
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@nycode/tui";
 import { sanitizarTextoPlano } from "../_shared/ui/a11y.ts";
 import type { UiTheme } from "../subagent/fleet-ui/panel.ts";
-import { activeStep, STATES } from "./table.ts";
-import type { TodoItem } from "./utils.ts";
+import type { TodoItem } from "./plan-tasks.ts";
+import { activeStep, STATES, type StateKey } from "./table.ts";
 
 const cleanLine = (s: string): string => sanitizarTextoPlano(s).replace(/[\t\n]+/g, " ");
 const cleanText = (s: string): string => sanitizarTextoPlano(s).replace(/\t/g, " ");
@@ -48,8 +47,8 @@ function parts(
 		wrapTextWithAnsi(text, Math.max(1, inner - INDENT.length)).map((l) => row(INDENT + paint(l)));
 	const active = activeStep(items);
 	const body = items.flatMap((item, i) => {
-		const key = item.completed ? "done" : (item.status ?? (active === item.step ? "doing" : "todo"));
-		const st = STATES[key]!;
+		const key: StateKey = item.completed ? "done" : (item.status ?? (active === item.step ? "doing" : "todo"));
+		const st = STATES[key];
 		const quiet = key === "done" || key === "skipped";
 		const safeText = cleanLine(item.text);
 		const title = key === "doing" ? theme.bold(safeText) : quiet ? dim(safeText) : safeText;

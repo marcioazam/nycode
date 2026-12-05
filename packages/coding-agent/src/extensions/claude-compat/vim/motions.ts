@@ -11,7 +11,7 @@ export interface Find {
 }
 export interface MotionCtx {
 	want: number;
-	find?: Find;
+	find?: Find | undefined;
 	op: boolean;
 }
 
@@ -83,11 +83,19 @@ export function matchBracket(b: Buf, cur: number): number | undefined {
 	const t = b.text;
 	let i = cur;
 	const e = b.lineEnd(cur);
-	while (i < e && !(t[i]! in PAIRS) && !(t[i]! in CLOSERS)) i++;
+	while (i < e) {
+		const ch = t[i];
+		if (ch !== undefined && (Object.hasOwn(PAIRS, ch) || Object.hasOwn(CLOSERS, ch))) break;
+		i++;
+	}
 	if (i >= e) return undefined;
-	const c = t[i]!;
-	const open = c in PAIRS;
-	const [a, z] = open ? [c, PAIRS[c]!] : [CLOSERS[c]!, c];
+	const c = t[i];
+	if (c === undefined) return undefined;
+	const close = Object.hasOwn(PAIRS, c) ? PAIRS[c] : undefined;
+	const open = close !== undefined;
+	const mate = open ? close : Object.hasOwn(CLOSERS, c) ? CLOSERS[c] : undefined;
+	if (mate === undefined) return undefined;
+	const [a, z] = open ? [c, mate] : [mate, c];
 	let depth = 0;
 	for (let p = i; open ? p < t.length : p >= 0; p += open ? 1 : -1) {
 		if (t[p] === (open ? a : z)) depth++;
@@ -192,6 +200,7 @@ export function motion(
 					p = b.lineEnd(p);
 					break;
 				}
+				if (t === p) break;
 				p = t;
 			}
 			return p === cur ? undefined : { to: p, kind: "excl" };
@@ -199,20 +208,29 @@ export function motion(
 		case "e":
 		case "E": {
 			let p = cur;
-			for (let i = 0; i < cnt; i++) p = wordEnd(b, p, key === "E");
+			for (let i = 0; i < cnt; i++) {
+				const next = wordEnd(b, p, key === "E");
+				if (next === p) break;
+				p = next;
+			}
 			return p === cur ? undefined : { to: p, kind: "incl" };
 		}
 		case "b":
 		case "B": {
 			let p = cur;
-			for (let i = 0; i < cnt; i++) p = wordBack(b, p, key === "B");
+			for (let i = 0; i < cnt; i++) {
+				const prev = wordBack(b, p, key === "B");
+				if (prev === p) break;
+				p = prev;
+			}
 			return p === cur ? undefined : { to: p, kind: "excl" };
 		}
 		case "f":
 		case "F":
 		case "t":
 		case "T": {
-			const to = findChar(b, cur, { key, ch: arg! }, cnt, false);
+			if (arg === undefined) return undefined;
+			const to = findChar(b, cur, { key, ch: arg }, cnt, false);
 			return to === undefined ? undefined : { to, kind: key === "f" || key === "t" ? "incl" : "excl" };
 		}
 		case ";":
@@ -244,7 +262,7 @@ export function textObject(b: Buf, cur: number, kind: "i" | "a", ch: string, cou
 	}
 	if (ch === '"' || ch === "'" || ch === "`") return quoteObject(b, cur, kind, ch); // contagem não suportada
 	const open = ch === ")" || ch === "b" ? "(" : ch === "]" ? "[" : ch === "}" || ch === "B" ? "{" : ch;
-	if (!(open in PAIRS)) return undefined;
+	if (!Object.hasOwn(PAIRS, open)) return undefined;
 	// contagem = quantos níveis de pares envolventes subir
 	let pair = bracketObject(b, cur, "a", open);
 	for (let i = 1; pair && i < count; i++) {
@@ -291,7 +309,9 @@ function quoteObject(b: Buf, cur: number, kind: "i" | "a", q: string): [number, 
 	}
 	let pair: [number, number] | undefined;
 	for (let i = 0; i + 1 < qs.length; i += 2) {
-		const [s, e] = [qs[i]!, qs[i + 1]!];
+		const s = qs[i];
+		const e = qs[i + 1];
+		if (s === undefined || e === undefined) break;
 		if (s <= cur && cur <= e) {
 			pair = [s, e];
 			break;
@@ -305,14 +325,25 @@ function quoteObject(b: Buf, cur: number, kind: "i" | "a", q: string): [number, 
 	if (kind === "i") return [pair[0] + 1, pair[1]];
 	let [s, e] = [pair[0], pair[1] + 1];
 	const e0 = e;
-	while (e < le && /[ \t]/.test(t[e]!)) e++;
-	if (e === e0) while (s > ls && /[ \t]/.test(t[s - 1]!)) s--;
+	while (e < le) {
+		const ch = t[e];
+		if (ch === undefined || !/[ \t]/.test(ch)) break;
+		e++;
+	}
+	if (e === e0) {
+		while (s > ls) {
+			const ch = t[s - 1];
+			if (ch === undefined || !/[ \t]/.test(ch)) break;
+			s--;
+		}
+	}
 	return [s, e];
 }
 
 function bracketObject(b: Buf, cur: number, kind: "i" | "a", open: string): [number, number] | undefined {
-	const t = b.text,
-		close = PAIRS[open]!;
+	const t = b.text;
+	const close = Object.hasOwn(PAIRS, open) ? PAIRS[open] : undefined;
+	if (close === undefined) return undefined;
 	let s = -1;
 	if (t[cur] === open) s = cur;
 	else {

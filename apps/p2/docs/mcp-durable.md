@@ -98,8 +98,8 @@ Section 4.5 lists where the built APIs of WP2-4 differ from sections 5-7, sectio
 
 In `packages/env` (commit `9c9ce8547`):
 
-- Daemon: `packages/env/daemon/src/process.rs`; protocol in `packages/env/docs/protocol.md` (section on `process`).
-- Client: `packages/env/src/process.ts`, exported from `@nycode/env`:
+- Daemon: `packages/env/daemon/src/programs/process.rs`; protocol in `packages/env/docs/protocol.md` (section on `process`).
+- Client: `packages/env/src/programs/remote-process.ts`, exported from `@nycode/env`:
 
 ```ts
 export function openProcess(connection: Connection, options: ProcessOptions): Promise<RemoteProcess>;
@@ -140,7 +140,7 @@ export class RemoteProcess {
   (`packages/durable/src/tool-search/tool-search.ts`): the `tool_search` tool that loads deferred tools.
 - `createCodemodeExtension({ sandbox, namespaces })` from `@nycode/durable/codemode`; `namespaces` are
   `{ name, description?, instructions?, prefix }` (`packages/durable/src/codemode/describe.ts`).
-- A tool call whose tool is not registered right now waits until it is (`packages/durable/src/harness/agent.ts`,
+- A tool call whose tool is not registered right now waits until it is (`packages/durable/src/harness/documents/agent.ts`,
   `addTools`), so a reconnecting MCP server does not fail a replayed call.
 
 ### 4.3 nycode-mcp today (public, `packages/mcp`)
@@ -173,7 +173,7 @@ export class RemoteProcess {
 ### 4.5 As built (WP2-4): differences from sections 5-7
 
 - **WP2:** `PipeTransport`, `McpPipe`, `McpPipeHandlers`, `PipeTransportOptions` from `@nycode/mcp`;
-  nycode-env's `RemoteProcess` is an `McpPipe` without an adapter. Shared framing in `src/transports/lines.ts`.
+  nycode-env's `RemoteProcess` is an `McpPipe` without an adapter. Shared framing in `src/transports/json-rpc-line-reader.ts`.
 - **WP3:** `@nycode/mcp/oauth` exports `startMcpSignIn`, `completeMcpSignIn`, `listenForLoopbackSignIn`,
   `waitForLoopbackSignIn`, `responseFromRedirectUrl`, `createMcpAuthProvider`, `McpSignInCancelledError`; files
   `sign-in.ts`, `loopback.ts`, `auth-provider.ts`, `client-settings.ts`. Differences:
@@ -258,11 +258,11 @@ so it gets a transport over an abstract pipe that `RemoteProcess` satisfies with
 
 **Build:**
 
-1. `src/transports/lines.ts` (new): the newline-delimited JSON-RPC framing now inside `StdioTransport.handleStdout`
+1. `src/transports/json-rpc-line-reader.ts` (new): the newline-delimited JSON-RPC framing now inside `StdioTransport.handleStdout`
    (`src/transports/stdio.ts`): accumulate bytes, split at `\n`, strip a trailing `\r`, skip blank lines, enforce
    `maxMessageBytes` (default `DEFAULT_MAX_MESSAGE_BYTES`), parse with `parseJsonRpcMessage`, report errors. Plus the
    bounded stderr tail (`maxStderrBytes`, default 64 KiB). One class, used by both transports.
-2. `src/transports/stdio.ts`: use `lines.ts`. Behavior must not change; `test/stdio.test.ts` must pass unmodified.
+2. `src/transports/stdio.ts`: use `lines.ts`. Behavior must not change; `test/transports/stdio.test.ts` must pass unmodified.
 3. `src/transports/pipe.ts` (new), exported from `src/index.ts`:
 
    ```ts
@@ -303,15 +303,15 @@ so it gets a transport over an abstract pipe that `RemoteProcess` satisfies with
 
 5. `CHANGELOG.md`: `### Added` entry.
 
-**Tests:** `test/pipe.test.ts` (new):
+**Tests:** `test/transports/pipe.test.ts` (new):
 
 - with an in-memory fake `McpPipe`: framing (split chunks, several messages in one chunk, `\r\n`, blank lines), the size
   limit, an incomplete message at exit, `send` after close, the shutdown order (stdin closed first; `close()` only after
   the timeout; not at all when the program exits in time), `start` rejecting when `open` rejects;
-- end to end: a `McpClient` over `PipeTransport` whose `open` spawns `test/fixtures/stdio-server.mjs` with
+- end to end: a `McpClient` over `PipeTransport` whose `open` spawns `test/transports/fixtures/stdio-server.mjs` with
   `node:child_process` (a 20-line adapter in the test) completes `initialize`, `tools/list` and `tools/call`.
 
-**Done when:** tests pass, `test/stdio.test.ts` unchanged and green, `npm run check` clean, README and changelog
+**Done when:** tests pass, `test/transports/stdio.test.ts` unchanged and green, `npm run check` clean, README and changelog
 updated. nycode-mcp still has no dependency on nycode-env.
 
 ---
@@ -325,12 +325,12 @@ updated. nycode-mcp still has no dependency on nycode-env.
 request (its `/mcp/callback` route, a pasted URL, or a loopback server it runs). Today
 `signInMcpServer` in `packages/coding-agent/src/extensions/mcp/oauth.ts` opens its own loopback server and waits.
 
-**Read first:** `packages/coding-agent/src/extensions/mcp/oauth.ts` in full, `packages/coding-agent/src/core/mcp-servers.ts`
+**Read first:** `packages/coding-agent/src/extensions/mcp/oauth.ts` in full, `packages/coding-agent/src/core/mcp/mcp-servers.ts`
 (`McpOAuthConfig`, `isLoopbackRedirectUri`, `isClientMetadataDocumentCallback`), its callers
 `packages/coding-agent/src/extensions/mcp/index.ts` (`signIn`, around `runtime.signInMcpServer`) and `runtime.ts`, and
 `packages/mcp/src/oauth/*`.
 
-**Move into `packages/mcp/src/oauth/sign-in.ts`** (new; export from `src/oauth/index.ts`):
+**Move into `packages/mcp/src/oauth/sign-in/sign-in.ts`** (new; export from `src/oauth/index.ts`):
 
 | Today in coding-agent `oauth.ts` | In nycode-mcp | Change |
 | --- | --- | --- |
@@ -381,12 +381,12 @@ export async function completeMcpSignIn(options: {
 
 **Tests:**
 
-- nycode-mcp: `test/sign-in.test.ts` (new) with an authorization server built on `test/helpers.ts` (`listen`, `readBody`,
-  `closeServers`) the way `test/oauth.test.ts` builds its servers, or on coding-agent's
-  `packages/coding-agent/test/suite/mcp-oauth-server.ts` moved into nycode-mcp's tests: start then complete in two calls with one store; complete with a
+- nycode-mcp: `test/oauth/sign-in/sign-in.test.ts` (new) with an authorization server built on `test/http-test-server.ts` (`listen`, `readBody`,
+  `closeServers`) the way `test/oauth/flow.test.ts` builds its servers, or on coding-agent's
+  `packages/coding-agent/test/suite/mcp/mcp-oauth-server.ts` moved into nycode-mcp's tests: start then complete in two calls with one store; complete with a
   pasted URL; refresh path returns `authorized`; metadata document chosen only when the server supports it and the
   redirect is one the documents list; a mismatched `state` or redirect path is rejected; cancellation.
-- coding-agent: unchanged and green: `test/mcp-oauth-refresh.test.ts`, `test/suite/agent-session-mcp-oauth.test.ts`,
+- coding-agent: unchanged and green: `test/mcp-oauth-refresh.test.ts`, `test/suite/mcp/agent-session-mcp-oauth.test.ts`,
   `test/mcp-command.test.ts`, `test/mcp-extension.test.ts`.
 
 **Done when:** nycode-mcp exports the functions above; coding-agent's behavior is unchanged (its tests pass without
@@ -398,14 +398,14 @@ nothing user-visible, so no entry unless behavior changed).
 ## 7. WP4 (optional): shared naming and config helpers
 
 **Where:** `packages/mcp` (new `src/naming.ts`, `src/config.ts`), callers in
-`packages/coding-agent/src/core/mcp-servers.ts` and `src/extensions/mcp/tools.ts`.
+`packages/coding-agent/src/core/mcp/mcp-servers.ts` and `src/extensions/mcp/tools.ts`.
 
 **Why:** p2 must name tools exactly like Nycode, so `tool_search` ranking and code mode namespaces behave the same.
 
 **Build:**
 
 - `createMcpToolName(server, tool, isTaken)` and `mcpNamespace(server)` (today in coding-agent `extensions/mcp/tools.ts`
-  and `core/mcp-servers.ts`), the input-schema normalization (object type, `properties` present) and the result size
+  and `core/mcp/mcp-servers.ts`), the input-schema normalization (object type, `properties` present) and the result size
   limit (`MCP_OUTPUT_MAX_BYTES`, `limitMcpContent`) without nycode-tui rendering.
 - Parsing and validation of the standard `mcpServers` shape: stdio (`command`, `args`, `env`, `cwd`), HTTP (`url`,
   `headers`), `oauth`, `enabled`. nycode-only fields (`exposure`, `toolExposure`, `auth.provider`, `autoEnableCodemode`) stay
@@ -565,7 +565,7 @@ export const Mcp = remote("p2.mcp", {
 `{ "env": "<name in envs.json>" }`. Until WP7, `"location"` on a remote session and `{ env }` show status `failed` with
 "environments arrive in WP7".
 
-**Tests** (`apps/p2/test/p2/mcp.test.ts`, `node --test`), with `test/fixtures/stdio-server.mjs`-style fixture servers
+**Tests** (`apps/p2/test/p2/mcp.test.ts`, `node --test`), with `test/transports/fixtures/stdio-server.mjs`-style fixture servers
 copied or referenced from nycode-mcp:
 
 - owner config loads; invalid entries are reported and skipped;

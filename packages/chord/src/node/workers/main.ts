@@ -10,8 +10,8 @@ import type { Host, LoadReport, PluginFacet, ReloadReport } from "../../host/ind
 import type { JsonValue } from "../../json.ts";
 import { type IpcPort, ipcLink, type Link } from "../../link/index.ts";
 import type { Watchable } from "../../watch.ts";
-import type { HostPackages } from "../plugins/evaluate.ts";
 import { createPluginRuntime, PluginError, type PluginScript } from "../plugins/runtime.ts";
+import type { HostPackages } from "../plugins/scripts/evaluate.ts";
 import {
 	type CrossedError,
 	controlOf,
@@ -21,8 +21,8 @@ import {
 	type FromWorker,
 	type Runs,
 	type ToWorker,
-} from "./control.ts";
-import { processLock } from "./lock.ts";
+} from "./coordination/control.ts";
+import { processLock } from "./coordination/lock.ts";
 
 /** What the app's function gets. */
 export type WorkerStart = {

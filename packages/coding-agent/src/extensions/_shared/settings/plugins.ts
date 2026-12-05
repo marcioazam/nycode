@@ -84,9 +84,10 @@ const SEMVER_VERSION = /^v?(\d+(?:\.\d+)+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.
  * (such as commit shas) return undefined so they are ordered by directory mtime instead. */
 function parseVersion(version: string): { base: number[]; pre: string | undefined } | undefined {
 	const match = SEMVER_VERSION.exec(version);
-	if (!match) return undefined;
-	const base = match[1]!.split(".").map((segment) => Number.parseInt(segment, 10));
-	return { base, pre: match[2] };
+	const basePart = match?.[1];
+	if (basePart === undefined) return undefined;
+	const base = basePart.split(".").map((segment) => Number.parseInt(segment, 10));
+	return { base, pre: match?.[2] };
 }
 
 /** Semver ordering to the depth plugin cache dirs need: 1.10.0 beats 1.9.0,
@@ -137,11 +138,11 @@ function newestVersion(pluginPath: string, versions: string[]): string | undefin
 function readInstallIndex(): Map<string, string[]> | undefined {
 	const file = path.join(userConfigDir(), "plugins", "installed_plugins.json");
 	const plugins = readJson(file).plugins;
-	if (plugins === null || typeof plugins !== "object") return undefined;
+	if (!isRecord(plugins)) return undefined;
 	const installs = new Map<string, string[]>();
 	for (const [id, entry] of Object.entries(plugins)) {
 		const recorded = (Array.isArray(entry) ? entry : [entry]).filter(
-			(one): one is { scope?: unknown; installPath: string } => typeof one?.installPath === "string",
+			(one): one is { scope?: unknown; installPath: string } => isRecord(one) && typeof one.installPath === "string",
 		);
 		recorded.sort((a, b) => Number(b.scope === "user") - Number(a.scope === "user"));
 		installs.set(
@@ -168,13 +169,16 @@ function versionDir(pluginPath: string, recorded: string[] | undefined): string 
 	return newest === undefined ? undefined : path.join(pluginPath, newest);
 }
 
+const RESERVED_PLUGIN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 /** The enablement map, later files winning per key, as settings scopes merge. */
 function enabledMap(settingsFiles: string[]): Record<string, boolean> {
-	const merged: Record<string, boolean> = {};
+	const merged: Record<string, boolean> = Object.create(null);
 	for (const file of settingsFiles) {
 		const entry = readJson(file).enabledPlugins;
-		if (entry === null || typeof entry !== "object") continue;
+		if (!isRecord(entry)) continue;
 		for (const [name, value] of Object.entries(entry)) {
+			if (RESERVED_PLUGIN_KEYS.has(name)) continue;
 			if (typeof value === "boolean") merged[name] = value;
 		}
 	}
@@ -183,8 +187,9 @@ function enabledMap(settingsFiles: string[]): Record<string, boolean> {
 
 /** Copy one plugin config's `options` into `target`, coercing scalars to strings and
  * ignoring the rest, later keys winning. */
-function mergeOptionValues(target: Record<string, string>, options: object): void {
+function mergeOptionValues(target: Record<string, string>, options: Record<string, unknown>): void {
 	for (const [key, value] of Object.entries(options)) {
+		if (RESERVED_PLUGIN_KEYS.has(key)) continue;
 		if (typeof value === "string") target[key] = value;
 		else if (typeof value === "number" || typeof value === "boolean") target[key] = String(value);
 	}
@@ -192,14 +197,17 @@ function mergeOptionValues(target: Record<string, string>, options: object): voi
 
 /** `pluginConfigs[id].options` per plugin id, later files winning per key. */
 function pluginConfigsMap(settingsFiles: string[]): Record<string, Record<string, string>> {
-	const merged: Record<string, Record<string, string>> = {};
+	const merged: Record<string, Record<string, string>> = Object.create(null);
 	for (const file of settingsFiles) {
 		const entry = readJson(file).pluginConfigs;
-		if (entry === null || typeof entry !== "object") continue;
+		if (!isRecord(entry)) continue;
 		for (const [id, config] of Object.entries(entry)) {
-			const options = (config as Record<string, unknown>)?.options;
-			if (options === null || typeof options !== "object") continue;
-			const values = merged[id] ?? {};
+			if (RESERVED_PLUGIN_KEYS.has(id) || !isRecord(config)) continue;
+			const options = config.options;
+			if (!isRecord(options)) continue;
+			const values: Record<string, string> = Object.hasOwn(merged, id)
+				? (merged[id] ?? Object.create(null))
+				: Object.create(null);
 			mergeOptionValues(values, options);
 			merged[id] = values;
 		}
@@ -394,9 +402,9 @@ export function managedForceEnabled(plugins: InstalledPlugin[]): InstalledPlugin
 /** The value an `enabledPlugins` object holds for one plugin: its qualified key first,
  * then its bare directory. */
 function enablementEntry(entries: unknown, qualified: string, directory: string): unknown {
-	if (entries === null || typeof entries !== "object") return undefined;
-	const record = entries as Record<string, unknown>;
-	return record[qualified] ?? record[directory];
+	if (!isRecord(entries)) return undefined;
+	if (Object.hasOwn(entries, qualified)) return entries[qualified];
+	return Object.hasOwn(entries, directory) ? entries[directory] : undefined;
 }
 
 /** The plugin's effective enablement per Claude's precedence: a managed
@@ -497,7 +505,9 @@ function resolvePlugin(
 	// Claude: "{id} is the plugin identifier with characters outside a-z, A-Z, 0-9,
 	// _, and - replaced by -", one dash per character, underscores kept.
 	const id = qualified.replace(/[^A-Za-z0-9_-]/g, "-");
-	const userConfig = configs[qualified] ?? configs[pluginDir] ?? configs[name];
+	const ownConfig = (k: string): Record<string, string> | undefined =>
+		Object.hasOwn(configs, k) ? configs[k] : undefined;
+	const userConfig = ownConfig(qualified) ?? ownConfig(pluginDir) ?? ownConfig(name);
 	return {
 		name,
 		root,
@@ -543,6 +553,12 @@ export function substitutePluginVars(
 			.replaceAll("${CLAUDE_PLUGIN_ROOT}", escapeValue(plugin.root))
 			// biome-ignore lint/suspicious/noTemplateCurlyInString: the placeholder is a literal, not a template
 			.replaceAll("${CLAUDE_PLUGIN_DATA}", escapeValue(plugin.dataDir))
-			.replace(/\$\{user_config\.(\w+)\}/g, (_, key: string) => escapeValue(plugin.userConfig?.[key] ?? ""))
+			.replace(/\$\{user_config\.(\w+)\}/g, (_, key: string) => {
+				const value =
+					plugin.userConfig !== undefined && Object.hasOwn(plugin.userConfig, key)
+						? (plugin.userConfig[key] ?? "")
+						: "";
+				return escapeValue(value);
+			})
 	);
 }

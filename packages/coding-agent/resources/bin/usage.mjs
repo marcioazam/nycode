@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generated from src/extensions/claude-compat/runbooks/usage.ts by esbuild (test/harness/core/resource-bin/usage-drift.test.ts keeps it in sync).
+// Generated from src/extensions/claude-compat/runbooks/usage.ts by esbuild (test/core/resources/builtin-resources/embedded-resources/usage-drift.test.ts keeps it in sync).
 import { closeSync, lstatSync, opendirSync, openSync, readSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -57,9 +57,13 @@ function modelCategory(model) {
   if (m.includes("gemini")) return "gemini";
   return "other";
 }
+function isRecord(value) {
+  return typeof value === "object" && value !== null;
+}
 function bump(map, key, max) {
   const k = Object.hasOwn(map, key) || Object.keys(map).length < max ? key : "(other)";
-  map[k] = (map[k] ?? 0) + 1;
+  const cur = Object.hasOwn(map, k) ? map[k] ?? 0 : 0;
+  map[k] = cur + 1;
 }
 function userText(content) {
   if (typeof content === "string") return content;
@@ -147,12 +151,14 @@ function readCapped(path, size) {
     if (fd !== void 0) closeSync(fd);
   }
 }
+const PROTO_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+const isLimitKey = (k) => Object.hasOwn(RANGE, k);
 function resolveLimits(over) {
   const L = { ...LIMITS };
   for (const [k, v] of Object.entries(over ?? {})) {
     if (v === void 0) continue;
+    if (!isLimitKey(k)) throw new RangeError(`unknown limit: ${k}`);
     const range = RANGE[k];
-    if (!range) throw new RangeError(`unknown limit: ${k}`);
     if (typeof v !== "number" || !Number.isInteger(v) || v < range[0] || v > range[1])
       throw new RangeError(`invalid limit: ${k}`);
     L[k] = v;
@@ -160,7 +166,7 @@ function resolveLimits(over) {
   return L;
 }
 function safeKey(name) {
-  return SAFE_NAME.test(name) && !CREDENTIAL.test(name) ? name : "(invalid)";
+  return SAFE_NAME.test(name) && !CREDENTIAL.test(name) && !PROTO_KEYS.has(name) ? name : "(invalid)";
 }
 function collectUsage(d) {
   const L = resolveLimits(d.limits);
@@ -235,15 +241,15 @@ function collectUsage(d) {
         break;
       }
       u.lines.read++;
-      let e;
+      let raw;
       try {
-        e = JSON.parse(line);
+        raw = JSON.parse(line);
       } catch {
         u.lines.corrupt++;
         continue;
       }
-      if (e?.type !== "message" || !e.message || typeof e.message !== "object") continue;
-      const ts = typeof e.timestamp === "string" ? Date.parse(e.timestamp) : NaN;
+      if (!isRecord(raw) || raw.type !== "message" || !isRecord(raw.message)) continue;
+      const ts = typeof raw.timestamp === "string" ? Date.parse(raw.timestamp) : Number.NaN;
       if (Number.isNaN(ts)) {
         u.lines.badTimestamp++;
         continue;
@@ -253,18 +259,18 @@ function collectUsage(d) {
         continue;
       }
       counted = true;
-      const m = e.message;
+      const m = raw.message;
       if (m.role === "user") {
         const c = COMMAND.exec(userText(m.content).trimStart());
-        if (c) {
-          if (!PATH_ROOTS.has(c[1].toLowerCase())) bump(u.commands, safeKey(c[1].toLowerCase()), L.maxKeys);
-        }
+        const cmd = c?.[1]?.toLowerCase();
+        if (cmd && !PATH_ROOTS.has(cmd)) bump(u.commands, safeKey(cmd), L.maxKeys);
       } else if (m.role === "assistant") {
         bump(u.models, modelCategory(m.model), L.maxKeys);
         for (const b of Array.isArray(m.content) ? m.content : []) {
-          if (b?.type !== "toolCall" || typeof b.name !== "string") continue;
+          if (!isRecord(b) || b.type !== "toolCall" || typeof b.name !== "string") continue;
           const mcp = MCP.exec(b.name);
-          if (mcp) bump(u.mcp, safeKey(mcp[1]), L.maxKeys);
+          const srv = mcp?.[1];
+          if (srv) bump(u.mcp, safeKey(srv), L.maxKeys);
           else bump(u.tools, safeKey(b.name), L.maxKeys);
         }
       }

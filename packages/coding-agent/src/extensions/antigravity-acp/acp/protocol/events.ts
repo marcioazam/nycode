@@ -58,7 +58,7 @@ export function mapSessionUpdate(notification: SessionNotification): AcpActivity
 	}
 }
 
-function toolContentText(content: SessionNotification["update"] extends infer _T ? unknown : never): string {
+function toolContentText(content: unknown): string {
 	if (!Array.isArray(content)) return "";
 	const output: string[] = [];
 	for (const item of content.slice(0, 8)) {
@@ -77,6 +77,18 @@ function toolContentText(content: SessionNotification["update"] extends infer _T
 	return output.join("\n").slice(0, 4_000);
 }
 
+const ESC = String.fromCharCode(0x1b);
+const BEL = String.fromCharCode(0x07);
+const C1_CSI = "\u009b";
+const C1_ST = "\u009c";
+const C1_STR = "[\u0090\u0098\u009d\u009e\u009f]";
+const ST = `(?:${BEL}|${ESC}\\\\|${C1_ST})`;
+const ANSI_SEQUENCE = new RegExp(
+	`(?:${ESC}\\[|${C1_CSI})[0-?]*[ -/]*[@-~]|(?:${ESC}\\]|${C1_STR})[^${BEL}${ESC}${C1_ST}]*${ST}|${ESC}[PX^_][^${ESC}${C1_ST}]*(?:${ESC}\\\\|${C1_ST})|${ESC}[@-Z\\\\-_]`,
+	"gu",
+);
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/gu;
+
 function clean(value: string): string {
-	return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, "").slice(0, 2_000);
+	return value.replace(ANSI_SEQUENCE, "").replace(CONTROL_CHARS, "").slice(0, 2_000);
 }

@@ -1,0 +1,11 @@
+packages/coding-agent/test/modes/rpc-bidirectional.test.ts	packages/coding-agent/test/modes/rpc/rpc-client/bidirectional-protocol.test.ts
+packages/coding-agent/test/modes/rpc-warm-client.test.ts	packages/coding-agent/test/modes/rpc/warm-client.test.ts
+packages/coding-agent/test/rpc-client-clear-queue.test.ts	packages/coding-agent/test/modes/rpc/rpc-client/clear-queue.test.ts
+packages/coding-agent/test/rpc-client-clone.test.ts	packages/coding-agent/test/modes/rpc/rpc-client/clone.test.ts
+packages/coding-agent/test/rpc-client-process-exit.test.ts	packages/coding-agent/test/modes/rpc/rpc-client/process-exit.test.ts
+packages/coding-agent/test/rpc-client-prompt-and-wait.test.ts	packages/coding-agent/test/modes/rpc/rpc-client/prompt-and-wait.test.ts
+packages/coding-agent/test/rpc.test.ts	packages/coding-agent/test/modes/rpc/rpc-client/rewind-files.test.ts
+packages/coding-agent/test/rpc-frame-limit.test.ts	packages/coding-agent/test/modes/rpc/frame-limit.test.ts
+packages/coding-agent/test/rpc-jsonl.test.ts	packages/coding-agent/test/modes/rpc/jsonl.test.ts
+packages/coding-agent/test/print-mode.test.ts	packages/coding-agent/test/modes/print-mode.test.ts
+packages/coding-agent/test/harness/acp/acp-permissions.test.ts	packages/coding-agent/test/modes/acp/acp-permissions.test.ts

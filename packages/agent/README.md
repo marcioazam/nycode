@@ -43,14 +43,14 @@ await agent.prompt("Hello!");
 ### AgentMessage vs LLM Message
 
 The agent works with `AgentMessage`, a flexible type that can include:
-- Standard LLM messages (`user`, `assistant`, `toolResult`)
+- Standard LLM messages (`system`, `user`, `assistant`, `toolResult`)
 - Custom app-specific message types via declaration merging
 
-LLMs only understand `user`, `assistant`, and `toolResult`. The `convertToLlm` function bridges this gap by filtering and transforming messages before each LLM call.
+LLMs only understand `system`, `user`, `assistant`, and `toolResult`. The `convertToLlm` function bridges this gap by filtering and transforming messages before each LLM call.
 
 ### Message Flow
 
-```
+```text
 AgentMessage[] → transformContext() → AgentMessage[] → convertToLlm() → Message[] → LLM
                     (optional)                           (required)
 ```
@@ -66,7 +66,7 @@ The agent emits events for UI updates. Understanding the event sequence helps bu
 
 When you call `prompt("Hello")`:
 
-```
+```text
 prompt("Hello")
 ├─ agent_start
 ├─ turn_start
@@ -84,7 +84,7 @@ prompt("Hello")
 
 If the assistant calls tools, the loop continues:
 
-```
+```text
 prompt("Read config.json")
 ├─ agent_start
 ├─ turn_start
@@ -113,7 +113,7 @@ Tool execution mode is configurable:
 
 In parallel mode, tool completion events follow tool completion order, but persisted toolResult messages still follow assistant source order.
 
-The mode can be set globally via `toolExecution` in the agent config, or per-tool via `executionMode` on `AgentTool`. If any tool call in a batch targets a tool with `executionMode: "sequential"`, the entire batch executes sequentially regardless of the global setting.
+The mode can be set globally via `toolExecution` in the agent config, or per-tool via `executionMode` on `AgentTool`. A call to a tool with `executionMode: "sequential"` is a barrier: the calls before it finish, it runs alone, then the calls after it start, so the parallel neighbors on each side still run concurrently. With `mixedBatchGrouping: false` in the loop config, one such call makes the entire batch execute sequentially.
 
 The `beforeToolCall` hook runs after `tool_execution_start` and validated argument parsing. It can block execution and attach `terminate: true` to the blocked result. The `afterToolCall` hook runs after tool execution finishes and before `tool_execution_end` and final tool result message events are emitted.
 
@@ -286,6 +286,7 @@ const agent = new Agent({
 
 ```typescript
 interface AgentState {
+  readonly systemPrompt: string;
   model: Model<any>;
   thinkingLevel: ThinkingLevel;
   tools: AgentTool<any>[];
@@ -470,7 +471,7 @@ const readFileTool: AgentTool<typeof readFileParameters> = {
   description: "Read a file's contents",
   parameters: readFileParameters,
   // Override execution mode for this tool (optional).
-  // "sequential" forces the entire batch to run one at a time.
+  // "sequential" runs this call alone: earlier calls of the batch finish first, later ones wait.
   // "parallel" allows concurrent execution with other tool calls.
   // If omitted, the global toolExecution config applies.
   executionMode: "sequential",
@@ -494,7 +495,7 @@ agent.state.tools = [readFileTool];
 
 ### Error Handling
 
-**Throw an error** when a tool fails. Do not return error messages as content.
+**Throw an error** when a tool fails, or return a result with `isError: true` to keep its `details` and `structuredContent`. Do not only describe the failure in `content`.
 
 ```typescript
 execute: async (toolCallId, params, signal, onUpdate) => {
@@ -502,11 +503,11 @@ execute: async (toolCallId, params, signal, onUpdate) => {
     throw new Error(`File not found: ${params.path}`);
   }
   // Return content only on success
-  return { content: [{ type: "text", text: "..." }] };
+  return { content: [{ type: "text", text: "..." }], details: {} };
 }
 ```
 
-Thrown errors are caught by the agent and reported to the LLM as tool errors with `isError: true`.
+Thrown errors and `isError: true` results are reported to the LLM as tool errors.
 
 Return `terminate: true` from `execute()`, a blocked `beforeToolCall`, or `afterToolCall` to hint that the agent should stop after the current tool batch. This only takes effect when every finalized tool result in the batch is terminating. The hint is runtime-only; emitted `toolResult` transcript messages remain standard LLM tool results.
 

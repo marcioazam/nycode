@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Keep-alive, Presence, Revocation · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="registries.html">&larr; Registries</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="clock.html">The Clock &rarr;</a></nav>
+<section class="chapter" id="housekeeping"><header class="opener"><div class="numeral">XI</div><h2>Keep-alive, Presence, Revocation</h2><p class="lede">What a waiting request costs, who counts it, and who may end it.</p></header>
+<p class="dropcap">A parked object and an unbound request are resources: they hold memory, they may keep a worker process alive, and
+they act for a principal. The model says how each of those works while nothing is bound.</p>
+<h3 id="keep-alive-and-presence">Keep-alive and presence</h3>
+<p>A worker stays alive while <code>host.activity</code> shows work: references held over links, calls, jobs, lingering objects. A
+request that arrived over a link counts once in <code>host.activity.references</code> from its arrival to its end, bound or
+unbound. Without that, a session whose tab waits for a plugin that is not installed would see its worker stopped every
+idle period (five minutes in p2) and restarted by the next re-hold, forever (Opus). Presence is different:
+<code>host.references</code> lists only bound references, so &quot;who is looking at these notes&quot; counts viewers, not waiting
+requests.</p>
+<h3 id="revocation">Revocation</h3>
+<p>Revocation ends the requests of a revoked principal, bound and unbound, at every hop. A guest whose grant is revoked
+while their tab waits for a missing plugin does not get a reference later when the plugin comes back: the request is
+gone, and nothing revives an ended request (no publication, no Retry, no new grant). A refused request (no authority)
+is never indexed in the first place.</p>
+<h3 id="gone"><code>gone</code></h3>
+<p><code>gone</code> remains for one thing: revocation. A provider host that closes closes its links and sends nothing (today&#39;s
+<code>#close</code>); its consumers see a link drop, <code>loading</code>, and hold again when the host comes back. A reload that removes a
+type sends <code>failed { waiting }</code> instead of <code>gone</code> (chapter VII).</p>
+<h3 id="parked-objects-and-their-jobs">Parked objects and their jobs</h3>
+<p>A parked object with params lives while it is referenced, like any object; when its last holder releases it, it ends
+and releases its requests, so a parked chain goes from the top down. A host-lifetime object parks until its plugin is
+removed or the host closes. Persisted job runs of a parked host-lifetime object are loaded with its documents, before
+it parks; <code>run</code> and <code>finish</code> start only once it is live, and the run count keeps the object as today.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="registries.html">&larr; Registries</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="clock.html">The Clock &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

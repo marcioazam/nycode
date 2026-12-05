@@ -1,0 +1,9 @@
+packages/env/daemon/src/exec.rs	packages/env/daemon/src/programs/exec.rs
+packages/env/daemon/src/process.rs	packages/env/daemon/src/programs/process.rs
+packages/env/daemon/src/pty.rs	packages/env/daemon/src/programs/pty.rs
+packages/env/daemon/src/window.rs	packages/env/daemon/src/programs/window.rs
+packages/env/daemon/src/fs.rs	packages/env/daemon/src/files/operations.rs
+packages/env/daemon/src/list.rs	packages/env/daemon/src/files/list.rs
+packages/env/daemon/src/scan.rs	packages/env/daemon/src/files/line_scan.rs
+packages/env/daemon/src/watch.rs	packages/env/daemon/src/watch/mod.rs
+packages/env/daemon/src/sys/windows.rs	packages/env/daemon/src/sys/windows/mod.rs

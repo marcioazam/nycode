@@ -1,3 +1,4 @@
+// Tests of Chord's telemetry (`telemetry.ts`): the schema, spans open until an event ends them, carriers, and instruments made once per adapter.
 import {
 	InMemoryTelemetryContext,
 	NOOP_TELEMETRY_CONTEXT,
@@ -25,8 +26,6 @@ import {
 import { createSqliteTelemetry } from "../src/telemetry-sqlite/index.ts";
 import {
 	assertGranted,
-	expectCollected,
-	metered,
 	NOTES_EDITOR,
 	NOTES_EDITS,
 	PlacedNotes,
@@ -35,7 +34,8 @@ import {
 	testCodec,
 	transported,
 	wireNames,
-} from "./support.ts";
+} from "./support/links.ts";
+import { expectCollected, metered } from "./support/observation.ts";
 
 /** A context whose span is a root of `telemetry`, while `fn` runs. */
 function traced<T>(telemetry: InMemoryTelemetryContext, fn: (context: Context) => Promise<T>): Promise<T> {

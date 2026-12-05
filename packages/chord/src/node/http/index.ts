@@ -3,10 +3,6 @@
 // default, Chord's own Node listener, a Node upgrade adapter and the Node request conversion for apps that mount it.
 // Node-only; `ws` is an optional peer dependency, imported only here.
 
-export type { Connection, Provenance } from "./admission.ts";
-export { type Authenticator, Authenticators } from "./authenticate.ts";
-export { type CookieOptions, cookie, readCookie, readSignedCookie } from "./cookies.ts";
-export { type FileResponseOptions, fileResponse } from "./file.ts";
 export {
 	createHttp,
 	type HookName,
@@ -17,8 +13,12 @@ export {
 	type LinksOptions,
 } from "./http.ts";
 export { type ListenAddress, type NodeRequest, nodeRequest } from "./node.ts";
-export { HttpFailure, type HttpRequest } from "./request.ts";
-export type { HttpResponse } from "./response.ts";
+export type { Connection, Provenance } from "./request/admission.ts";
+export { type Authenticator, Authenticators } from "./request/authenticate.ts";
+export { type CookieOptions, cookie, readCookie, readSignedCookie } from "./request/cookies.ts";
+export { HttpFailure, type HttpRequest } from "./request/request.ts";
+export { type FileResponseOptions, fileResponse } from "./response/file.ts";
+export type { HttpResponse } from "./response/response.ts";
 export {
 	Http,
 	type HttpContribution,

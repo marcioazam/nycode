@@ -49,15 +49,17 @@ export function eventGate(o: {
 	let suppressed = 0;
 	let suppressedSince: number | undefined;
 	let lastEventAt = now();
-	const refill = (): void => {
-		const gained = Math.floor((now() - refilledAt) / refillMs);
+	let stopped = false;
+	const refill = (at: number): void => {
+		const gained = Math.floor((at - refilledAt) / refillMs);
 		if (gained <= 0) return;
 		tokens = Math.min(capacity, tokens + gained);
 		refilledAt += gained * refillMs;
 	};
 	const admit = (): boolean => {
+		if (stopped) return false;
 		const at = now();
-		refill();
+		refill(at);
 		// Suppression is unbroken until the monitor was quiet for three refills or its allowance is whole again.
 		if (at - lastEventAt > refillMs * 3 || tokens === capacity) suppressedSince = undefined;
 		lastEventAt = at;
@@ -74,12 +76,16 @@ export function eventGate(o: {
 	return {
 		admit,
 		offer(event) {
+			if (stopped) return;
 			if (admit()) return o.send(event);
-			const lasted = now() - (suppressedSince ?? now());
-			if (lasted > limitMs)
+			const at = now();
+			const lasted = at - (suppressedSince ?? at);
+			if (lasted > limitMs) {
+				stopped = true;
 				o.stop(
 					`[Monitor stopped: too much output (${suppressed} events suppressed over ${Math.round(lasted / 1000)}s). Restart with a more selective source.]`,
 				);
+			}
 		},
 	};
 }

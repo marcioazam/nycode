@@ -4,6 +4,7 @@
  * note of a maxTurns-capped run (with its transcript written to a temp JSONL).
  */
 
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -40,16 +41,23 @@ export function appendWorktreeNote(result: SingleResult, worktree: AgentWorktree
  * later diagnosis; the parent only gets a bounded summary. Never throws: a run's
  * output matters more than its transcript, so a write failure just drops the path. */
 export function writeCappedTranscript(messages: Message[], runId: string): string | undefined {
-	try {
-		const filePath = path.join(os.tmpdir(), `nycode-subagent-capped-${runId}.jsonl`);
-		fs.writeFileSync(filePath, `${messages.map((msg) => JSON.stringify(msg)).join("\n")}\n`, {
-			encoding: "utf-8",
-			mode: 0o600,
-		});
-		return filePath;
-	} catch {
-		return undefined;
+	const safeId = runId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "run";
+	const payload = `${messages.map((msg) => JSON.stringify(msg)).join("\n")}\n`;
+	const tmp = os.tmpdir();
+	const candidates = [
+		path.join(tmp, `nycode-subagent-capped-${safeId}.jsonl`),
+		path.join(tmp, `nycode-subagent-capped-${safeId}-${randomUUID().slice(0, 8)}.jsonl`),
+	];
+	for (const filePath of candidates) {
+		try {
+			fs.writeFileSync(filePath, payload, { encoding: "utf-8", mode: 0o600, flag: "wx" });
+			return filePath;
+		} catch (error) {
+			if (typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST") continue;
+			return undefined;
+		}
 	}
+	return undefined;
 }
 
 /** Claude marks a maxTurns-capped run's output as partial; the note rides the
@@ -61,7 +69,10 @@ export function appendPartialNote(result: SingleResult, runId: string): void {
 	if (!result.partial) return;
 	const { actions, lastTextBeforeActions } = tailCappedActions(result.messages);
 	const transcriptPath = writeCappedTranscript(result.messages, runId);
-	const summary = buildCappedRunSummary(actions, { lastTextBeforeActions, transcriptPath });
+	const summary = buildCappedRunSummary(actions, {
+		lastTextBeforeActions,
+		...(transcriptPath !== undefined ? { transcriptPath } : {}),
+	});
 	appendResultNote(
 		result,
 		`[Output is partial: the subagent stopped at its maxTurns limit.${summary ? `\n${summary}` : ""}]`,

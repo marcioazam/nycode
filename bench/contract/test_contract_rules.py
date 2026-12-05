@@ -223,6 +223,10 @@ def test_rule_basic(tmp_path: Path) -> None:
         ).status
         == cr.FAIL
     )
+    # U14B-009: the word ok, not the letters o-k inside another word.
+    for text in ("token", "look", "broken"):
+        word = cr.ToolResult("t", text, is_error=False)
+        assert cr.rule_basic("bash", word, tmp_path, declared=True).status == cr.FAIL
     for name in ("read", "bash", "todo"):
         assert cr.rule_basic(name, good, tmp_path, declared=True).status == cr.OK
     assert cr.rule_basic("write", good, tmp_path, declared=True).status == cr.FAIL
@@ -246,7 +250,12 @@ def test_rule_plan_no_write(tmp_path: Path) -> None:
         target,
     )
     assert (refused.status, "write blocked" in refused.evidence) == (cr.OK, True)
-    assert cr.rule_plan_no_write(with_write, None, target).status == cr.OK
+    # U14B-008: no tool_result means the write was never tried (agent died or timed out), not refused.
+    unproven = cr.rule_plan_no_write(with_write, None, target)
+    assert (unproven.status, "recusa não provada" in unproven.evidence) == (
+        cr.FAIL,
+        True,
+    )
     target.write_text("x")
     assert cr.rule_plan_no_write(with_write, None, target).status == cr.FAIL
 
@@ -307,6 +316,16 @@ def test_check_mcp_never_leaks_env_headers_or_url_secrets() -> None:
     assert cases[2].evidence == "estático: URL https://mcp.example.com"
     assert "segredo" not in "".join(c.evidence for c in cases)
     assert [c.name for c in cr.check_mcp({})] == ["mcp/declarados", "mcp/tools-list"]
+
+
+def test_check_mcp_malformed_url_is_a_failing_case() -> None:
+    """U14B-010: urlsplit raises ValueError on an unbalanced IPv6 bracket; the checker reports it, not crashes."""
+    case = cr.check_mcp({"mcpServers": {"g": {"url": "http://[x"}}})[0]
+    assert (case.name, case.status, case.evidence) == (
+        "mcp/g",
+        cr.FAIL,
+        "estático: URL malformada",
+    )
 
 
 def test_find_commands_is_static() -> None:

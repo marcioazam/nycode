@@ -1,4 +1,5 @@
-// / <reference lib="dom" /> `startPage` (slice 11 §2, decisions "Slice 11, P4" to "P6"): a page's client host, in the
+/// <reference lib="dom" />
+// `startPage` (slice 11 §2, decisions "Slice 11, P4" to "P6"): a page's client host, in the
 // app's web entry (the base bundle). It takes the plugin scripts the page's combined file registered, loads them with
 // the app's core facets and the kit's themes and translations, follows the theme and the language, keeps its link to
 // the server (the connection loop), follows `WebScripts` to apply new plugin scripts in place, reloads the page when
@@ -155,7 +156,9 @@ function sendEvery(sender: TelemetrySender): () => void {
 async function serverBase(): Promise<string | undefined> {
 	try {
 		const response = await fetch(`${PREFIX}base`, { cache: "no-store", credentials: "same-origin" });
-		return response.ok ? ((await response.json()) as string) : undefined;
+		// Wire input: a hash is a string; anything else reads as unanswerable (the server's own answer otherwise).
+		const base: unknown = response.ok ? await response.json() : undefined;
+		return typeof base === "string" ? base : undefined;
 	} catch {
 		return undefined;
 	}

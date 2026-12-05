@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "../../../core/extensions/types.ts";
 import { isBypassOn } from "../../../core/permissions/bypass-state.ts";
 import { CANCEL_RULE, DONE_RULE } from "../../../core/plan/framing.ts";
-import { PLAN_ENDED_NOTE } from "../messages.ts";
-import type { TodoItem } from "../utils.ts";
+import { PLAN_ENDED_NOTE, PLAN_RESET_CHOICE } from "../messages.ts";
+import type { TodoItem } from "../plan-tasks.ts";
 
 export interface PlanActionHost {
 	getTodoItems(): TodoItem[];
@@ -11,6 +11,7 @@ export interface PlanActionHost {
 	beginExecutionState(ctx: ExtensionContext): void;
 	clearPlanFromTool(): void;
 	shouldShowClearContext(): boolean;
+	startFreshExecution?(ctx: ExtensionContext): void;
 }
 
 export const CLEAR_CONTEXT_CHOICE = "Clear context & execute";
@@ -38,10 +39,10 @@ function buildExecutionMessage(
 	const planRef = planFile
 		? `Follow the plan file ${planFile} (or materialize the plan file into the task's existing record if this project tracks plans in-repo) before changing code.`
 		: "Follow the approved plan before changing code.";
-	const base =
-		todoItems.length > 0
-			? `Execute the plan. Start with: ${todoItems[0].text}\n${DONE_RULE}\nThe plan steps are already in the todo list and follow the tags; do not add them again.\n${CANCEL_RULE}\n${planRef}\n${PLAN_ENDED_NOTE}`
-			: `Execute the plan you just created.\n${PLAN_ENDED_NOTE}`;
+	const firstStep = todoItems[0];
+	const base = firstStep
+		? `Execute the plan. Start with: ${firstStep.text}\n${DONE_RULE}\nThe plan steps are already in the todo list and follow the tags; do not add them again.\n${CANCEL_RULE}\n${planRef}\n${PLAN_ENDED_NOTE}`
+		: `Execute the plan you just created.\n${PLAN_ENDED_NOTE}`;
 	if (!options?.clearedContext) return base;
 
 	const todoSummary =
@@ -85,7 +86,10 @@ export function clearContextAndExecute(
 		sm.resetLeaf();
 		cleared = true;
 	}
-	startExecution(nycode, ctx, host, { clearedContext: cleared, approvedPlanText });
+	startExecution(nycode, ctx, host, {
+		clearedContext: cleared,
+		...(approvedPlanText !== undefined ? { approvedPlanText } : {}),
+	});
 	return { previousLeafId, cleared };
 }
 
@@ -109,7 +113,9 @@ export async function promptPlanNextAction(
 	];
 	const choice = await ctx.ui.select("Plan mode - what next?", choices);
 
-	if (choice === CLEAR_CONTEXT_CHOICE) {
+	if (choice === PLAN_RESET_CHOICE && host.startFreshExecution) {
+		host.startFreshExecution(ctx);
+	} else if (choice === CLEAR_CONTEXT_CHOICE) {
 		clearContextAndExecute(nycode, ctx, host);
 	} else if (choice?.startsWith("Execute")) {
 		startExecution(nycode, ctx, host);

@@ -3,7 +3,8 @@
 import { dirname, join } from "node:path";
 import type { Provider } from "@nycode/ai";
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
-import type { ModelRegistry } from "../../core/model-registry.ts";
+import type { ModelRegistry } from "../../core/models/model-registry.ts";
+import { sanitizarTextoPlano } from "../_shared/ui/a11y.ts";
 import { accountNumber, aliasProvider, canLogin } from "./alias.ts";
 import {
 	ACCOUNTS_EVENT,
@@ -60,13 +61,17 @@ export function accounts(nycode: ExtensionAPI, builtins: readonly Provider[], pa
 			nycode.events.emit(ACCOUNTS_EVENT, { action: "add", base, id: alias });
 			return;
 		}
-		nycode.registerProvider(aliasProvider(byId.get(base)!, alias, current(base)));
+		const shape = byId.get(base);
+		if (!shape) throw new Error(`multi-accounts: provider ${base} is not loaded`);
+		nycode.registerProvider(aliasProvider(shape, alias, current(base)));
 		registered.set(alias, base);
 	};
 
 	const registerPool = (base: string): void => {
+		const shape = byId.get(base);
+		if (!shape) throw new Error(`multi-accounts: provider ${base} is not loaded`);
 		nycode.registerProvider(
-			poolProvider(byId.get(base)!, current(base), {
+			poolProvider(shape, current(base), {
 				members: () => {
 					const { accounts: cfg, meta } = readAccounts(path);
 					return [base, ...(cfg[base] ?? [])].filter((id) => !meta.disabled.includes(id));
@@ -107,7 +112,9 @@ export function accounts(nycode: ExtensionAPI, builtins: readonly Provider[], pa
 		// Again with the live registry, so the catalogs come from the effective base (remote catalog, models.json).
 		for (const [alias, base] of registered) register(base, alias);
 		for (const base of pools) registerPool(base);
-		for (const message of pending.splice(0)) ctx.ui.notify(`multi-accounts: ${message}`, "warning");
+		for (const message of pending.splice(0)) {
+			ctx.ui.notify(`multi-accounts: ${sanitizarTextoPlano(message)}`, "warning");
+		}
 	});
 
 	const status = (ctx: ExtensionContext, id: string): string => {
@@ -172,10 +179,11 @@ export function accounts(nycode: ExtensionAPI, builtins: readonly Provider[], pa
 		const exact = entries.find(({ ids }) => ids.includes(ref));
 		if (exact) return { base: exact.base, id: ref, ids: exact.ids };
 		const hits = entries.flatMap(({ base, ids }) => resolveRef(ref, ids, meta).map((id) => ({ base, id, ids })));
-		if (hits.length === 0) throw new Error(`${ref} não é uma conta (veja /accounts)`);
+		const [hit] = hits;
+		if (!hit) throw new Error(`${ref} não é uma conta (veja /accounts)`);
 		if (hits.length > 1)
 			throw new Error(`${ref} nomeia várias contas (${hits.map((h) => h.id).join(", ")}); use o id`);
-		return hits[0]!;
+		return hit;
 	};
 
 	const knownBases = [...byId.keys(), ...Object.keys(EXTERNAL)];

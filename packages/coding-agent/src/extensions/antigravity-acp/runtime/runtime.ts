@@ -70,10 +70,12 @@ export class AntigravityRuntime extends AccountRuntime {
 		// deltas into a checkpoint; its fingerprint invalidates stale warm sessions.
 		try {
 			const transcript = collapseSystemMessages(normalizeContext(context));
+			const systemPrompt = getCurrentSystemPrompt(transcript.messages);
+			const contextTools = getCurrentTools(transcript.messages);
 			const resolvedContext: Context = {
 				messages: transcript.messages,
-				systemPrompt: getCurrentSystemPrompt(transcript.messages),
-				tools: getCurrentTools(transcript.messages),
+				...(systemPrompt !== undefined ? { systemPrompt } : {}),
+				...(contextTools !== undefined ? { tools: contextTools } : {}),
 			};
 			currentSystemInstructions(resolvedContext);
 			if (options.signal?.aborted) throw abortError();
@@ -310,7 +312,11 @@ export class AntigravityRuntime extends AccountRuntime {
 					pending,
 					message: findToolResult(context, pending.invocation.id, pending.invocation.name),
 				}));
-				if ((permission && !permissionResult) || results.some((result) => result.message === undefined)) {
+				const completeResults = results.filter(
+					(entry): entry is { pending: (typeof entry)["pending"]; message: ToolResultMessage } =>
+						entry.message !== undefined,
+				);
+				if ((permission && !permissionResult) || completeResults.length !== results.length) {
 					cancelPermission(binding);
 					cancelPiTools(binding, "Pi continued without returning every requested tool result");
 					await this.dropBinding(key, binding);
@@ -332,9 +338,9 @@ export class AntigravityRuntime extends AccountRuntime {
 					binding.pendingContextCount = context.messages.length;
 					binding.pendingContextFingerprint = messagesFingerprint(context.messages);
 					this.commitProgress(binding);
-					for (const { pending, message } of results) {
+					for (const { pending, message } of completeResults) {
 						binding.pendingTools.delete(pending.invocation.id);
-						pending.resolve(toMcpToolResult(message as ToolResultMessage));
+						pending.resolve(toMcpToolResult(message));
 					}
 					if (permission && permissionResult) {
 						binding.permission = undefined;
@@ -366,7 +372,7 @@ export class AntigravityRuntime extends AccountRuntime {
 			}
 
 			const previous = this.queues.get(key) ?? Promise.resolve();
-			let release!: () => void;
+			let release: () => void = () => {};
 			const queue = new Promise<void>((resolve) => {
 				release = resolve;
 			});
@@ -376,6 +382,7 @@ export class AntigravityRuntime extends AccountRuntime {
 			let completeTurn: (() => void) | undefined;
 			let onTurnAbort: (() => void) | undefined;
 			try {
+				if (options.signal?.aborted) throw abortError();
 				await this.modeChanges;
 				this.assertSessionEpoch(key, epoch, sessionEpoch);
 				// A queued caller may hold an obsolete binding after shutdown/mode changes.
@@ -448,6 +455,7 @@ export class AntigravityRuntime extends AccountRuntime {
 					binding.initialize,
 				);
 				await this.modeChanges;
+				if (options.signal?.aborted) throw abortError();
 				this.assertSessionEpoch(key, epoch, sessionEpoch);
 				if (binding.mode !== mode || this.confirmedMode(binding) !== mode) {
 					await this.invalidateBinding(binding);
@@ -639,6 +647,7 @@ function adaptPromptToCapabilities(parts: PromptParts, initialize: InitializeRes
 		}
 		if (block.type === "resource" && capabilities?.embeddedContext !== true) {
 			const resource = block.resource;
+			// Frozen ACP SDK wire union (TextResourceContents | BlobResourceContents).
 			if ("text" in resource) output.push({ type: "text", text: resource.text });
 			continue;
 		}

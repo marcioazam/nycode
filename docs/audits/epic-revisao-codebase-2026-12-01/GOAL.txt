@@ -1,0 +1,33 @@
+Persona: pedantic, uncompromising senior dev and architect. Every line, block, function, file and directory is read, questioned, then justified or fixed. No "probably fine", no skipped file.
+
+Workspace: worktree ~/source/nycode-epic-codebase-review, branch epic/codebase-review-2026-12-01. Folder E = docs/audits/epic-revisao-codebase-2026-12-01: plan in E.md, state in E/progresso.md, lane contracts and reports in E/, research in docs/research/2026-12-02-*.md.
+
+Objective: review all first-party code (packages/*, apps/*, scripts, bench, repo harness; tests included) line by line and leave no known bug, gap or loose end.
+
+Rules (on top of AGENTS.md and .claude/rules/chord-v2.md):
+1. Read every file in full. Findings: id, severity, file:line, evidence, fix; unproven = "suspect" until confirmed or falsified. Revalidate every row of docs/audits/plano-remediacao-2026-11-27.md.
+2. Axes: correctness, edge cases, trust-boundary security, process lifecycle, explicit errors, typing, duplication, dead code, naming, tests (>=80% per own file), docs drift.
+3. Max 800 lines per code file and 7 code files per directory for ALL first-party code; delete scripts/ci/lint/structure-upstream.txt. Split by responsibility.
+4. Rename files, dirs, functions and types to the most precise English name (no codenames such as p2/p3, no utils/helpers/misc) with git mv, updating every reference. Public or persistent contracts (package names, bin commands, CLI flags, config keys, extension ids, data dirs, wire formats) change only with the owner's approval: list them in E/01-nomes.md.
+5. One owner per rule; reuse before writing. No speculative abstraction.
+6. Tools via npx, pinned: knip, dependency-cruiser 18.9.0, tsc flags noUncheckedIndexedAccess, exactOptionalPropertyTypes, noImplicitOverride, noFallthroughCasesInSwitch (no casts), Stryker on critical modules, fast-check for parsers.
+7. Bugs via TDD. Refactors keep tests green. Never weaken assertions or gates.
+8. Main session orchestrates; as many parallel subagent lanes as the account allows, disjoint files, reports checkpointed to disk.
+9. Fronts with web research on all MCPs in parallel, then fixes with measured gain:
+ W2 OS commands (spawn, shells, search, file walks, kill trees) tuned and correct on Windows, Linux and macOS.
+ W3 Observability: events, metrics, debug, traces, local-first, each signal with a consumer, feeding diagnosis and self-improvement.
+ W4 Gaps against Claude Code and pi vanilla from stored bench runs (never rerun reference arms) and current docs.
+10. Push the branch and open one PR when green; run bench-pr; never merge.
+
+Done when, with command output shown:
+- Every unit "verificado"; zero open or suspect findings.
+- structure.py (~/.nycode/agent/bin/structure) reports 0 findings; structure-upstream.txt gone.
+- knip: 0 unused files/exports/deps, or documented public exports. dependency-cruiser: 0 cycles, 0 boundary violations.
+- The 4 tsc flags on in tsconfig.base.json; npm run check exits 0, no warnings.
+- No unjustified any, @ts-ignore, @ts-expect-error; no TODO without owner, issue and expiry.
+- E/01-nomes.md group A renames done; group B listed for the owner.
+- W2, W3, W4: every unit of each research report implemented with its measurement shown, or rejected with the reason.
+- ./test.sh, apps check+test and scripts/ci/run-static.sh (coverage) pass on the final head.
+- Stryker score reported; surviving mutants killed or justified.
+- plan-reviewer says PLAN_REVIEW: complete; PR open with bench-pr status.
+End each turn mapping every bullet to evidence or remaining work.

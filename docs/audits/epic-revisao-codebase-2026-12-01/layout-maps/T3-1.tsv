@@ -1,0 +1,3 @@
+# T3 batch 1: split of the two oversized TUI test files (the largest piece keeps the history)
+packages/tui/test/tui/tui-render.test.ts	packages/tui/test/tui/render/differential-render.test.ts
+packages/tui/test/tui/overlay/overlay-non-capturing.test.ts	packages/tui/test/tui/overlay/non-capturing/overlay-focus-restore.test.ts

@@ -21,7 +21,8 @@ import {
 	type Who,
 } from "./case.ts";
 import { contractsOf } from "./plugins.ts";
-import { type Failure, run } from "./runner.ts";
+import type { Failure } from "./run-state.ts";
+import { run } from "./runner.ts";
 
 /** A seeded generator of numbers in [0, 1) (mulberry32). */
 export function random(seed: number): () => number {

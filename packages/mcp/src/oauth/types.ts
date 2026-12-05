@@ -5,6 +5,15 @@
  */
 
 import { isObject } from "../protocol/jsonrpc.ts";
+import { readWholeBodyText } from "../transports/http/response-body.ts";
+
+/** Token, registration and metadata responses are small JSON documents; a larger body is refused. */
+export const MAX_OAUTH_RESPONSE_BYTES = 1024 * 1024;
+
+/** The JSON document of an OAuth response, read up to `MAX_OAUTH_RESPONSE_BYTES`. */
+export async function readOAuthJson(response: Response): Promise<unknown> {
+	return JSON.parse(await readWholeBodyText(response, MAX_OAUTH_RESPONSE_BYTES));
+}
 
 export interface OAuthProtectedResourceMetadata {
 	resource: string;
@@ -79,22 +88,22 @@ export type OAuthClientInformationMixed = OAuthClientInformation | OAuthClientIn
 
 export interface OAuthDiscoveryState {
 	authorizationServerUrl: string;
-	authorizationServerMetadata?: AuthorizationServerMetadata;
-	resourceMetadata?: OAuthProtectedResourceMetadata;
-	resourceMetadataUrl?: string;
+	authorizationServerMetadata?: AuthorizationServerMetadata | undefined;
+	resourceMetadata?: OAuthProtectedResourceMetadata | undefined;
+	resourceMetadataUrl?: string | undefined;
 }
 
 export interface OAuthServerInfo {
 	authorizationServerUrl: string;
-	authorizationServerMetadata?: AuthorizationServerMetadata;
-	resourceMetadata?: OAuthProtectedResourceMetadata;
+	authorizationServerMetadata?: AuthorizationServerMetadata | undefined;
+	resourceMetadata?: OAuthProtectedResourceMetadata | undefined;
 }
 
 export interface OAuthChallenge {
-	resourceMetadataUrl?: URL;
-	scope?: string;
-	error?: string;
-	errorDescription?: string;
+	resourceMetadataUrl?: URL | undefined;
+	scope?: string | undefined;
+	error?: string | undefined;
+	errorDescription?: string | undefined;
 }
 
 function object(value: unknown, name: string): Record<string, unknown> {
@@ -102,8 +111,8 @@ function object(value: unknown, name: string): Record<string, unknown> {
 	return value;
 }
 
-/** Drops `undefined` values so optional fields are absent rather than present-but-undefined. */
-function compact<T extends object>(value: T): T {
+/** `value` without its undefined fields: wire documents omit an absent field rather than holding `undefined`. */
+function compact<T extends object>(value: { [K in keyof T]: T[K] | undefined }): T {
 	return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
 }
 
@@ -149,7 +158,7 @@ function optionalUrl(value: unknown, name: string): string | undefined {
 
 export function parseProtectedResourceMetadata(value: unknown): OAuthProtectedResourceMetadata {
 	const input = object(value, "OAuth protected resource metadata");
-	return compact({
+	return compact<OAuthProtectedResourceMetadata>({
 		...input,
 		resource: safeUrl(input.resource, "OAuth protected resource metadata resource"),
 		authorization_servers: optionalStrings(input.authorization_servers, "authorization_servers")?.map((url) =>
@@ -163,7 +172,7 @@ export function parseAuthorizationServerMetadata(value: unknown): AuthorizationS
 	const input = object(value, "authorization server metadata");
 	const responseTypes = optionalStrings(input.response_types_supported, "response_types_supported");
 	if (!responseTypes) throw new Error("Invalid response_types_supported");
-	return compact({
+	return compact<AuthorizationServerMetadata>({
 		...input,
 		issuer: safeUrl(input.issuer, "authorization server issuer"),
 		authorization_endpoint: safeUrl(input.authorization_endpoint, "authorization endpoint"),
@@ -196,7 +205,7 @@ export function parseOAuthTokens(value: unknown): OAuthTokens {
 	// `Number(null)` is 0, which would mark the token as expired at once.
 	const expires = absent(input.expires_in) ? undefined : Number(input.expires_in);
 	if (expires !== undefined && !Number.isFinite(expires)) throw new Error("Invalid expires_in");
-	return compact({
+	return compact<OAuthTokens>({
 		access_token: requiredString(input.access_token, "access_token"),
 		token_type: requiredString(input.token_type, "token_type"),
 		expires_in: expires,
@@ -208,7 +217,7 @@ export function parseOAuthTokens(value: unknown): OAuthTokens {
 
 export function parseClientInformation(value: unknown): OAuthClientInformationFull {
 	const input = object(value, "OAuth client registration response");
-	return compact({
+	return compact<OAuthClientInformationFull>({
 		...(input as unknown as OAuthClientMetadata),
 		client_id: requiredString(input.client_id, "client_id"),
 		client_secret: optionalString(input.client_secret, "client_secret"),

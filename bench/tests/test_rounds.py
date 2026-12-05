@@ -197,6 +197,26 @@ def test_gate_not_comparable_and_not_verified_and_refusals(
     assert v["n"] == 6 and "Excluídas por recusa do provedor: ref" in md
 
 
+def test_refused_tasks_count_toward_the_exclusion_limit(
+    tmp_path: Path, monkeypatch: MP
+) -> None:
+    """L14A S05: refusals leave before the verdict, yet they are dropped tasks for stats.MAX_EXCLUDED."""
+    monkeypatch.setattr(bg, "changed_paths", lambda *_: [])
+
+    def round_with(name: str, refusals: int) -> Path:
+        runs = tasks(20) + [
+            mk(f"ref{i}", 0, False, error="refusal") for i in range(refusals)
+        ]
+        return write_round(tmp_path / name, runs)
+
+    v, _, code = bg.gate(
+        round_with("b3", 3), round_with("c3", 3)
+    )  # 3 of 23 dropped: 13 %
+    assert (v["verdict"], code) == ("NOT_VERIFIED", 5)
+    v, _, _ = bg.gate(round_with("b2", 2), round_with("c2", 2))  # 2 of 22 dropped: 9 %
+    assert v["verdict"] != "NOT_VERIFIED"
+
+
 def test_suite_ratio_for_plan_and_multi() -> None:
     b = [mk("p", 0, True, suite="s4"), mk("q", 0, True, suite="s4")]
     c = [mk("p", 0, True, suite="s4"), mk("q", 0, False, suite="s4")]
@@ -208,7 +228,7 @@ def test_suite_ratio_for_plan_and_multi() -> None:
 def test_coverage_map_suggestions_ac8() -> None:
     cmap = json.loads((BENCH.parent / "docs/bench/coverage-map.json").read_text())
     ext = "packages/coding-agent/src/extensions"
-    assert bg.suggestions([f"{ext}/hooks/index.ts"], cmap) == [
+    assert bg.suggestions([f"{ext}/claude-hooks/index.ts"], cmap) == [
         "sugestão: re-testar vanilla para hooks"
     ]
     assert bg.suggestions([f"{ext}/plan-mode/index.ts"], cmap) == []  # covered by S4
@@ -261,6 +281,21 @@ def test_changed_paths_uses_git(tmp_path: Path) -> None:
     g("commit", "-qm", "2")
     assert bg.changed_paths(base, tmp_path) == ["b"]
     assert bg.changed_paths(None, tmp_path) == []
+    # L14A S06: an unknown base commit is an error, not an empty diff that hides every suggestion.
+    with pytest.raises(RuntimeError, match="git diff"):
+        bg.changed_paths("0" * 40, tmp_path)
+
+
+def test_gate_warns_when_the_diff_is_unavailable(
+    tmp_path: Path, monkeypatch: MP
+) -> None:
+    def broken(*_: object) -> list[str]:
+        raise RuntimeError("git diff abc...HEAD falhou: bad object")
+
+    monkeypatch.setattr(bg, "changed_paths", broken)
+    base = write_round(tmp_path / "b", tasks(6))
+    _, md, _ = bg.gate(base, write_round(tmp_path / "c", tasks(6)), cmap={})
+    assert "aviso: cobertura dos braços vanilla não conferida" in md
 
 
 def test_post_status_owner_only() -> None:

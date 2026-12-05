@@ -3,12 +3,11 @@
  * Times come from what the UI observes in this session (when a step became active or done), never from
  * the plan file: a step already done when first seen shows `--:--`. State beyond done/doing/todo
  * (`status`) renders when a producer sets it on the item; none does yet.
- * Record: docs/nycode-interactive-display-2026-11-13.md ("Plan table").
  */
 import { truncateToWidth, visibleWidth } from "@nycode/tui";
 import { sanitizarTextoPlano } from "../_shared/ui/a11y.ts";
 import type { UiTheme } from "../subagent/fleet-ui/panel.ts";
-import type { TodoItem } from "./utils.ts";
+import type { TodoItem } from "./plan-tasks.ts";
 
 /** `mm:ss`, or `h:mm:ss` from one hour. */
 export function formatDuration(ms: number): string {
@@ -22,11 +21,11 @@ export function formatDuration(ms: number): string {
 
 /** Start/finish instants of the steps as this session saw them; in memory only. */
 export class PlanTimes {
-	private origin?: number;
+	private origin: number | undefined;
 	/** Instant the last open step finished; the clock stops there until a step opens again. */
-	private doneAt?: number;
+	private doneAt: number | undefined;
 	/** Instant the user paused the plan: the clock and the running step stand still until `resume`. */
-	private pausedAt?: number;
+	private pausedAt: number | undefined;
 	private readonly started = new Map<number, number>();
 	private readonly finished = new Map<number, number>();
 
@@ -122,7 +121,8 @@ export const activeStep = (items: readonly TodoItem[]): number | undefined =>
 		: items.find((i) => !i.completed && !i.status)?.step;
 
 export type Role = "success" | "task" | "dim" | "warning" | "error" | "text";
-export const STATES: Record<string, { sym: string; label: string; role: Role }> = {
+export type StateKey = "done" | "doing" | "todo" | "blocked" | "failed" | "skipped" | "paused" | "waiting";
+export const STATES: Record<StateKey, { sym: string; label: string; role: Role }> = {
 	done: { sym: "✓", label: "feito", role: "success" },
 	doing: { sym: "▸", label: "fazendo", role: "task" },
 	todo: { sym: "○", label: "a fazer", role: "dim" },
@@ -130,6 +130,7 @@ export const STATES: Record<string, { sym: string; label: string; role: Role }> 
 	failed: { sym: "✕", label: "falhou", role: "error" },
 	skipped: { sym: "⊘", label: "pulado", role: "dim" },
 	paused: { sym: "∥", label: "pausado", role: "warning" },
+	waiting: { sym: "∥", label: "em espera", role: "warning" },
 };
 const MIN_TASK = 24;
 
@@ -170,8 +171,8 @@ export function tableDetail(item: TodoItem, theme: UiTheme, width: number, activ
 	if (!note) return null;
 	const c = columns(width);
 	if (!c.header) return null;
-	const key = item.completed ? "done" : (item.status ?? (active === item.step ? "doing" : "todo"));
-	const role: Role = key === "todo" || key === "done" || key === "skipped" ? "dim" : STATES[key]!.role;
+	const key: StateKey = item.completed ? "done" : (item.status ?? (active === item.step ? "doing" : "todo"));
+	const role: Role = key === "todo" || key === "done" || key === "skipped" ? "dim" : STATES[key].role;
 	const indent = " ".repeat(c.num + (c.label ? c.state : 2));
 	return truncateToWidth(indent + theme.fg(role, `↳ ${note}`), width, theme.fg(role, "…"));
 }
@@ -191,7 +192,7 @@ export function spendSince(
 	}>) {
 		if (e.type !== "message" || e.message?.role !== "assistant" || !e.message.usage) continue;
 		const at = e.timestamp ? Date.parse(e.timestamp) : undefined;
-		if (at !== undefined && (at < since || at > until)) continue;
+		if (at !== undefined && (!Number.isFinite(at) || at < since || at > until)) continue;
 		tokens += e.message.usage.totalTokens ?? 0;
 		cost += e.message.usage.cost?.total ?? 0;
 	}
@@ -234,18 +235,19 @@ export function tableRow(
 	now: number,
 	_motion: boolean,
 	active: number | undefined,
-	opts: { selected?: boolean; paused?: boolean } = {},
+	opts: { selected?: boolean; paused?: boolean; waiting?: boolean } = {},
 ): string {
 	const c = columns(width);
-	const key = item.completed
+	const key: StateKey = item.completed
 		? "done"
-		: (item.status ?? (active === item.step ? (opts.paused ? "paused" : "doing") : "todo"));
-	const st = STATES[key]!;
-	const doing = key === "doing" || key === "paused";
+		: (item.status ??
+			(active === item.step ? (opts.waiting ? "waiting" : opts.paused ? "paused" : "doing") : "todo"));
+	const st = STATES[key];
+	const doing = key === "doing" || key === "paused" || key === "waiting";
 	const paint = (text: string, role: Role = st.role): string =>
 		doing ? theme.bold(theme.fg(role, text)) : theme.fg(role, text);
 	let time = "—";
-	if (key === "paused") time = formatDuration(times.running(item.step, now) ?? 0);
+	if (key === "paused" || key === "waiting") time = formatDuration(times.running(item.step, now) ?? 0);
 	else if (key === "done") {
 		// Clock time the step finished, then how long it
 		// took; the short rung keeps the clock only. Unknown when the step was already done the first time it was seen.

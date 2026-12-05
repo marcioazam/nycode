@@ -78,7 +78,7 @@ export function createAssistantAssembler(model: Model<Api>, stream: AssistantMes
 		if (!textOpen) return;
 		const idx = output.content.length - 1;
 		const block = output.content[idx];
-		if (block.type === "text")
+		if (block?.type === "text")
 			stream.push({ type: "text_end", contentIndex: idx, content: block.text, partial: output });
 		textOpen = false;
 	};
@@ -86,7 +86,7 @@ export function createAssistantAssembler(model: Model<Api>, stream: AssistantMes
 		if (!thinkingOpen) return;
 		const idx = output.content.length - 1;
 		const block = output.content[idx];
-		if (block.type === "thinking") {
+		if (block?.type === "thinking") {
 			stream.push({ type: "thinking_end", contentIndex: idx, content: block.thinking, partial: output });
 		}
 		thinkingOpen = false;
@@ -94,7 +94,7 @@ export function createAssistantAssembler(model: Model<Api>, stream: AssistantMes
 	const closeTool = (): void => {
 		if (toolIndex < 0) return;
 		const block = output.content[toolIndex];
-		if (block.type === "toolCall") {
+		if (block?.type === "toolCall") {
 			// Streaming previews use tolerant partial parsing; final arguments must parse strictly
 			// so malformed or truncated wire payloads fail validation via argumentsError.
 			const parsed = parseToolCallArguments(partialJson);
@@ -125,7 +125,7 @@ export function createAssistantAssembler(model: Model<Api>, stream: AssistantMes
 		}
 		const idx = output.content.length - 1;
 		const block = output.content[idx];
-		if (block.type === "text") {
+		if (block?.type === "text") {
 			block.text += text;
 			// The tail check covers a marker split across two deltas (the longest marker is 15 characters).
 			if (!leakedMarkup) leakedMarkup = NATIVE_MARKUP.test(block.text.slice(-text.length - 14));
@@ -142,7 +142,7 @@ export function createAssistantAssembler(model: Model<Api>, stream: AssistantMes
 		}
 		const idx = output.content.length - 1;
 		const block = output.content[idx];
-		if (block.type === "thinking") {
+		if (block?.type === "thinking") {
 			block.thinking += text;
 			stream.push({ type: "thinking_delta", contentIndex: idx, delta: text, partial: output });
 		}
@@ -165,13 +165,13 @@ export function createAssistantAssembler(model: Model<Api>, stream: AssistantMes
 		if (toolIndex < 0) return;
 		partialJson += argsDelta;
 		const block = output.content[toolIndex];
-		if (block.type === "toolCall") block.arguments = parsePartialToolArguments(partialJson);
+		if (block?.type === "toolCall") block.arguments = parsePartialToolArguments(partialJson);
 		stream.push({ type: "toolcall_delta", contentIndex: toolIndex, delta: argsDelta, partial: output });
 	};
 	const onGeminiSignature = (signature: string): void => {
 		for (let i = output.content.length - 1; i >= 0; i--) {
 			const block = output.content[i];
-			if (block.type === "toolCall" && !block.thoughtSignature) {
+			if (block?.type === "toolCall" && !block.thoughtSignature) {
 				block.thoughtSignature = signature;
 				return;
 			}
@@ -241,12 +241,14 @@ export function createAssistantAssembler(model: Model<Api>, stream: AssistantMes
 				}
 				applyUsage();
 				break;
-			case "response_model":
+			case "response_model": {
 				// #23 actual_model_uid wins over the model uid of the usage stats; both name the model that answered.
 				if (event.source === "actual") actualModel = event.model;
 				else statsModel = event.model;
-				output.responseModel = actualModel ?? statsModel;
+				const responseModel = actualModel ?? statsModel;
+				if (responseModel !== undefined) output.responseModel = responseModel;
 				break;
+			}
 			case "gemini_signature":
 				onGeminiSignature(event.signature);
 				break;

@@ -2,30 +2,26 @@
  * InteractiveMode methods, applied to InteractiveMode.prototype in interactive-mode.ts; `this` is the mode.
  */
 
-/**
- * Interactive mode for the coding agent.
- * Handles TUI rendering and user interaction, delegating business logic to AgentSession.
- */
-
 import type { Message } from "@nycode/ai/compat";
 import { Spacer } from "@nycode/tui";
-import type { AgentSessionEvent } from "../../../core/agent-session.ts";
-import { createCompactionSummaryMessage, createCustomMessage } from "../../../core/messages.ts";
-import type { SessionEntry } from "../../../core/session-manager.ts";
-import type { ToolStatus } from "../../../utils/tools-manager.ts";
-import * as avisos from "../avisos/index.ts";
-import { AssistantMessageComponent } from "../components/assistant-message.ts";
-import { CustomEntryComponent } from "../components/custom-entry.ts";
+import type { AgentSessionEvent } from "../../../core/agent-session/agent-session-types.ts";
+import { createCompactionSummaryMessage, createCustomMessage } from "../../../core/session/messages.ts";
+import type { SessionEntry } from "../../../core/session/session-manager.ts";
+import type { ToolStatus } from "../../../management-http/tools-manager.ts";
 import {
 	BranchSummaryStatusIndicator,
 	CompactionStatusIndicator,
 	RetryStatusIndicator,
-} from "../components/status-indicator.ts";
-import { ThemedText } from "../components/themed-text.ts";
-import { ToolExecutionComponent } from "../components/tool-execution.ts";
+} from "../components/input-area/status-indicator.ts";
+import { AssistantMessageComponent } from "../components/messages/assistant-message.ts";
+import { CustomEntryComponent } from "../components/messages/custom-entry.ts";
+import { ToolExecutionComponent } from "../components/tool-output/tool-execution.ts";
+import { ThemedText } from "../components/widgets/themed-text.ts";
 import type { InteractiveMode } from "../interactive-mode.ts";
-import { isEmbeddedStatus } from "../mode/helpers.ts";
-import { theme } from "../theme/theme.ts";
+import { embeddedStatusColor } from "../mode-ui/chrome-components/editor-capabilities.ts";
+import { sanitizeDisplayLines } from "../mode-ui/display-text/sanitize-display-text.ts";
+import * as notices from "../notices/index.ts";
+import { theme } from "../theme/instance/theme-instance.ts";
 
 /**
  * Quiet time after a run before the idle collection; a later run or call cancels it. `Bun.shrink()` drops JIT code, so
@@ -246,7 +242,7 @@ export const eventMethods = {
 						if (!errorMessage) {
 							errorMessage = this.streamingMessage.errorMessage || "Error";
 						}
-						for (const [, component] of this.pendingTools.entries()) {
+						for (const component of this.pendingTools.values()) {
 							component.updateResult({
 								content: [{ type: "text", text: errorMessage }],
 								isError: true,
@@ -256,7 +252,7 @@ export const eventMethods = {
 						this.maybeSuggestBugReport(this.streamingMessage);
 					} else {
 						// Args are now complete - trigger diff computation for edit tools
-						for (const [, component] of this.pendingTools.entries()) {
+						for (const component of this.pendingTools.values()) {
 							component.setArgsComplete();
 						}
 						this.maybeShowThinkingDropNotice(this.streamingMessage);
@@ -352,12 +348,7 @@ export const eventMethods = {
 				this.defaultEditor.onEscape = () => {
 					this.session.abortCompaction();
 				};
-				const colorFn = isEmbeddedStatus(this.editor)
-					? (text: string) =>
-							(this.editor.borderColor ?? theme.getThinkingBorderColor(this.session.thinkingLevel || "off"))(
-								text,
-							)
-					: undefined;
+				const colorFn = embeddedStatusColor(this.editor, this.session.thinkingLevel);
 				this.showStatusIndicator(new CompactionStatusIndicator(this.ui, event.reason, colorFn));
 				this.ui.requestRender();
 				break;
@@ -406,7 +397,8 @@ export const eventMethods = {
 						this.showError(event.errorMessage);
 					} else {
 						this.chatContainer.addChild(new Spacer(1));
-						const errorMessage = event.errorMessage;
+						// Not through showError: the error row of an automatic compaction has no "Error:" prefix.
+						const errorMessage = sanitizeDisplayLines(event.errorMessage);
 						this.chatContainer.addChild(new ThemedText(() => theme.fg("error", errorMessage), 1, 0));
 					}
 				}
@@ -423,7 +415,7 @@ export const eventMethods = {
 				this.defaultEditor.onEscape = () => {
 					this.session.abortRetry();
 				};
-				avisos.retryInicio(event); // nycode: K17
+				notices.retryStart(event); // nycode: K17
 				this.showStatusIndicator(
 					new RetryStatusIndicator(this.ui, event.attempt, event.maxAttempts, event.delayMs, event.errorMessage), // nycode: K17
 				);
@@ -440,7 +432,7 @@ export const eventMethods = {
 				this.clearStatusIndicator("retry");
 				// Show error only on final failure (success shows normal response)
 				if (!event.success) {
-					if (!avisos.retryFim(this, event))
+					if (!notices.retryEnd(this, event))
 						// nycode: K17
 						this.showError(
 							`Retry failed after ${event.attempt} attempts: ${event.finalError || "Unknown error"}`,
@@ -464,12 +456,7 @@ export const eventMethods = {
 				if (event.source === "branchSummary") {
 					this.showStatusIndicator(new BranchSummaryStatusIndicator(this.ui));
 				} else {
-					const colorFn = isEmbeddedStatus(this.editor)
-						? (text: string) =>
-								(this.editor.borderColor ?? theme.getThinkingBorderColor(this.session.thinkingLevel || "off"))(
-									text,
-								)
-						: undefined;
+					const colorFn = embeddedStatusColor(this.editor, this.session.thinkingLevel);
 					this.showStatusIndicator(new CompactionStatusIndicator(this.ui, event.reason, colorFn));
 				}
 				this.ui.requestRender();
@@ -487,11 +474,8 @@ export const eventMethods = {
 	/** Extract text content from a user message */
 	getUserMessageText(this: InteractiveMode, message: Message): string {
 		if (message.role !== "user") return "";
-		const textBlocks =
-			typeof message.content === "string"
-				? [{ type: "text", text: message.content }]
-				: message.content.filter((c: { type: string }) => c.type === "text");
-		return textBlocks.map((c) => (c as { text: string }).text).join("");
+		if (typeof message.content === "string") return message.content;
+		return message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
 	},
 
 	/** Show a managed-tool status update in the chat. */
@@ -500,7 +484,7 @@ export const eventMethods = {
 			this.chatContainer.addChild(new Spacer(1));
 			this.managedToolStatusStarted = true;
 		}
-		const message = status.type === "warning" ? `Warning: ${status.message}` : status.message;
+		const message = sanitizeDisplayLines(status.type === "warning" ? `Warning: ${status.message}` : status.message);
 		const color = status.type === "warning" ? "warning" : "dim";
 		this.chatContainer.addChild(new ThemedText(() => theme.fg(color, message), 1, 0));
 		this.lastStatusSpacer = undefined;
@@ -514,10 +498,19 @@ export const eventMethods = {
 	 * If multiple status messages are emitted back-to-back (without anything else being added to the chat),
 	 * we update the previous status line instead of appending new ones to avoid log spam.
 	 */
-	showStatus(this: InteractiveMode, message: string): void {
+	showStatus(this: InteractiveMode, rawMessage: string): void {
+		// Status text carries file names, model ids and provider names: no escape sequences reach the terminal.
+		this.showTrustedStatus(sanitizeDisplayLines(rawMessage));
+	},
+
+	/**
+	 * Like {@link showStatus} without sanitizing: only for text this process built from sanitized parts, such as an
+	 * OSC 8 link (`hyperlink`) around a sanitized URL.
+	 */
+	showTrustedStatus(this: InteractiveMode, message: string): void {
 		const children = this.chatContainer.children;
-		const last = children.length > 0 ? children[children.length - 1] : undefined;
-		const secondLast = children.length > 1 ? children[children.length - 2] : undefined;
+		const last = children.at(-1);
+		const secondLast = children.at(-2);
 
 		if (last && secondLast && last === this.lastStatusText && secondLast === this.lastStatusSpacer) {
 			this.lastStatusMessage = message;

@@ -1,8 +1,11 @@
+// Diffs two immutable JSON revisions into one compact op batch, for writers that did not record what they changed.
 import type { JsonValue } from "../json.ts";
-import { type NonEmptyPath, type Op, overlap, ownedSlice, type Path, RESERVED_SEGMENTS, type Seg } from "./index.ts";
+import type { NonEmptyPath, Op, Path, Seg } from "./index.ts";
+import { DEFAULT_OVERLAP_SCAN, MAX_DELTA_OPERATIONS } from "./ops/delta-limits.ts";
+import { equalJson } from "./ops/json-equal.ts";
+import { RESERVED_SEGMENTS } from "./ops/path-safety.ts";
+import { overlap, ownedSlice } from "./ops/text.ts";
 
-const DEFAULT_OVERLAP_SCAN = 65_536;
-const MAX_DELTA_OPERATIONS = 4_096;
 const overflowedBatches = new WeakSet<Op[]>();
 
 const emitOperation = (operations: Op[], operation: Op): void => {
@@ -20,26 +23,6 @@ const isContainer = (value: JsonValue): value is JsonValue[] | Record<string, Js
 const emitSet = (path: Path, value: JsonValue, operations: Op[]): void => {
 	if (path.length === 0) emitOperation(operations, ["r", value]);
 	else emitOperation(operations, ["s", path as NonEmptyPath, value]);
-};
-
-const equalJson = (left: JsonValue, right: JsonValue): boolean => {
-	if (left === right) return true;
-	if (!isContainer(left) || !isContainer(right) || Array.isArray(left) !== Array.isArray(right)) return false;
-	if (Array.isArray(left)) {
-		const other = right as JsonValue[];
-		if (left.length !== other.length) return false;
-		for (let index = 0; index < left.length; index++) {
-			if (!equalJson(left[index]!, other[index]!)) return false;
-		}
-		return true;
-	}
-	const other = right as Record<string, JsonValue>;
-	const keys = Object.keys(left);
-	if (keys.length !== Object.keys(other).length) return false;
-	for (const key of keys) {
-		if (!Object.hasOwn(other, key) || !equalJson(left[key]!, other[key]!)) return false;
-	}
-	return true;
 };
 
 const permutation = (before: readonly JsonValue[], after: readonly JsonValue[]): number[] | undefined => {
@@ -133,7 +116,8 @@ const semanticallyAligned = (left: JsonValue, right: JsonValue): boolean => {
 	const leftObject = left as Record<string, JsonValue>;
 	const rightObject = right as Record<string, JsonValue>;
 	for (const key of Object.keys(leftObject)) {
-		const value = leftObject[key];
+		// An own key of a JSON object always has a value; Object.entries would allocate a pair per key on this path.
+		const value = leftObject[key]!;
 		if (isContainer(value) && Object.hasOwn(rightObject, key) && value === rightObject[key]) return true;
 	}
 	return false;

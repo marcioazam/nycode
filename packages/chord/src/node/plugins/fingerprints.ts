@@ -119,8 +119,8 @@ export class Fingerprints {
 		// A reader that does not hold the file changes nothing: a map always holds two readers or more.
 		entry.readers.delete(reader);
 		if (entry.readers.size > 1) return;
-		// One reader left: back to fields.
-		const [[only, hash]] = entry.readers;
+		// One reader left: back to fields. The entry is its one pair (size is 1 here).
+		const [only, hash] = entry.readers.entries().next().value!;
 		entry.reader = only;
 		entry.hash = hash;
 		entry.readers = undefined;

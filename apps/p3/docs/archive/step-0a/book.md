@@ -14,10 +14,10 @@ note: |
   "A reloaded UI part shows its loading state", 2026-11-06). What is left are the three bugs the reviews confirmed,
   with the corrections from the GPT-6 Astra and GPT-6.1 Sol reviews (`/tmp/p3-step0a-astra.md`,
   `/tmp/p3-step0a-sol.md`), each kept as simple as correctness allows.
-colophon: p3 step 0a · spec, third edition (bugs only) · 2026-11-06 · sources: src/surfaces/client.ts, src/web/scripts.ts, src/node/surfaces/bundle.ts, src/node/workers/base.ts, src/node/plugins/watcher.ts, design §21, §23
+colophon: p3 step 0a · spec, third edition (bugs only) · 2026-11-06 · sources: src/surfaces/client.ts, src/web/scripts.ts, src/node/surfaces/serving/bundle.ts, src/node/workers/base.ts, src/node/plugins/sources/watcher.ts, design §21, §23
 ---
 
-# Before we begin {.preface}
+## Before we begin {.preface}
 
 An agent edits the `hello` plugin's page code and stylesheet; Mario taps Apply. Hello's part shows its loading state
 for one round trip and then the new version: that is accepted (decision "A reloaded UI part shows its loading state").
@@ -25,7 +25,7 @@ What is not accepted: for a moment the part is unstyled, because the page remove
 has loaded. And after someone runs `npm run build` in the checkout, or a formatter rewrites a file without changing it,
 the bar says "restart needed" although nothing p3 runs has changed, and says it until a restart.
 
-## Three things to know
+### Three things to know
 
 :::findings
 1. **New stylesheets load before the plugin reloads.** The old ones go after the reload, except those of a plugin
@@ -38,7 +38,7 @@ the bar says "restart needed" although nothing p3 runs has changed, and says it 
    file differs from what a running base was built from, checked once when watching starts and again on every event.
 :::
 
-# Stylesheets Load First {#css lede="The order of a page's update, and which stylesheet belongs to which code."}
+## Stylesheets Load First {#css lede="The order of a page's update, and which stylesheet belongs to which code."}
 
 **Today** (`src/surfaces/client.ts`, `#apply`; `src/web/scripts.ts`, `syncStylesheets`): the page fetches the
 changed scripts, reloads its host, then replaces the plugins' `<link>`s: the old one removed, the new one appended. Until
@@ -72,9 +72,9 @@ retired after the drawn frame anyway, so during that restart the old part can sh
 UI contributed directly by a plugin's facet, the rule for p3's UI, is not affected. A kernel signal "this plugin's
 restarts finished" would close it (option B, rejected for now).
 
-# Base Bundles Resolve as the Server Does {#conditions lede="Where the page's Chord comes from."}
+## Base Bundles Resolve as the Server Does {#conditions lede="Where the page's Chord comes from."}
 
-**Today** (`src/node/surfaces/bundle.ts`, `buildBase`): esbuild bundles the page's and the terminal's base with its
+**Today** (`src/node/surfaces/serving/bundle.ts`, `buildBase`): esbuild bundles the page's and the terminal's base with its
 default conditions, so in this monorepo `@nycode/chord` resolves to its built `dist/`, while the server,
 started with `--conditions=source`, runs Chord's source. The page may then run other Chord code than the server, and
 every `npm run build` changes files the base was built from. The worker base already resolves as its process will
@@ -86,9 +86,9 @@ every `npm run build` changes files the base was built from. The worker base alr
 `module` is added, which esbuild's defaults include and custom conditions drop; the platform stays `browser`. The
 helper moves into `bundle.ts`, which the worker base imports; workers keep their own `execArgv` as today.
 
-# "Restart Needed" Compares Content {#base lede="A mark that is true exactly while a running base differs from the files."}
+## "Restart Needed" Compares Content {#base lede="A mark that is true exactly while a running base differs from the files."}
 
-**Today** (`src/node/plugins/watcher.ts`): any file event under base code sets `base`, and nothing clears it. A
+**Today** (`src/node/plugins/sources/watcher.ts`): any file event under base code sets `base`, and nothing clears it. A
 formatter rewriting a file unchanged, an editor's swap file, a branch switched and back, an `npm run build`: "restart
 needed" until a restart. And an edit made between a base build and the watcher's start is never seen.
 
@@ -113,7 +113,7 @@ needed" until a restart. And an edit made between a base build and the watcher's
 
 Plugin `dirty` marks stay as they are (latched until applied); comparing their content too is carried over.
 
-# Tests and Done {#done lede="What the build delivers."}
+## Tests and Done {#done lede="What the build delivers."}
 
 - **Stylesheets** (browser): a slow new sheet with a renamed class: the class is styled in the first frame after the
   reload and the old sheet was never missing; cascade order kept across a reload; a plugin whose new script fails keeps

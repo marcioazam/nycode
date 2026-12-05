@@ -10,7 +10,7 @@ import { basename } from "node:path";
 import { observeTerminalInput } from "@nycode/tui";
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
 import { movimento } from "../_shared/ui/a11y.ts";
-import { definirFoco } from "../ui-visual/motion/motion.ts";
+import { definirFoco } from "../transcript-rendering/motion/motion.ts";
 
 const TITULO_MS = 160;
 const rodando = () =>
@@ -52,7 +52,7 @@ export default function (nycode: ExtensionAPI) {
 		const state: TitleState = working ? "working" : done ? "done" : "idle";
 		const frames = rodando();
 		const glyph =
-			working && movimento() === "normal" ? frames[quadro % frames.length] : frames[0] === "|" ? "*" : "●";
+			working && movimento() === "normal" ? (frames[quadro % frames.length] ?? "*") : frames[0] === "|" ? "*" : "●";
 		const title = titleFor(baseTitle(nycode.getSessionName(), ctxRef.cwd), state, glyph);
 		if (title !== anterior) {
 			anterior = title;

@@ -5,24 +5,6 @@
 // it, since Chord stops esbuild's one service of the process once idle.
 
 export { esbuildBuild } from "../esbuild.ts";
-export type { BaseInputs } from "./base-inputs.ts";
-export { type AppApi, type BuildInput, type BuildOptions, type BuiltFacet, buildFacet } from "./build.ts";
-export {
-	type Discovery,
-	type DiscoveryOptions,
-	type DiscoveryProblem,
-	discoverPlugins,
-	type Plugin,
-	type PluginRoot,
-} from "./discover.ts";
-export { type BuiltScript, type EvaluateOptions, evaluateFacet, type HostPackages, pluginFile } from "./evaluate.ts";
-export {
-	type InstallOptions,
-	type InstallPluginOptions,
-	installDependencies,
-	installPlugin,
-	type PluginSource,
-} from "./install.ts";
 export {
 	type AppliedChanges,
 	type Built,
@@ -42,6 +24,30 @@ export {
 	type PluginScript,
 	type RuntimeLoad,
 } from "./runtime.ts";
-export { mapStack } from "./stack.ts";
+export type { BaseInputs } from "./scripts/base-inputs.ts";
+export { type AppApi, type BuildInput, type BuildOptions, type BuiltFacet, buildFacet } from "./scripts/build.ts";
+export {
+	type BuiltScript,
+	type EvaluateOptions,
+	evaluateFacet,
+	type HostPackages,
+	pluginFile,
+} from "./scripts/evaluate.ts";
+export { mapStack } from "./scripts/stack.ts";
+export {
+	type Discovery,
+	type DiscoveryOptions,
+	type DiscoveryProblem,
+	discoverPlugins,
+	type Plugin,
+	type PluginRoot,
+} from "./sources/discover.ts";
+export {
+	type InstallOptions,
+	type InstallPluginOptions,
+	installDependencies,
+	installPlugin,
+	type PluginSource,
+} from "./sources/install.ts";
+export type { PluginsState } from "./sources/watcher.ts";
 export { type TestedPlugin, type TestPluginOptions, testPlugin } from "./testing.ts";
-export type { PluginsState } from "./watcher.ts";

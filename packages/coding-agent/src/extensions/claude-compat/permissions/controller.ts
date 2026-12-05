@@ -2,7 +2,7 @@
 
 import { isAutoModeDisabledByPolicy } from "../../../core/permissions/auto-classifier/policy.ts";
 import { bumpPermissionEpoch, isBypassDisabledByPolicy } from "../../../core/permissions/bypass-state.ts";
-import { ascii } from "../../ui-visual/icons.ts";
+import { ascii } from "../../transcript-rendering/icons.ts";
 import {
 	BYPASS_ENV,
 	ELIGIBLE_ENV,
@@ -84,10 +84,9 @@ export function createController(env: NodeJS.ProcessEnv, plan: () => PlanControl
 	// 'bypassPermissions' legado = default + pedido de bypass. plan nunca nasce do ambiente (o estado real vem do Nycode).
 	const rawMode = env[MODE_ENV]?.trim();
 	const parsed = rawMode ? parseMode(rawMode) : undefined;
-	const initialMode: PermissionMode =
-		parsed?.ok && "mode" in parsed && parsed.mode !== "plan" ? parsed.mode : "default";
+	const initialMode: PermissionMode = parsed?.kind === "mode" && parsed.mode !== "plan" ? parsed.mode : "default";
 	let mode: PermissionMode = initialMode === "auto" && isAutoModeDisabledByPolicy() ? "default" : initialMode;
-	const legacyBypass = !!parsed && parsed.ok && "bypass" in parsed;
+	const legacyBypass = parsed?.kind === "bypass";
 	let bypass = !isBypassDisabledByPolicy() && (truthy(env[BYPASS_ENV]) || legacyBypass) && bypassAvailable();
 
 	function commit(next: PermissionMode, nextBypass = bypass): void {
@@ -118,7 +117,7 @@ export function createController(env: NodeJS.ProcessEnv, plan: () => PlanControl
 		} catch {
 			return; // estado do plan mode ilegível: não adivinhar
 		}
-		if (typeof active !== "boolean") return;
+		if (active === undefined) return;
 		if (active && mode !== "plan") {
 			beforePlan = mode;
 			commit("plan");
@@ -177,8 +176,8 @@ export function createController(env: NodeJS.ProcessEnv, plan: () => PlanControl
 
 	function select(raw: string, opts?: { explicit?: boolean }): ModeResult {
 		const p = parseMode(raw);
-		if (!p.ok) return fail(p.error);
-		if ("bypass" in p) return setBypass(true, opts);
+		if (p.kind === "error") return fail(p.error);
+		if (p.kind === "bypass") return setBypass(true, opts);
 		reconcile();
 		const target = p.mode;
 		if (target === "auto" && isAutoModeDisabledByPolicy()) {

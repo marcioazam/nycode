@@ -1,9 +1,9 @@
 /**
- * Process control of the Run section (local patch): start a detached shell (own process group, output straight to
- * a log file so it outlives Nycode), follow a log incrementally, watch the liveness of detected pids and stop with the
- * staged signals SIGINT → SIGTERM (7.5 s) → SIGKILL (+2.5 s). Linux (/proc) for the descendant walk.
+ * Background shell execution: detached process group, output in a file under `~/.local/state/nycode-runs/<id>.log`,
+ * incremental reader into the ring buffer, staged stop (SIGINT → SIGTERM → SIGKILL) and liveness polling of
+ * detected processes. One process per run, no wrapper, so the shell can outlive nycode.
  */
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import {
 	appendFileSync,
 	closeSync,
@@ -21,9 +21,15 @@ import { StringDecoder } from "node:string_decoder";
 
 import { readGlobalSettings } from "../../core/permissions/global-settings.ts";
 import { getActiveSandboxRuntime } from "../../core/sandbox/runtime.ts";
-import { NON_INTERACTIVE_SHELL_ENV } from "../../core/settings-defaults.ts";
-import { wrapSpawnWithMemoryLimit } from "../../utils/cgroup-memory.ts";
-import { getPowerShellConfig, getShellConfig, getShellEnv, type ShellConfig } from "../../utils/shell.ts";
+import { NON_INTERACTIVE_SHELL_ENV } from "../../core/settings/settings-defaults.ts";
+import { wrapSpawnWithMemoryLimit } from "../../process/cgroup-memory.ts";
+import {
+	getPowerShellConfig,
+	getShellConfig,
+	getShellEnv,
+	killProcessTree,
+	type ShellConfig,
+} from "../../process/shell.ts";
 import { cancelBackgroundRun } from "../subagent/fleet/background.ts";
 import { MAX_LIVE, type RunRecord, type RunRegistry } from "./registry.ts";
 
@@ -43,6 +49,12 @@ export function maxRunLogBytes(env: Record<string, string | undefined> = process
 	if (raw === "0") return 0;
 	const parsed = Number(raw);
 	return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_RUN_MAX_LOG_BYTES;
+}
+
+function flushDecoder(reg: RunRegistry, rec: RunRecord): void {
+	if (!rec.decoder) return;
+	const remainder = rec.decoder.end();
+	if (remainder) reg.push(rec, remainder);
 }
 
 /** Reads what the log grew by since the last call (bounded per call) into the ring buffer. */
@@ -79,10 +91,13 @@ export function alive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
 	} catch (e) {
-		return (e as NodeJS.ErrnoException).code === "EPERM";
+		return typeof e === "object" && e !== null && "code" in e && e.code === "EPERM";
 	}
 	try {
-		return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+		const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+		const rparen = stat.lastIndexOf(")");
+		if (rparen < 0) return true;
+		return stat.slice(rparen + 2, rparen + 3) !== "Z";
 	} catch {
 		return true;
 	}
@@ -96,8 +111,13 @@ export function tree(pid: number): number[] {
 			if (!/^\d+$/.test(name)) continue;
 			try {
 				const stat = readFileSync(`/proc/${name}/stat`, "utf8");
-				const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
-				kids.set(ppid, [...(kids.get(ppid) ?? []), Number(name)]);
+				const rparen = stat.lastIndexOf(")");
+				if (rparen < 0) continue;
+				const ppid = Number(stat.slice(rparen + 2).split(" ")[1]);
+				if (!Number.isInteger(ppid)) continue;
+				const list = kids.get(ppid);
+				if (list) list.push(Number(name));
+				else kids.set(ppid, [Number(name)]);
 			} catch {
 				// gone while scanning
 			}
@@ -106,8 +126,57 @@ export function tree(pid: number): number[] {
 		return [pid];
 	}
 	const out = [pid];
-	for (let i = 0; i < out.length && out.length < 4096; i++) out.push(...(kids.get(out[i]!) ?? []));
+	const seen = new Set<number>([pid]);
+	for (let i = 0; i < out.length && out.length < 4096; i++) {
+		const current = out[i];
+		if (current === undefined) break;
+		for (const child of kids.get(current) ?? []) {
+			if (!seen.has(child)) {
+				seen.add(child);
+				out.push(child);
+				if (out.length >= 4096) break;
+			}
+		}
+	}
 	return out;
+}
+
+/** Descendants of `pid` (inclusive) parsed from `ps -A -o pid=,ppid=` output; macOS has no /proc for tree(). */
+export function treeFromPsOutput(pid: number, psOutput: string): number[] {
+	const kids = new Map<number, number[]>();
+	for (const line of psOutput.split("\n")) {
+		const parts = line.trim().split(/\s+/);
+		if (parts.length < 2) continue;
+		const child = Number(parts[0]);
+		const parent = Number(parts[1]);
+		if (!Number.isInteger(child) || !Number.isInteger(parent)) continue;
+		const list = kids.get(parent);
+		if (list) list.push(child);
+		else kids.set(parent, [child]);
+	}
+	const out = [pid];
+	const seen = new Set<number>([pid]);
+	for (let i = 0; i < out.length && out.length < 4096; i++) {
+		const current = out[i];
+		if (current === undefined) break;
+		for (const child of kids.get(current) ?? []) {
+			if (!seen.has(child)) {
+				seen.add(child);
+				out.push(child);
+				if (out.length >= 4096) break;
+			}
+		}
+	}
+	return out;
+}
+
+/** tree() reads /proc, which does not exist on macOS; scan descendants with ps instead. */
+function scanDarwinTree(pid: number): Promise<number[]> {
+	return new Promise((resolve) => {
+		execFile("ps", ["-A", "-o", "pid=,ppid="], { timeout: 2000 }, (error, stdout) => {
+			resolve(error ? [pid] : treeFromPsOutput(pid, stdout));
+		});
+	});
 }
 
 /** `known`: descendants seen at stop time; they are signalled again even after their parent died and orphaned them. */
@@ -119,6 +188,14 @@ function signal(rec: RunRecord, sig: NodeJS.Signals, known: Set<number> = new Se
 			// already gone
 		}
 	};
+	if (process.platform === "win32") {
+		// process.kill of a process group throws on Windows, and every signal there is TerminateProcess:
+		// killing the root with it at the SIGINT stage would leave taskkill /F /T (by absolute path, in
+		// killProcessTree) unable to walk the tree from a dead root, so every stage kills the tree instead.
+		const pids = rec.pgid && !rec.detected ? [rec.pgid] : rec.pid ? [...new Set([...known, ...tree(rec.pid)])] : [];
+		for (const pid of pids) killProcessTree(pid);
+		return;
+	}
 	if (rec.pgid && !rec.detected) {
 		send(rec.pgid, -rec.pgid);
 		return;
@@ -135,9 +212,19 @@ export interface StopTimings {
 export function stopRun(reg: RunRegistry, rec: RunRecord, timings: StopTimings = {}): "stopping" | "not-running" {
 	if (rec.kind === "agent") return cancelBackgroundRun(rec.id) === "cancelled" ? "stopping" : "not-running";
 	if (rec.state !== "running") return "not-running";
+	if (rec.stopRequested) {
+		signal(rec, "SIGINT");
+		return "stopping";
+	}
 	rec.stopRequested = true;
 	const known = new Set<number>();
 	if (rec.detected && rec.pid) for (const p of tree(rec.pid)) known.add(p);
+	if (rec.detected && rec.pid && process.platform === "darwin") {
+		// tree() is empty off Linux: collect the descendants with ps before the staged timers fire.
+		void scanDarwinTree(rec.pid).then((pids) => {
+			for (const p of pids) known.add(p);
+		});
+	}
 	signal(rec, "SIGINT", known);
 	const timers: Array<ReturnType<typeof setTimeout>> = [];
 	const stage = (ms: number, sig: NodeJS.Signals): void => {
@@ -160,8 +247,7 @@ export function stopRun(reg: RunRegistry, rec: RunRecord, timings: StopTimings =
 	return "stopping";
 }
 
-let timer: ReturnType<typeof setInterval> | undefined;
-let ticks = 0;
+const pollers = new Map<RunRegistry, { timer: ReturnType<typeof setInterval>; ticks: number }>();
 
 /** One poll of every live shell: new log bytes, and the liveness of detected pids every 2 s. Exported for tests. */
 export function pollOnce(reg: RunRegistry, checkLiveness: boolean): void {
@@ -169,23 +255,28 @@ export function pollOnce(reg: RunRegistry, checkLiveness: boolean): void {
 		readNew(reg, rec);
 		if (checkLiveness && rec.detected && rec.pid && !alive(rec.pid)) {
 			readNew(reg, rec);
+			flushDecoder(reg, rec);
 			reg.finish(rec, {});
 		}
 	}
 }
 
-/** Starts the poll timer while a shell is live (unref'd); it stops itself when none is. */
+/** Starts the poll timer for `reg` while a shell is live (unref'd); it stops itself when none is. */
 export function ensurePolling(reg: RunRegistry): void {
-	if (timer) return;
-	timer = setInterval(() => {
-		ticks += 1;
-		pollOnce(reg, ticks % LIVENESS_EVERY === 0);
-		if (reg.liveShells().length === 0) {
-			clearInterval(timer);
-			timer = undefined;
-		}
-	}, POLL_MS);
-	timer.unref?.();
+	if (pollers.has(reg)) return;
+	const state = {
+		ticks: 0,
+		timer: setInterval(() => {
+			state.ticks += 1;
+			pollOnce(reg, state.ticks % LIVENESS_EVERY === 0);
+			if (reg.liveShells().length === 0) {
+				clearInterval(state.timer);
+				pollers.delete(reg);
+			}
+		}, POLL_MS),
+	};
+	state.timer.unref?.();
+	pollers.set(reg, state);
 }
 
 export interface StartOptions {
@@ -233,14 +324,22 @@ export function startShell(reg: RunRegistry, opts: StartOptions): RunRecord {
 		rec = reg.add({ ...base, id, logPath });
 		const entry = rec;
 		const attachChild = (child: ReturnType<typeof spawn>): void => {
-			entry.pid = entry.pgid = child.pid;
+			if (child.pid !== undefined) {
+				entry.pid = child.pid;
+				entry.pgid = child.pid;
+			}
 			child.on("error", (err) => {
 				reg.push(entry, `${err.message}\n`);
+				flushDecoder(reg, entry);
 				reg.finish(entry, { exitCode: 127 });
 			});
 			child.on("exit", (code, sig) => {
 				readNew(reg, entry);
-				reg.finish(entry, { exitCode: code ?? undefined, signal: sig ?? undefined });
+				flushDecoder(reg, entry);
+				reg.finish(entry, {
+					...(code !== null ? { exitCode: code } : {}),
+					...(sig !== null ? { signal: sig } : {}),
+				});
 			});
 			child.unref();
 			closeFdOnce();
@@ -251,6 +350,12 @@ export function startShell(reg: RunRegistry, opts: StartOptions): RunRecord {
 			void sandbox
 				.prepareCommandSpawn(opts.command, opts.cwd, env)
 				.then((prepared) => {
+					// If the run was stopped while sandbox preparation was in flight, never spawn a detached orphan.
+					if (entry.stopRequested || entry.state !== "running") {
+						closeFdOnce();
+						reg.finish(entry, {});
+						return;
+					}
 					if (prepared.sandboxed) {
 						const child = spawn(prepared.file, prepared.args, {
 							cwd: prepared.cwd,
@@ -327,18 +432,25 @@ export interface AdoptProcessMeta {
 export function adoptRunningProcess(reg: RunRegistry, child: ChildProcess, meta: AdoptProcessMeta): RunRecord {
 	const dir = runsDir();
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const pgid = meta.pgid ?? child.pid;
 	const rec = reg.add({
 		name: meta.name || label(meta.command),
 		command: meta.command,
 		cwd: meta.cwd,
-		pid: child.pid,
-		pgid: meta.pgid ?? child.pid,
+		...(child.pid !== undefined ? { pid: child.pid } : {}),
+		...(pgid !== undefined ? { pgid } : {}),
 		awaited: meta.awaited ?? false,
 		repeatable: false,
 	});
 	const logPath = meta.logPath ?? join(dir, `${rec.id}.log`);
 	rec.logPath = logPath;
 	let writtenBytes = 0;
+	try {
+		writtenBytes = statSync(logPath).size;
+	} catch {
+		writtenBytes = 0;
+	}
+	rec.offset = writtenBytes;
 
 	const writeChunk = (chunk: Buffer | string): void => {
 		const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
@@ -360,19 +472,30 @@ export function adoptRunningProcess(reg: RunRegistry, child: ChildProcess, meta:
 		}
 	};
 
+	const finishAdopted = (code: number | null, sig: NodeJS.Signals | null): void => {
+		readNew(reg, rec);
+		flushDecoder(reg, rec);
+		reg.finish(rec, {
+			...(code !== null ? { exitCode: code } : {}),
+			...(sig !== null ? { signal: sig } : {}),
+		});
+	};
+
 	if (meta.existingOutput) writeChunk(meta.existingOutput);
 	child.stdout?.on("data", writeChunk);
 	child.stderr?.on("data", writeChunk);
 	child.on("error", (err) => {
 		reg.push(rec, `${err.message}\n`);
+		flushDecoder(reg, rec);
 		reg.finish(rec, { exitCode: 127 });
 	});
-	child.on("exit", (code, sig) => {
-		readNew(reg, rec);
-		reg.finish(rec, { exitCode: code ?? undefined, signal: sig ?? undefined });
-	});
+	child.on("exit", finishAdopted);
 	child.unref?.();
-	ensurePolling(reg);
+	if (child.exitCode !== null || child.signalCode !== null) {
+		finishAdopted(child.exitCode, child.signalCode);
+	} else {
+		ensurePolling(reg);
+	}
 	return rec;
 }
 

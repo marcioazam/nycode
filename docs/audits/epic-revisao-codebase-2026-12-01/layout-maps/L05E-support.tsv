@@ -1,0 +1,10 @@
+packages/coding-agent/test/utilities.ts	packages/coding-agent/test/session-builders/session-builders.ts
+packages/coding-agent/test/model-runtime-test-utils.ts	packages/coding-agent/test/session-builders/in-memory-model-registry.ts
+packages/coding-agent/test/test-harness.ts	packages/coding-agent/test/session-builders/faux-session-harness.ts
+packages/coding-agent/test/test-harness.test.ts	packages/coding-agent/test/session-builders/faux-session-harness.test.ts
+packages/coding-agent/test/test-network-env.ts	packages/coding-agent/test/vitest-environment/allow-network.ts
+packages/coding-agent/test/vitest-proxy-scrub.test.ts	packages/coding-agent/test/vitest-environment/vitest-proxy-scrub.test.ts
+packages/coding-agent/test/rpc-example.ts	packages/coding-agent/test/manual-probes/rpc-example.ts
+packages/coding-agent/test/sdk-codex-cache-probe-tool-loop.ts	packages/coding-agent/test/manual-probes/sdk-codex-cache-probe-tool-loop.ts
+packages/coding-agent/test/streaming-render-debug.ts	packages/coding-agent/test/manual-probes/streaming-render-debug.ts
+packages/coding-agent/test/test-theme-colors.ts	packages/coding-agent/test/manual-probes/theme-colors-cli.ts

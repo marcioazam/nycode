@@ -99,14 +99,12 @@ function parsePluginSource(raw: unknown, marketplaceRoot: string): MarketplacePl
 	}
 	const kind = raw.source ?? raw.kind;
 	if (kind === "git-subdir") {
-		if (typeof raw.url !== "string" || typeof raw.path !== "string") {
-			if (typeof raw.url !== "string" || typeof raw.subdir !== "string") {
-				throw new Error("git-subdir source requires string 'url' and 'subdir' (or 'path')");
-			}
+		const subdir = typeof raw.subdir === "string" ? raw.subdir : typeof raw.path === "string" ? raw.path : undefined;
+		if (typeof raw.url !== "string" || subdir === undefined) {
+			throw new Error("git-subdir source requires string 'url' and 'subdir' (or 'path')");
 		}
-		const subdir = typeof raw.subdir === "string" ? raw.subdir : String(raw.path);
 		const ref = typeof raw.ref === "string" ? raw.ref : undefined;
-		return { kind: "git-subdir", url: raw.url, subdir, ref };
+		return { kind: "git-subdir", url: raw.url, subdir, ...(ref !== undefined ? { ref } : {}) };
 	}
 	if (kind === "archive") {
 		if (typeof raw.url !== "string" || typeof raw.sha256 !== "string" || raw.sha256.trim().length === 0) {
@@ -140,9 +138,9 @@ export function readMarketplaceManifest(marketplaceRoot: string): MarketplaceMan
 		plugins.push({
 			name: item.name,
 			version,
-			description: typeof item.description === "string" ? item.description : undefined,
+			...(typeof item.description === "string" ? { description: item.description } : {}),
 			source,
-			userConfig,
+			...(userConfig !== undefined ? { userConfig } : {}),
 		});
 	}
 	const renames: Record<string, string> = {};
@@ -196,8 +194,19 @@ export function fetchGitSubdir(
 	source: Extract<MarketplacePluginSource, { kind: "git-subdir" }>,
 	destDir: string,
 ): void {
+	const trimmedUrl = source.url.trim();
+	if (trimmedUrl.length === 0 || trimmedUrl.startsWith("-")) {
+		throw new Error(`Invalid git-subdir url: "${source.url}"`);
+	}
+	let trimmedRef: string | undefined;
+	if (source.ref !== undefined) {
+		trimmedRef = source.ref.trim();
+		if (trimmedRef.length === 0 || trimmedRef.startsWith("-")) {
+			throw new Error(`Invalid git-subdir ref: "${source.ref}"`);
+		}
+	}
 	const cleanSubdir = source.subdir.replaceAll("\\", "/").replace(/^\/+/, "");
-	if (cleanSubdir.length === 0 || cleanSubdir.split("/").includes("..")) {
+	if (cleanSubdir.length === 0 || cleanSubdir.startsWith("-") || cleanSubdir.split("/").includes("..")) {
 		throw new Error(`Invalid git-subdir path: "${source.subdir}"`);
 	}
 	const tmpClone = fs.mkdtempSync(path.join(os.tmpdir(), "nycode-plugin-git-"));
@@ -211,19 +220,20 @@ export function fetchGitSubdir(
 			"--depth",
 			"1",
 			"--sparse",
-			source.url,
+			"--",
+			trimmedUrl,
 			tmpClone,
 		];
 		execFileSync("git", cloneArgs, {
 			stdio: "pipe",
 			env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
 		});
-		execFileSync("git", ["-C", tmpClone, "sparse-checkout", "set", "--no-cone", cleanSubdir], {
+		execFileSync("git", ["-C", tmpClone, "sparse-checkout", "set", "--no-cone", "--", cleanSubdir], {
 			stdio: "pipe",
 			env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
 		});
-		if (source.ref) {
-			execFileSync("git", ["-C", tmpClone, "-c", "core.hooksPath=/dev/null", "checkout", source.ref], {
+		if (trimmedRef !== undefined) {
+			execFileSync("git", ["-C", tmpClone, "-c", "core.hooksPath=/dev/null", "checkout", trimmedRef], {
 				stdio: "pipe",
 				env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
 			});
@@ -233,8 +243,21 @@ export function fetchGitSubdir(
 		if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
 			throw new Error(`git-subdir escapes clone root: "${source.subdir}"`);
 		}
-		if (!fs.existsSync(sourceSubdir) || !fs.statSync(sourceSubdir).isDirectory()) {
+		const subdirLstat = fs.lstatSync(sourceSubdir, { throwIfNoEntry: false });
+		if (!subdirLstat) {
 			throw new Error(`git-subdir "${source.subdir}" not found in repository`);
+		}
+		if (subdirLstat.isSymbolicLink()) {
+			throw new Error(`git-subdir "${source.subdir}" cannot be a symlink`);
+		}
+		if (!subdirLstat.isDirectory()) {
+			throw new Error(`git-subdir "${source.subdir}" not found in repository`);
+		}
+		const realClone = fs.realpathSync(tmpClone);
+		const realSubdir = fs.realpathSync(sourceSubdir);
+		const realRel = path.relative(realClone, realSubdir);
+		if (realRel === ".." || realRel.startsWith(`..${path.sep}`) || path.isAbsolute(realRel)) {
+			throw new Error(`git-subdir escapes clone root: "${source.subdir}"`);
 		}
 		fs.mkdirSync(destDir, { recursive: true, mode: 0o700 });
 		fs.cpSync(sourceSubdir, destDir, { recursive: true, dereference: false });

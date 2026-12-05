@@ -2,7 +2,7 @@
  * /focus e viewMode (interface.md §3). `/focus` alterna e persiste `viewMode` global; `/focus on|off` só vale na sessão.
  * O filtro é visual e vive no core (controlador global); aqui só validação, persistência e ciclo de vida.
  */
-import type { ExtensionAPI } from "../../../core/extensions/types.ts";
+import type { SessionShutdownEvent, SessionStartEvent } from "../../../core/extensions/types.ts";
 import { getSetting, type Opener, readSettings, realOpener, setSetting } from "../commands/settings/store.ts";
 import { type Controls, echo, getControls, MISSING } from "./controls.ts";
 
@@ -11,7 +11,8 @@ export interface FocusDeps {
 	controls?: () => Controls | undefined;
 }
 
-type Ctx = { cwd: string; ui: { notify(m: string, t?: "info" | "warning" | "error"): void } };
+export type FocusContext = { cwd: string; ui: { notify(m: string, t?: "info" | "warning" | "error"): void } };
+type Ctx = FocusContext;
 
 const USAGE = "Uso: /focus (alterna e salva) | /focus on | /focus off (só esta sessão, nada é salvo).";
 
@@ -47,7 +48,16 @@ export async function applyViewMode(ctx: Ctx, d: FocusDeps = {}): Promise<void> 
 	}
 }
 
-export function registerFocus(nycode: ExtensionAPI, d: FocusDeps = {}): void {
+export interface FocusRegisterAPI {
+	registerCommand(
+		name: string,
+		options: { description?: string; handler: (args: string, ctx: FocusContext) => Promise<void> },
+	): void;
+	on(event: "session_start", handler: (event: SessionStartEvent, ctx: Ctx) => Promise<void> | void): void;
+	on(event: "session_shutdown", handler: (event: SessionShutdownEvent) => Promise<void> | void): void;
+}
+
+export function registerFocus(nycode: FocusRegisterAPI, d: FocusDeps = {}): void {
 	nycode.registerCommand("focus", {
 		description:
 			"Modo foco (tela cheia): só o último prompt, resumo das ferramentas e a resposta final. /focus on|off vale só na sessão",

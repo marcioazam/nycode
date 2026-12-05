@@ -4,7 +4,7 @@
 import type { Context } from "../context/index.ts";
 import type { NativeWatchable } from "../watch.ts";
 import type { Batch } from "./batch.ts";
-import { FollowedSource } from "./native-source.ts";
+import { FollowedSource } from "./sources/native-source.ts";
 
 /** An in-process value that changes when its owner sets it; `set` of the same value notifies nobody. */
 export interface Writable<T> extends NativeWatchable<T> {

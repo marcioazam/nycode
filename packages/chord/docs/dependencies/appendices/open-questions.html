@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open Questions · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="../scenarios/sc-rollout.html">&larr; Scenarios: Rollouts and Cycles</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="what-changes.html">What Changes &rarr;</a></nav>
+<section class="chapter epilogue" id="open-questions"><header class="opener"><div class="numeral">∴</div><h2>Open Questions</h2><p class="lede">What the owner decides, and what slice 7&#39;s spec must still pin down.</p></header>
+<p class="dropcap">The model replaces five answers to &quot;the provider is not there&quot; with one: the request stays, the dependent parks, an
+event wakes it. It ends the startup deadlock with a gate that lasts only for the synchronous setups, finds cycles with a probe
+instead of a deadline (or, if the owner prefers, one narrowed deadline), and keeps timers only where no event can exist. Four reviewers played more than 300
+scenarios against five drafts; the catalog in the chapters before this one is a selection.</p>
+<h3 id="decisions-for-the-owner">Decisions for the owner</h3>
+<ol>
+<li><strong>The barrier</strong> (chapter VI): (a) Chord&#39;s <code>load</code> waits for the first outcomes of this host&#39;s host-lifetime objects,
+with the local-blocker rule; or (b) <code>load</code> resolves after the publication and the app reads <code>host.startup</code>.
+Recommended (a); Astra, Opus and Sol for (a), Fable for (b).</li>
+<li><strong>Getters on <code>waiting</code></strong> (chapter IX): reject at once (recommended) or wait up to <code>readyTimeout</code>.</li>
+<li><strong><code>waiting</code> as a cause kind</strong> (chapter III): a new kind (recommended; Opus, Fable), <code>transient</code> without <code>retryAt</code>
+(Astra), or <code>loading</code> with a diagnostic (Sol).</li>
+<li><strong>A pure swap whose new factory needs a dependency that is not there:</strong> the object parks (its gate closes, its
+holders see <code>loading</code> or <code>failed { waiting }</code>, calls park or reject; recommended), or it stays on the old code until
+the dependency resolves (old and new code would then overlap without bound, against §21&#39;s &quot;a host is at R or R−1&quot;).</li>
+<li><strong>The last good value</strong> (chapter X): kept only while every contribution it was built from is still in the table
+(recommended; Astra), or kept as slice 8 decided, with natives in a registry looked up at use through their owner
+(Sol).</li>
+<li><strong>Cycles across hosts</strong> (chapter VIII): (B) the probe, with (B1) a re-search backoff that sends probes only
+(recommended) or (B2) a full search lifecycle with no timer at all; or (A) the slice 4b decision narrowed to one
+deadline, which polls chains across hosts again, misses a ring of waiting attempts, and retries in lockstep without
+finding the cycle it is for.</li>
+</ol>
+<h3 id="for-slice-7-39-s-spec">For slice 7&#39;s spec</h3>
+<ul>
+<li>The test list: the startup deadlock resolving without <code>readyTimeout</code>; an early hold placed here, not through the
+parent; remove-then-serve with a live dependent&#39;s calls recovering; a 1,000-hold publication wave under the window;
+the probe on long rings, diamonds, edge changes, reloads, relays, reconnects and forged probes; GC of a parked
+three-level chain after its top is released; every index entry gone after release, revocation and link loss.</li>
+<li>The local re-binding of a <code>Binding</code> (member sources, keyed pins, parked calls, presence) and the unbinding of a live
+hold under flow control, both with their race tests.</li>
+<li>The wire: <code>waiting</code> in the <code>failed</code> cause schema, the attempt id on <code>loading</code> and <code>failed</code>, the <code>probe</code> message, the
+pinned list; <code>PROTOCOL_VERSION</code> stays 1 until p3 ships.</li>
+<li>The design changes listed in appendix A, folded into <code>design.md</code> and the decision log in the same commit as the
+owner&#39;s decisions.</li>
+</ul>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="../scenarios/sc-rollout.html">&larr; Scenarios: Rollouts and Cycles</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="what-changes.html">What Changes &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

@@ -86,10 +86,12 @@ export interface Usage {
 	notes: string[];
 }
 
+export type LimitOverrides = Partial<Record<keyof typeof LIMITS, number | undefined>>;
+
 export interface Deps {
 	dir: string;
 	now: () => number;
-	limits?: Partial<Record<keyof typeof LIMITS, number>>;
+	limits?: LimitOverrides;
 }
 
 /** Categoria a partir do id do modelo; o id/provedor completo nunca sai. */
@@ -102,9 +104,14 @@ export function modelCategory(model: unknown): string {
 	return "other";
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null;
+}
+
 function bump(map: Record<string, number>, key: string, max: number): void {
 	const k = Object.hasOwn(map, key) || Object.keys(map).length < max ? key : "(other)";
-	map[k] = (map[k] ?? 0) + 1;
+	const cur = Object.hasOwn(map, k) ? (map[k] ?? 0) : 0;
+	map[k] = cur + 1;
 }
 
 function userText(content: unknown): string {
@@ -207,24 +214,25 @@ function readCapped(path: string, size: number): string | undefined {
 }
 
 /** Valida e mescla limites: só chaves conhecidas, inteiros finitos dentro da faixa; nunca opção silenciosamente ilimitada. */
-export function resolveLimits(
-	over?: Partial<Record<keyof typeof LIMITS, number>>,
-): Record<keyof typeof LIMITS, number> {
-	const L: Record<string, number> = { ...LIMITS };
+const PROTO_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const isLimitKey = (k: string): k is keyof typeof LIMITS => Object.hasOwn(RANGE, k);
+
+export function resolveLimits(over?: LimitOverrides): Record<keyof typeof LIMITS, number> {
+	const L: Record<keyof typeof LIMITS, number> = { ...LIMITS };
 	for (const [k, v] of Object.entries(over ?? {})) {
 		if (v === undefined) continue;
-		const range = (RANGE as Record<string, readonly [number, number]>)[k];
-		if (!range) throw new RangeError(`unknown limit: ${k}`);
+		if (!isLimitKey(k)) throw new RangeError(`unknown limit: ${k}`);
+		const range = RANGE[k];
 		if (typeof v !== "number" || !Number.isInteger(v) || v < range[0] || v > range[1])
 			throw new RangeError(`invalid limit: ${k}`);
 		L[k] = v;
 	}
-	return L as Record<keyof typeof LIMITS, number>;
+	return L;
 }
 
-/** Nome seguro para chave de contagem; credencial plausível ou formato inválido vira `(invalid)`. */
+/** Nome seguro para chave de contagem; credencial plausível, chave de protótipo ou formato inválido vira `(invalid)`. */
 function safeKey(name: string): string {
-	return SAFE_NAME.test(name) && !CREDENTIAL.test(name) ? name : "(invalid)";
+	return SAFE_NAME.test(name) && !CREDENTIAL.test(name) && !PROTO_KEYS.has(name) ? name : "(invalid)";
 }
 
 export function collectUsage(d: Deps): Usage {
@@ -300,15 +308,15 @@ export function collectUsage(d: Deps): Usage {
 				break;
 			}
 			u.lines.read++;
-			let e: any;
+			let raw: unknown;
 			try {
-				e = JSON.parse(line);
+				raw = JSON.parse(line);
 			} catch {
 				u.lines.corrupt++;
 				continue;
 			}
-			if (e?.type !== "message" || !e.message || typeof e.message !== "object") continue;
-			const ts = typeof e.timestamp === "string" ? Date.parse(e.timestamp) : NaN;
+			if (!isRecord(raw) || raw.type !== "message" || !isRecord(raw.message)) continue;
+			const ts = typeof raw.timestamp === "string" ? Date.parse(raw.timestamp) : Number.NaN;
 			if (Number.isNaN(ts)) {
 				u.lines.badTimestamp++;
 				continue;
@@ -318,16 +326,18 @@ export function collectUsage(d: Deps): Usage {
 				continue;
 			}
 			counted = true;
-			const m = e.message;
+			const m = raw.message;
 			if (m.role === "user") {
 				const c = COMMAND.exec(userText(m.content).trimStart());
-				if (c) if (!PATH_ROOTS.has(c[1]!.toLowerCase())) bump(u.commands, safeKey(c[1]!.toLowerCase()), L.maxKeys);
+				const cmd = c?.[1]?.toLowerCase();
+				if (cmd && !PATH_ROOTS.has(cmd)) bump(u.commands, safeKey(cmd), L.maxKeys);
 			} else if (m.role === "assistant") {
 				bump(u.models, modelCategory(m.model), L.maxKeys);
 				for (const b of Array.isArray(m.content) ? m.content : []) {
-					if (b?.type !== "toolCall" || typeof b.name !== "string") continue;
+					if (!isRecord(b) || b.type !== "toolCall" || typeof b.name !== "string") continue;
 					const mcp = MCP.exec(b.name);
-					if (mcp) bump(u.mcp, safeKey(mcp[1]!), L.maxKeys);
+					const srv = mcp?.[1];
+					if (srv) bump(u.mcp, safeKey(srv), L.maxKeys);
 					else bump(u.tools, safeKey(b.name), L.maxKeys);
 				}
 			}

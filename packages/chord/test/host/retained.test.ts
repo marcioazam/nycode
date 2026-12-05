@@ -21,32 +21,21 @@ import {
 } from "../../src/contracts/index.ts";
 import { currentVersion, grantedMembers, memberOrder } from "../../src/contracts/internal.ts";
 import { ChordError } from "../../src/data/index.ts";
-import { Decision } from "../../src/host/admission.ts";
+import { Decision } from "../../src/host/admission/admission.ts";
 import { allow, createHost, defineFacet, type Host, type HostError, type Reference } from "../../src/host/index.ts";
-import { List } from "../../src/host/list.ts";
-import { ChordObject } from "../../src/host/object.ts";
-import { Binding } from "../../src/host/reference.ts";
+import { ChordObject } from "../../src/host/object/object.ts";
+import { List } from "../../src/host/queries/list.ts";
+import { Binding } from "../../src/host/reference/reference.ts";
 import { memoryLinkPair } from "../../src/link/index.ts";
-import { Hold } from "../../src/remote/hold.ts";
-import { RemoteObject } from "../../src/remote/remote-object.ts";
+import { RemoteObject } from "../../src/remote/consumer/remote-object.ts";
+import { Hold } from "../../src/remote/provider/hold.ts";
 import { constant } from "../../src/state/index.ts";
 import { defineTable, eq, query } from "../../src/store/index.ts";
 import type { ChordStore } from "../../src/store/store.ts";
-import {
-	assertGranted,
-	expectCollected,
-	flushed,
-	following,
-	grantedOf,
-	instancesOf,
-	memoryStore,
-	rejection,
-	Server,
-	settledHeap,
-	type TestPrincipal,
-	tickLabel,
-	transported,
-} from "../support.ts";
+import { Server, type TestPrincipal } from "../support/hosts.ts";
+import { assertGranted, grantedOf, tickLabel, transported } from "../support/links.ts";
+import { expectCollected, flushed, following, instancesOf, rejection, settledHeap } from "../support/observation.ts";
+import { memoryStore } from "../support/stores.ts";
 
 /** What this file's GC checks follow, weakly: recorded from now on, cleared after each round (`forget`). */
 const tracked = {

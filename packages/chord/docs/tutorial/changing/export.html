@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moving a List · Together: build a shared todo app with Chord</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="reload.html">&larr; Changing Code</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="telemetry.html">Seeing What Happened &rarr;</a></nav>
+<section class="chapter" id="export"><header class="opener"><div class="numeral">X</div><h2>Moving a List</h2><p class="lede">Export a worker&#39;s data while it runs, import it under another address.</p></header>
+<p class="dropcap">A list&#39;s data is what its worker created: its store and its files. Step 10 exports the groceries list while its worker
+runs and imports it as a new list:</p>
+<!-- quote: main.ts -->
+<pre><code><span class="tk-k">const</span> archive = <span class="tk-f">join</span>(base, <span class="tk-s">"groceries.tar"</span>);
+<span class="tk-k">await</span> app.<span class="tk-f">exportData</span>(<span class="tk-t">List</span>({ id: <span class="tk-s">"groceries"</span> }), archive, context);
+console.<span class="tk-f">log</span>(<span class="tk-s">"10. exported groceries:"</span>, (<span class="tk-k">await</span> <span class="tk-f">readFile</span>(archive)).length &gt; <span class="tk-n">0</span> ? <span class="tk-s">"an archive"</span> : <span class="tk-s">"nothing"</span>);
+<span class="tk-k">await</span> app.<span class="tk-f">importData</span>(archive, <span class="tk-t">List</span>({ id: <span class="tk-s">"picnic"</span> }), context);
+<span class="tk-k">const</span> picnic = <span class="tk-k">await</span> app.host.<span class="tk-f">get</span>(<span class="tk-t">Todos</span>, { list: <span class="tk-s">"picnic"</span> }, context);
+console.<span class="tk-f">log</span>(<span class="tk-s">"   imported as picnic:"</span>, <span class="tk-f">show</span>(picnic.items.value));
+picnic.<span class="tk-f">release</span>();
+<span class="tk-k">await</span> app.<span class="tk-f">importData</span>(archive, <span class="tk-t">List</span>({ id: <span class="tk-s">"groceries"</span> }), context).<span class="tk-k">catch</span>((error: <span class="tk-t">Error</span>) =&gt; {
+	console.<span class="tk-f">log</span>(<span class="tk-s">"   importing over groceries:"</span>, error.message.<span class="tk-f">replace</span>(base, <span class="tk-s">"…"</span>));
+});</code></pre>
+<!-- output: main -->
+<pre class="plain"><code>10. exported groceries: an archive
+   imported as picnic: [ ] bread (server), [ ] butter (owner), [ ] coffee (ada), [ ] tea (ada)
+   importing over groceries: importData: list|groceries has data (its worker runs)</code></pre>
+<p><code>exportData</code> stops nothing: the running worker writes its own store at one consistent point (the store&#39;s export holds
+its commit queue while it reads) and its files, as one archive with a manifest naming the app. With no worker running,
+the server takes the worker&#39;s process lock and reads the store itself. <code>importData</code> refuses an address that has data;
+replacing a list is a delete, then an import (decision &quot;App kit naming and export&quot;). Registering an imported list in
+an index of the app&#39;s, if it had one, is the app&#39;s.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="reload.html">&larr; Changing Code</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="telemetry.html">Seeing What Happened &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

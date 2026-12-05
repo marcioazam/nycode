@@ -37,7 +37,7 @@ restart mark).
   `org-managed/book.md:63-82` and `details.md:386-447` (later `plugins { roots, admit }`), `reload-loop/book.md:182,
   215-216` (the install gap), `step-0/book.md:326-333` (the reload suite; it is a browser test, so decide what is
   headless here).
-- **source:** `src/node/plugins/install.ts`, `watcher.ts`, `discover.ts`.
+- **source:** `src/node/plugins/sources/install.ts`, `watcher.ts`, `discover.ts`.
 - **p2:** `apps/p2/plugins/dev-tools/` (`reload_plugins`), `apps/p2/docs/agent-plugins.md`.
 
 **Open or to carry (docs audit):**

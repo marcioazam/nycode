@@ -16,8 +16,8 @@ import { SignIns } from "../../../src/node/app/index.ts";
 import { requireSandboxNode, terminalFile } from "../../../src/node/tui/index.ts";
 import { send } from "../http/support.ts";
 import { until } from "../workers/support.ts";
-import { HoldingProxy } from "./proxy.ts";
-import { Launched, linesPlugin, TUI_NODE, tuiApp } from "./support.ts";
+import { HoldingProxy } from "./harness/proxy.ts";
+import { Launched, linesPlugin, TUI_NODE, tuiApp } from "./harness/support.ts";
 
 /** The terminal's modes back to the shell's, the scroll region and autowrap included (Opus E11). */
 const RESET =
@@ -480,7 +480,8 @@ describe.skipIf(TUI_NODE === undefined)("a terminal client", () => {
 			}
 			if (req.url === "/_chord/tui/start") {
 				// Push bytes onto v1's socket right as restart fetches v2.
-				if (generation === 2 && sockets[0]?.readyState === sockets[0]?.OPEN) sockets[0].send("STALE-BYTES");
+				const first = sockets[0];
+				if (generation === 2 && first !== undefined && first.readyState === first.OPEN) first.send("STALE-BYTES");
 				res.writeHead(200, { "content-type": "application/json" });
 				res.end(
 					JSON.stringify({

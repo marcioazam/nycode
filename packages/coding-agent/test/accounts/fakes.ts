@@ -13,9 +13,9 @@ import {
 	type TranscriptContext,
 } from "@nycode/ai";
 import type { ExtensionAPI, ExtensionContext } from "../../src/core/extensions/types.ts";
-import type { ModelRegistry } from "../../src/core/model-registry.ts";
-import type { AuthStatus } from "../../src/core/provider-composer.ts";
-import { VIRTUAL_MODEL_API } from "../../src/core/virtual-models.ts";
+import type { ModelRegistry } from "../../src/core/models/model-registry.ts";
+import { VIRTUAL_MODEL_API } from "../../src/core/models/virtual-models.ts";
+import type { AuthStatus } from "../../src/core/providers/provider-composer.ts";
 import type { POOL_ACCOUNT, PoolAssistantMessage } from "../../src/extensions/accounts/pool.ts";
 
 export function makeTranscriptContext(messages: Message[] = []): TranscriptContext {

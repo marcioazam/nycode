@@ -9,8 +9,8 @@ import {
 	type Optional,
 	type Schema,
 	type StringSchema,
-} from "./schema.ts";
-import { snapshotSchema } from "./snapshot.ts";
+} from "./schema/constructors.ts";
+import { snapshotSchema } from "./schema/snapshot.ts";
 
 /** A params field: a string, an integer, a boolean or a union of string literals; constraints allowed, no default. */
 type ParamSchema = (StringSchema | IntegerSchema | BooleanSchema | LiteralsSchema<string>) & {

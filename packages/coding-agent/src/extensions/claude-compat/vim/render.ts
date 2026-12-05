@@ -24,8 +24,8 @@ function align(rows: string[], lines: string[]): Array<Pos | undefined> | undefi
 		const out: Array<Pos | undefined> = [];
 		for (const raw of rows) {
 			const rt = raw.trimEnd();
-			if (l >= lines.length) return undefined;
-			const line = lines[l]!;
+			const line = lines[l];
+			if (line === undefined) return undefined;
 			if (rt === "") {
 				if (c !== 0 && c < line.length) return undefined;
 				out.push({ line: l, col: c });
@@ -49,7 +49,9 @@ function align(rows: string[], lines: string[]): Array<Pos | undefined> | undefi
 	const t0 = rows[0]?.trimEnd();
 	if (!t0) return undefined;
 	for (let l = 0; l < lines.length; l++) {
-		for (let i = lines[l]!.indexOf(t0); i >= 0; i = lines[l]!.indexOf(t0, i + 1)) {
+		const line = lines[l];
+		if (line === undefined) continue;
+		for (let i = line.indexOf(t0); i >= 0; i = line.indexOf(t0, i + 1)) {
 			const r = consume(l, i);
 			if (r) return r;
 		}
@@ -61,11 +63,13 @@ function align(rows: string[], lines: string[]): Array<Pos | undefined> | undefi
 /** undefined = não foi possível alinhar texto e linhas renderizadas (o chamador avisa; o buffer não é tocado). */
 export function highlight(rendered: string[], lines: string[], sel: Range, paddingX: number): string[] | undefined {
 	let bottom = -1;
-	for (let i = rendered.length - 1; i >= 1; i--)
-		if (strip(rendered[i]!).startsWith("─")) {
+	for (let i = rendered.length - 1; i >= 1; i--) {
+		const row = rendered[i];
+		if (row !== undefined && strip(row).startsWith("─")) {
 			bottom = i;
 			break;
 		}
+	}
 	if (bottom < 2) return undefined;
 	const content = rendered.slice(1, bottom);
 	const texts = content.map((r) =>
@@ -85,9 +89,11 @@ export function highlight(rendered: string[], lines: string[], sel: Range, paddi
 	const out = [...rendered];
 	content.forEach((raw, idx) => {
 		const st = starts[idx];
-		if (!st) return;
-		const rt = texts[idx]!.trimEnd();
-		const base = lineOffset[st.line]! + st.col;
+		const txt = texts[idx];
+		const lineBase = st ? lineOffset[st.line] : undefined;
+		if (!st || txt === undefined || lineBase === undefined) return;
+		const rt = txt.trimEnd();
+		const base = lineBase + st.col;
 		const inSel = (o: number) => o >= sel.s && o < sel.e;
 		let vis = 0; // gráficos visíveis vistos (inclui o padding)
 		let off = 0; // offset UTF-16 dentro de rt

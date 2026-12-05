@@ -1,4 +1,4 @@
-import type { TUI } from "../tui.ts";
+import type { TUI } from "../tui/tui.ts";
 import { Text } from "./text.ts";
 
 export interface LoaderIndicatorOptions {
@@ -24,7 +24,7 @@ export class Loader extends Text {
 	private currentFrame = 0;
 	private startedAt = 0;
 	private intervalId: NodeJS.Timeout | null = null;
-	private ui: TUI | null = null;
+	private readonly ui: TUI;
 	private renderIndicatorVerbatim = false;
 	private spinnerColorFn: (str: string) => string;
 	private messageColorFn: (str: string) => string;
@@ -45,7 +45,7 @@ export class Loader extends Text {
 		this.setIndicator(indicator);
 	}
 
-	render(width: number): string[] {
+	override render(width: number): string[] {
 		this.syncFrame();
 		return ["", ...super.render(width)];
 	}
@@ -90,7 +90,7 @@ export class Loader extends Text {
 			const elapsed = performance.now() - this.startedAt;
 			const delay = (Math.floor(elapsed / this.intervalMs) + 1.5) * this.intervalMs - elapsed;
 			this.intervalId = setTimeout(() => {
-				if (this.syncFrame()) this.ui?.requestRender();
+				if (this.syncFrame()) this.ui.requestRender();
 				schedule();
 			}, delay);
 		};
@@ -115,9 +115,7 @@ export class Loader extends Text {
 
 	private updateDisplay(): void {
 		this.updateText();
-		if (this.ui) {
-			this.ui.requestRender();
-		}
+		this.ui.requestRender();
 	}
 
 	private updateText(): void {

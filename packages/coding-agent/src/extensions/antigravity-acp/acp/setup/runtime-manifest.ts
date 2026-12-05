@@ -80,14 +80,17 @@ export function parseTrustedRuntimeManifest(text: string): TrustedRuntimeManifes
 }
 
 export function latestManifestRelease(manifest: TrustedRuntimeManifest): RuntimeRelease {
-	return [...manifest.releases].sort((left, right) => compareRuntimeVersions(right.version, left.version))[0]!;
+	const sorted = [...manifest.releases].sort((left, right) => compareRuntimeVersions(right.version, left.version));
+	const latest = sorted[0];
+	if (!latest) throw new Error("Antigravity runtime manifest has no releases");
+	return latest;
 }
 
 export function compareRuntimeVersions(left: string, right: string): number {
 	const leftParts = versionParts(left);
 	const rightParts = versionParts(right);
 	for (let index = 0; index < 3; index++) {
-		const difference = leftParts[index]! - rightParts[index]!;
+		const difference = (leftParts[index] ?? 0) - (rightParts[index] ?? 0);
 		if (difference !== 0) return Math.sign(difference);
 	}
 	return 0;

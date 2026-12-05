@@ -801,7 +801,7 @@ there only when the list granted it (the owner's), so the check is the button's 
 check, and the button comes and goes in the same render as the grant. The panel's look reads the active theme's CSS variables, with class names prefixed
 by the plugin's name (a `*.module.css` file would scope them instead):
 
-<!-- quote: plugins/lists/lists.css -->
+<!-- quote: plugins/lists/styles/lists.css -->
 ```css
 .lists-panel input { width: 100%; box-sizing: border-box; padding: 0.4rem; background: var(--bg); color: var(--fg);
 	border: 1px solid var(--accent); border-radius: var(--radius, 0); }

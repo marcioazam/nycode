@@ -1,10 +1,10 @@
+import type { Component } from "../tui/component.ts";
 import {
-	type Component,
 	dispatchMouseEvent,
 	type TuiMouseDispatchResult,
 	type TuiMouseEvent,
 	type TuiMouseEventResult,
-} from "../tui.ts";
+} from "../tui/mouse-events.ts";
 
 export type MouseRegionHandler = (event: TuiMouseEvent) => TuiMouseEventResult | undefined;
 

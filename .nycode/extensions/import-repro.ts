@@ -57,6 +57,14 @@ interface IssueComment {
 	user?: { login?: string } | null;
 }
 
+/** A capture group the regex shape guarantees (every alternative is anchored and its groups
+ * non-optional); throws if a pattern ever drifts from its groups instead of reading undefined. */
+function group(match: RegExpMatchArray, index: number): string {
+	const value = match[index];
+	if (value === undefined) throw new Error(`capture group ${index} missing in match of ${match.input}`);
+	return value;
+}
+
 function parseRef(
 	ref: string,
 	cwd: string,
@@ -66,13 +74,14 @@ function parseRef(
 	| { type: "issue"; owner: string; repo: string; issue: string }
 	| { type: "url"; url: URL } {
 	const shareMatch = ref.match(SHARE_URL_RE);
-	if (shareMatch) return { type: "gist", id: shareMatch[1] };
+	if (shareMatch) return { type: "gist", id: group(shareMatch, 1) };
 
 	const gistMatch = ref.match(GIST_URL_RE);
-	if (gistMatch) return { type: "gist", id: gistMatch[1] };
+	if (gistMatch) return { type: "gist", id: group(gistMatch, 1) };
 
 	const issueMatch = ref.match(ISSUE_URL_RE);
-	if (issueMatch) return { type: "issue", owner: issueMatch[1], repo: issueMatch[2], issue: issueMatch[3] };
+	if (issueMatch)
+		return { type: "issue", owner: group(issueMatch, 1), repo: group(issueMatch, 2), issue: group(issueMatch, 3) };
 
 	if (/^https?:\/\/.*\.jsonl$/.test(ref)) return { type: "url", url: new URL(ref) };
 
@@ -97,7 +106,12 @@ function parseSessionJsonl(raw: string): { header: SessionHeader; jsonl: string 
 		throw new Error("first line of session file is not valid JSON");
 	}
 	const header = parsed as Partial<SessionHeader>;
-	if (header.type !== "session" || typeof header.id !== "string" || typeof header.cwd !== "string" || header.cwd === "") {
+	if (
+		header.type !== "session" ||
+		typeof header.id !== "string" ||
+		typeof header.cwd !== "string" ||
+		header.cwd === ""
+	) {
 		throw new Error("session file has no valid session header with a cwd");
 	}
 	return { header: header as SessionHeader, jsonl: raw };
@@ -109,7 +123,7 @@ function decodeExportedHtml(html: string): { header: SessionHeader; jsonl: strin
 
 	let data: unknown;
 	try {
-		data = JSON.parse(Buffer.from(match[1], "base64").toString("utf8"));
+		data = JSON.parse(Buffer.from(group(match, 1), "base64").toString("utf8"));
 	} catch {
 		throw new Error("embedded Nycode session data is not valid JSON");
 	}
@@ -150,12 +164,12 @@ function getWindowsDrivePathParts(value: string): { drive: string; rest: string 
 	const trimmed = trimTrailingPathSeparators(value);
 	const driveMatch = trimmed.match(/^([A-Za-z]):[\\/](.*)$/);
 	if (driveMatch) {
-		return { drive: driveMatch[1].toUpperCase(), rest: driveMatch[2].replace(/[\\/]+/g, "/") };
+		return { drive: group(driveMatch, 1).toUpperCase(), rest: group(driveMatch, 2).replace(/[\\/]+/g, "/") };
 	}
 
 	const msysMatch = trimmed.match(/^\/([A-Za-z])\/(.*)$/);
 	if (msysMatch) {
-		return { drive: msysMatch[1].toUpperCase(), rest: msysMatch[2].replace(/[\\/]+/g, "/") };
+		return { drive: group(msysMatch, 1).toUpperCase(), rest: group(msysMatch, 2).replace(/[\\/]+/g, "/") };
 	}
 
 	return undefined;
@@ -176,7 +190,9 @@ function getCwdRewriteVariants(sourceCwd: string): string[] {
 		variants.add(`/${driveParts.drive}/${rest}`);
 	}
 
-	return Array.from(variants).filter(Boolean).sort((a, b) => b.length - a.length);
+	return Array.from(variants)
+		.filter(Boolean)
+		.sort((a, b) => b.length - a.length);
 }
 
 function getCiWorkdirName(sourceCwd: string): string | undefined {
@@ -243,6 +259,39 @@ async function readGistFile(file: GistFile): Promise<string> {
 	return await fetchText(file.raw_url);
 }
 
+const ISSUE_ANALYSIS_WORKFLOW = ".github/workflows/issue-analysis.yml";
+
+/** Whether the repository runs the issue-analysis workflow whose github-actions issue comments
+ * carry the session gist. undefined when the check itself fails (rate limit, network error):
+ * the comment scan then decides, as it did before this check existed. */
+export async function repoRunsIssueAnalysis(owner: string, repo: string): Promise<boolean | undefined> {
+	let response: Response;
+	try {
+		response = await fetch(
+			`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${ISSUE_ANALYSIS_WORKFLOW}`,
+			{ headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } },
+		);
+	} catch {
+		return undefined;
+	}
+	if (response.status === 404) return false;
+	return response.ok ? true : undefined;
+}
+
+/** The gist behind an issue's github-actions comments. Fails before the comment scan when the
+ * repository does not run the workflow that posts them: without it the scan of every comment
+ * page is doomed, and the bare "no gist link" error read as a mystery rather than the missing
+ * workflow it is (this fork does not run the workflow, so its issues never carry a gist). */
+export async function resolveIssueGistId(owner: string, repo: string, issue: string): Promise<string> {
+	const runsWorkflow = await repoRunsIssueAnalysis(owner, repo);
+	if (runsWorkflow === false) {
+		throw new Error(
+			`${owner}/${repo} has no ${ISSUE_ANALYSIS_WORKFLOW}, so no session gist was ever posted on issue #${issue} by that workflow. Import the session from a gist ID, gist URL, share URL, or .jsonl URL instead.`,
+		);
+	}
+	return findIssueGistId(owner, repo, issue);
+}
+
 async function findIssueGistId(owner: string, repo: string, issue: string): Promise<string> {
 	const gistIds: string[] = [];
 	let page = 1;
@@ -257,7 +306,7 @@ async function findIssueGistId(owner: string, repo: string, issue: string): Prom
 		for (const comment of comments) {
 			if (comment.user?.login !== "github-actions[bot]") continue;
 			for (const match of (comment.body ?? "").matchAll(GIST_URL_IN_TEXT_RE)) {
-				gistIds.push(match[1]);
+				gistIds.push(group(match, 1));
 			}
 		}
 
@@ -266,7 +315,10 @@ async function findIssueGistId(owner: string, repo: string, issue: string): Prom
 	}
 
 	const gistId = gistIds.at(-1);
-	if (!gistId) throw new Error(`no github-actions gist link found in comments on ${owner}/${repo}#${issue}`);
+	if (!gistId)
+		throw new Error(
+			`no github-actions gist link found in comments on ${owner}/${repo}#${issue}; the issue-analysis workflow posts one when a repro session exists — otherwise import a gist ID, gist URL, or .jsonl URL directly`,
+		);
 	return gistId;
 }
 
@@ -314,7 +366,7 @@ export default function (nycode: ExtensionAPI) {
 					decoded = await fetchGistSession(parsedRef.id);
 					sourceName = `${parsedRef.id}.jsonl`;
 				} else if (parsedRef.type === "issue") {
-					const gistId = await findIssueGistId(parsedRef.owner, parsedRef.repo, parsedRef.issue);
+					const gistId = await resolveIssueGistId(parsedRef.owner, parsedRef.repo, parsedRef.issue);
 					decoded = await fetchGistSession(gistId);
 					sourceName = `${gistId}.jsonl`;
 				} else if (parsedRef.type === "url") {

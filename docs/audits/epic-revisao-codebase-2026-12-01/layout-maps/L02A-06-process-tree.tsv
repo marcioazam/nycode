@@ -1,0 +1,3 @@
+packages/coding-agent/src/extensions/processos/index.ts	packages/coding-agent/src/extensions/process-tree/index.ts
+packages/coding-agent/src/extensions/processos/tree.ts	packages/coding-agent/src/extensions/process-tree/tree.ts
+packages/coding-agent/test/harness/extensions/processos/tree.test.ts	packages/coding-agent/test/harness/extensions/process-tree/tree.test.ts

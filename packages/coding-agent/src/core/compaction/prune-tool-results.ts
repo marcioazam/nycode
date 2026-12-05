@@ -8,9 +8,10 @@
  */
 
 import { contentText } from "@nycode/ai";
-import type { ToolResultMessage } from "@nycode/ai/compat";
-import { buildSessionProjection, type ContextEditEntry, type SessionEntry } from "../session-manager.ts";
-import { type CompactionSettings, estimateProjectedContextTokens, estimateTokens } from "./compaction.ts";
+import { buildSessionProjection, type ContextEditEntry, type SessionEntry } from "../session/session-manager.ts";
+import type { CompactionSettings } from "./compaction.ts";
+import { estimateProjectedContextTokens } from "./estimation/context-tokens.ts";
+import { estimateTokens } from "./estimation/message-tokens.ts";
 
 export interface ToolResultClearEdit {
 	targetId: string;
@@ -63,7 +64,9 @@ export function planToolResultClearing(
 	let recentTokens = 0;
 	let protectedFromIndex = projectedEntries.length;
 	for (let i = projectedEntries.length - 1; i >= 0; i--) {
-		const entryTokens = projectedEntries[i].messages.reduce((sum, msg) => sum + estimateTokens(msg), 0);
+		const projectedEntry = projectedEntries[i];
+		if (!projectedEntry) continue;
+		const entryTokens = projectedEntry.messages.reduce((sum, msg) => sum + estimateTokens(msg), 0);
 		if (entryTokens === 0) continue;
 		recentTokens += entryTokens;
 		protectedFromIndex = i;
@@ -75,20 +78,20 @@ export function planToolResultClearing(
 
 	for (let i = 0; i < protectedFromIndex; i++) {
 		const projected = projectedEntries[i];
+		if (!projected) continue;
 		const source = projected.sourceEntry;
 		if (source.type !== "message" || source.message.role !== "toolResult") continue;
-		if (projected.messages.length !== 1 || projected.messages[0].role !== "toolResult") continue;
-		const currentMsg = projected.messages[0] as ToolResultMessage;
+		const currentMsg = projected.messages[0];
+		if (projected.messages.length !== 1 || !currentMsg || currentMsg.role !== "toolResult") continue;
 		// Preserve error results so failure context is not lost before resolution.
 		if (currentMsg.isError) continue;
 		const text = contentText(currentMsg.content, "");
 		if (text.length < minResultChars || text.startsWith(CLEARED_PREFIX)) continue;
 
-		const details = currentMsg.details as { fullOutputPath?: unknown } | undefined;
+		const details: unknown = currentMsg.details;
+		const fullOutputPath = isRecord(details) ? details.fullOutputPath : undefined;
 		const pathHint =
-			typeof details?.fullOutputPath === "string" && details.fullOutputPath.length > 0
-				? ` Full output: ${details.fullOutputPath}.`
-				: "";
+			typeof fullOutputPath === "string" && fullOutputPath.length > 0 ? ` Full output: ${fullOutputPath}.` : "";
 		const stubText = `${CLEARED_PREFIX} ${currentMsg.toolName} (${formatBytesApprox(text.length)}).${pathHint} Re-run if needed.]`;
 		const beforeEst = estimateTokens(currentMsg);
 		const afterEst = Math.ceil(stubText.length / 4);
@@ -118,4 +121,8 @@ export function planToolResultClearing(
 		projectedTokensAfter,
 		shouldApply,
 	};
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

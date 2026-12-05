@@ -53,21 +53,27 @@ function args(a: unknown): string {
 	}
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null;
+}
+
 /** Constrói os blocos; acima de MAX_BLOCKS mantém os mais recentes e informa o corte. */
 export function buildBlocks(entries: unknown[]): { blocks: Block[]; dropped: number } {
 	const out: Block[] = [];
-	for (const e of entries as Record<string, any>[]) {
-		if (e?.type === "message" && e.message) {
-			const m = e.message;
+	for (const raw of entries) {
+		if (!isRecord(raw)) continue;
+		if (raw.type === "message" && isRecord(raw.message)) {
+			const m = raw.message;
 			if (m.role === "user") {
 				const p = parts(m.content);
 				out.push(block("user", "Você", p.images ? `${p.text}\n[${p.images} imagem(ns)]` : p.text));
 			} else if (m.role === "assistant" && Array.isArray(m.content)) {
-				for (const c of m.content) {
-					if (c?.type === "text") out.push(block("assistant", "Assistente", c.text));
-					else if (c?.type === "thinking") out.push(block("thinking", "Raciocínio", c.thinking));
-					else if (c?.type === "toolCall")
-						out.push(block("tool-call", `Chamada: ${String(c.name)}`, args(c.arguments)));
+				for (const item of m.content) {
+					if (!isRecord(item)) continue;
+					if (item.type === "text") out.push(block("assistant", "Assistente", item.text));
+					else if (item.type === "thinking") out.push(block("thinking", "Raciocínio", item.thinking));
+					else if (item.type === "toolCall")
+						out.push(block("tool-call", `Chamada: ${String(item.name)}`, args(item.arguments)));
 				}
 			} else if (m.role === "toolResult") {
 				const p = parts(m.content);
@@ -88,17 +94,19 @@ export function buildBlocks(entries: unknown[]): { blocks: Block[]; dropped: num
 				);
 			} else if (m.role === "custom")
 				out.push(block("custom", String(m.customType ?? "mensagem"), parts(m.content).text));
-		} else if (e?.type === "custom_message")
-			out.push(block("custom", String(e.customType ?? "mensagem"), parts(e.content).text));
-		else if (e?.type === "compaction") out.push(block("summary", "Compactação", e.summary));
-		else if (e?.type === "branch_summary") out.push(block("summary", "Resumo do ramo", e.summary));
+		} else if (raw.type === "custom_message")
+			out.push(block("custom", String(raw.customType ?? "mensagem"), parts(raw.content).text));
+		else if (raw.type === "compaction") out.push(block("summary", "Compactação", raw.summary));
+		else if (raw.type === "branch_summary") out.push(block("summary", "Resumo do ramo", raw.summary));
 	}
 	// Mantém os blocos mais recentes dentro dos dois limites (contagem e caracteres totais).
 	let keep = Math.min(out.length, MAX_BLOCKS);
 	let total = 0;
 	let i = out.length;
 	while (i > out.length - keep) {
-		total += out[i - 1].text.length;
+		const cur = out[i - 1];
+		if (!cur) break;
+		total += cur.text.length;
 		if (total > MAX_TOTAL_CHARS && i < out.length) break;
 		i--;
 	}

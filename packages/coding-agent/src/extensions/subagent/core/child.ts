@@ -13,6 +13,7 @@ import { isPlanModeState, PLAN_MODE_CHANNEL } from "../../_shared/events/plan-mo
 import { repoRoot } from "../../_shared/project/project-root.ts";
 import type { AgentRunRequest } from "../../_shared/seams/agent-run.ts";
 import { userConfigDir } from "../../_shared/settings/config-dir.ts";
+import { isRecord } from "../../_shared/util/values.ts";
 import { sliceBytes } from "../../_shared/web/output-guard.ts";
 import {
 	autoMemoryEnabled,
@@ -27,6 +28,8 @@ import {
 	type AgentConfig,
 	type AgentMemoryScope,
 	expandMcpToolPatterns,
+	MAX_AGENT_FILE_BYTES,
+	readBoundedRegularFile,
 	withPreloadedSkills,
 } from "../registry/agents.ts";
 /** The system prompt for Claude's experimental `type: "agent"` hooks: the subagent
@@ -61,7 +64,7 @@ export function buildHookAgent(request: Pick<AgentRunRequest, "model" | "systemP
 		name: "agent-hook",
 		description: "Verifies a hook condition using read-only inspection tools.",
 		tools: ["read", "grep", "find"],
-		model: request.model,
+		...(request.model !== undefined ? { model: request.model } : {}),
 		systemPrompt: request.systemPrompt ? `${AGENT_HOOK_SYSTEM}\n\n${request.systemPrompt}` : AGENT_HOOK_SYSTEM,
 		source: "builtin",
 		filePath: "",
@@ -121,7 +124,9 @@ export function agentMemoryPromptSection(
 	const dir = agentMemoryDir(agent.memory, agent.name, cwd);
 	let memoryMd = "";
 	try {
-		memoryMd = fs.readFileSync(path.join(dir, "MEMORY.md"), "utf-8");
+		const realMemoryPath = fs.realpathSync(path.join(dir, "MEMORY.md"));
+		const read = readBoundedRegularFile(realMemoryPath, MAX_AGENT_FILE_BYTES);
+		if (read.kind === "ok") memoryMd = read.content;
 	} catch {
 		// no store yet: the section still tells the child where to create one
 	}
@@ -253,7 +258,7 @@ export function bindPlanModeChannel(events: {
 	});
 	return () => {
 		subscribedPlanModeActive = undefined;
-		if (typeof off === "function") (off as () => void)();
+		if (typeof off === "function") off();
 	};
 }
 
@@ -262,8 +267,8 @@ export function isPlanModeActive(): boolean {
 	if (subscribedPlanModeActive !== undefined) return subscribedPlanModeActive;
 	const g = globalThis as Record<symbol, unknown>;
 	if (typeof g[PLAN_ACTIVE_SLOT] === "boolean") return g[PLAN_ACTIVE_SLOT];
-	const controller = g[PLAN_CONTROLLER_SLOT] as { active?: () => unknown } | undefined;
-	if (typeof controller?.active === "function") {
+	const controller = g[PLAN_CONTROLLER_SLOT];
+	if (isRecord(controller) && typeof controller.active === "function") {
 		try {
 			if (controller.active() === true) return true;
 		} catch {
@@ -326,7 +331,7 @@ export function agentHooksEnv(agent: AgentConfig, agentId: string): Record<strin
 	const stop = hooks.Stop;
 	delete hooks.Stop;
 	if (Array.isArray(stop))
-		hooks.SubagentStop = [...(Array.isArray(hooks.SubagentStop) ? (hooks.SubagentStop as unknown[]) : []), ...stop];
+		hooks.SubagentStop = [...(Array.isArray(hooks.SubagentStop) ? hooks.SubagentStop : []), ...stop];
 	return { ...planEnv, NYCODE_AGENT_HOOKS: JSON.stringify({ agent: agent.name, id: agentId, hooks }) };
 }
 
@@ -375,10 +380,15 @@ export function prepareTaskArg(task: string, contexts: string[], options?: { raw
 			? assembled
 			: `${sliceBytes(assembled, PROMPT_FILE_MAX_BYTES)}\n\n[truncated at 4 MiB safety limit]`;
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nycode-prompt-"));
-	fs.chmodSync(dir, 0o700);
-	const filePath = path.join(dir, "prompt.txt");
-	fs.writeFileSync(filePath, payload, { encoding: "utf-8", mode: 0o600 });
-	return { args: ["--prompt-file", filePath], tmpFile: { dir, filePath } };
+	try {
+		fs.chmodSync(dir, 0o700);
+		const filePath = path.join(dir, "prompt.txt");
+		fs.writeFileSync(filePath, payload, { encoding: "utf-8", mode: 0o600 });
+		return { args: ["--prompt-file", filePath], tmpFile: { dir, filePath } };
+	} catch (error) {
+		fs.rmSync(dir, { recursive: true, force: true });
+		throw error;
+	}
 }
 
 /** Apply per-call `isolation` and `maxTurns` overrides onto a resolved AgentConfig. */

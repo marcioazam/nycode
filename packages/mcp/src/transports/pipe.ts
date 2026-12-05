@@ -1,5 +1,5 @@
 import { type JsonRpcMessage, McpConnectionClosedError } from "../protocol/jsonrpc.ts";
-import { JsonRpcLineReader } from "./lines.ts";
+import { JsonRpcLineReader } from "./json-rpc-line-reader.ts";
 import { type McpTransport, TransportEvents } from "./transport.ts";
 
 const DEFAULT_CLOSE_TIMEOUT_MS = 2_000;

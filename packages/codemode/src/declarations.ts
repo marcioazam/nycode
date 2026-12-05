@@ -1,15 +1,15 @@
-import { toCodemodeIdentifier } from "./identifier.ts";
+import type { CodemodeJsonSchema, CodemodeTool } from "./runtime/sandbox-api.ts";
+import { IDENTIFIER, toCodemodeIdentifier } from "./runtime/tool-identifier.ts";
 
 export { toCodemodeIdentifier };
 
-import type { CodemodeJsonSchema, CodemodeTool } from "./types.ts";
-
-const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const INDENT = "  ";
 /** Largest rendered input type, in characters, before it becomes `unknown`. */
 export const DEFAULT_INPUT_SCHEMA_MAX_CHARS = 16_000;
 /** Local `$ref` expansions per rendered schema, so shared definitions cannot blow up the output. */
 const MAX_REF_EXPANSIONS = 32;
+/** Nesting past which a type renders as `unknown`: real schemas stay far below it, and a hostile one cannot overflow the stack. */
+const MAX_SCHEMA_DEPTH = 64;
 /** JSON Schema keywords with a number or string value shown as `@keyword value` property tags. */
 const TAG_KEYWORDS = [
 	"minimum",
@@ -137,11 +137,17 @@ function union(types: string[]): string {
  * and renders as `unknown` if it is still too long.
  */
 export function schemaToType(schema: CodemodeJsonSchema, options: { maxChars?: number } = {}): string {
-	const render = (tags: boolean) => toType(schema, { root: schema, resolving: new Set(), expansions: 0, tags });
+	const render = (tags: boolean) =>
+		toType(schema, { root: schema, resolving: new Set(), expansions: 0, depth: 0, tags });
 	const type = render(true);
 	if (options.maxChars === undefined || type.length <= options.maxChars) return type;
 	const untagged = render(false);
 	return untagged.length <= options.maxChars ? untagged : "unknown";
+}
+
+/** A JSON object. Schemas come from tools and MCP servers, so every node is checked before it is read. */
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 interface SchemaContext {
@@ -149,13 +155,16 @@ interface SchemaContext {
 	/** References being expanded on the current path, to stop at recursive types. */
 	resolving: Set<string>;
 	expansions: number;
+	/** Schemas being rendered on the current path. */
+	depth: number;
 	/** Whether property comments include constraint tags. */
 	tags: boolean;
 }
 
 /**
  * The subschema a local `$ref` (`#`, `#/$defs/Item`) names in `root`, or undefined for remote references and
- * references that name nothing. Pointer segments are URI-decoded and JSON Pointer unescaped (`~1` is `/`, `~0` is `~`).
+ * references that name nothing. Pointer segments are URI-decoded and JSON Pointer unescaped (`~1` is `/`, `~0` is `~`),
+ * and name own properties only: `#/__proto__` does not reach `Object.prototype`.
  */
 export function resolveSchemaRef(ref: string, root: unknown): CodemodeJsonSchema | undefined {
 	if (ref !== "#" && !ref.startsWith("#/")) return undefined;
@@ -169,21 +178,26 @@ export function resolveSchemaRef(ref: string, root: unknown): CodemodeJsonSchema
 			return undefined;
 		}
 		const key = decoded.replaceAll("~1", "/").replaceAll("~0", "~");
-		if (typeof current !== "object" || current === null || Array.isArray(current) || !(key in current)) {
-			return undefined;
-		}
-		current = (current as Record<string, unknown>)[key];
+		if (!isJsonObject(current) || !Object.hasOwn(current, key)) return undefined;
+		current = current[key];
 	}
-	if (typeof current === "boolean") return current;
-	return typeof current === "object" && current !== null && !Array.isArray(current)
-		? (current as Record<string, unknown>)
-		: undefined;
+	return typeof current === "boolean" || isJsonObject(current) ? current : undefined;
 }
 
-function toType(schema: CodemodeJsonSchema, context: SchemaContext): string {
+function toType(schema: unknown, context: SchemaContext): string {
+	if (context.depth >= MAX_SCHEMA_DEPTH) return "unknown";
+	context.depth++;
+	try {
+		return typeOf(schema, context);
+	} finally {
+		context.depth--;
+	}
+}
+
+function typeOf(schema: unknown, context: SchemaContext): string {
 	if (schema === true) return "unknown";
 	if (schema === false) return "never";
-	if (typeof schema !== "object" || schema === null || Array.isArray(schema)) return "unknown";
+	if (!isJsonObject(schema)) return "unknown";
 	if (typeof schema.$ref === "string") {
 		const ref = schema.$ref;
 		if (context.resolving.has(ref) || context.expansions >= MAX_REF_EXPANSIONS) return "unknown";
@@ -202,11 +216,9 @@ function toType(schema: CodemodeJsonSchema, context: SchemaContext): string {
 	if (Array.isArray(schema.enum)) return union(schema.enum.map((value) => JSON.stringify(value) ?? "unknown"));
 
 	const variants = Array.isArray(schema.anyOf) ? schema.anyOf : Array.isArray(schema.oneOf) ? schema.oneOf : undefined;
-	if (variants) return union(variants.map((variant) => toType(variant as CodemodeJsonSchema, context)));
+	if (variants) return union(variants.map((variant) => toType(variant, context)));
 	if (Array.isArray(schema.allOf)) {
-		const parts = schema.allOf
-			.map((part) => toType(part as CodemodeJsonSchema, context))
-			.filter((part) => part !== "unknown");
+		const parts = schema.allOf.map((part) => toType(part, context)).filter((part) => part !== "unknown");
 		return parts.length === 0
 			? "unknown"
 			: parts.map((part) => (part.includes(" | ") ? `(${part})` : part)).join(" & ");
@@ -241,40 +253,35 @@ function toType(schema: CodemodeJsonSchema, context: SchemaContext): string {
 
 function arrayType(schema: Record<string, unknown>, context: SchemaContext): string {
 	if (schema.items !== undefined && !Array.isArray(schema.items)) {
-		return `Array<${toType(schema.items as CodemodeJsonSchema, context)}>`;
+		return `Array<${toType(schema.items, context)}>`;
 	}
 	const tuple = Array.isArray(schema.prefixItems)
 		? schema.prefixItems
 		: Array.isArray(schema.items)
 			? schema.items
 			: [];
-	if (tuple.length > 0) return `[${tuple.map((item) => toType(item as CodemodeJsonSchema, context)).join(", ")}]`;
+	if (tuple.length > 0) return `[${tuple.map((item) => toType(item, context)).join(", ")}]`;
 	return "unknown[]";
 }
 
 function descriptionOf(property: unknown): string {
-	const description = (property as { description?: unknown } | null | undefined)?.description;
-	return typeof description === "string" ? description.trim() : "";
+	return isJsonObject(property) && typeof property.description === "string" ? property.description.trim() : "";
 }
 
 /**
  * Constraints of a property that its TypeScript type cannot express, as JSDoc-style tags:
  * `@integer @minimum 1 @maximum 100 @default 20`. Empty when there are none.
  */
-function constraintTags(schema: unknown): string {
-	if (typeof schema !== "object" || schema === null || Array.isArray(schema)) return "";
-	const property = schema as Record<string, unknown>;
+function constraintTags(property: unknown): string {
+	if (!isJsonObject(property)) return "";
 	// Optional fields such as Pydantic's `int | None` keep their constraints in the non-null branch.
 	// The branch's constraints apply together with the property's, so both are read.
 	const variants = Array.isArray(property.anyOf) ? property.anyOf : property.oneOf;
 	const nonNull: unknown[] = Array.isArray(variants)
-		? variants.filter((variant) => (variant as { type?: unknown } | null)?.type !== "null")
+		? variants.filter((variant) => !(isJsonObject(variant) && variant.type === "null"))
 		: [];
 	const branch = nonNull.length === 1 ? nonNull[0] : undefined;
-	const branches =
-		typeof branch === "object" && branch !== null && !Array.isArray(branch)
-			? [property, branch as Record<string, unknown>]
-			: [property];
+	const branches = isJsonObject(branch) ? [property, branch] : [property];
 	// Draft-04 and OpenAPI 3.0 make `minimum`/`maximum` exclusive with a boolean `exclusiveMinimum`/`exclusiveMaximum`.
 	const schemas = branches.map(
 		(schema): Record<string, unknown> => ({
@@ -312,40 +319,38 @@ function constraintTags(schema: unknown): string {
 }
 
 function objectType(schema: Record<string, unknown>, context: SchemaContext): string {
-	const properties =
-		typeof schema.properties === "object" && schema.properties !== null && !Array.isArray(schema.properties)
-			? (schema.properties as Record<string, unknown>)
-			: {};
+	const properties = isJsonObject(schema.properties) ? schema.properties : {};
 	const required = new Set(Array.isArray(schema.required) ? schema.required : []);
-	const names = Object.keys(properties).sort();
-	const members = names.map((name) => {
-		const optional = required.has(name) ? "" : "?";
-		return `${propertyKey(name)}${optional}: ${toType(properties[name] as CodemodeJsonSchema, context)};`;
-	});
+	// One member per property, sorted by name, each with its comment lines; then the index signature, if any.
+	const members = Object.keys(properties)
+		.sort()
+		.map((name) => {
+			const property = properties[name];
+			const description = descriptionOf(property)
+				.split(LINE_TERMINATORS)
+				.map((line) => line.trim())
+				.filter(Boolean);
+			const tags = context.tags ? constraintTags(property) : "";
+			return {
+				comment: tags ? [...description, tags] : description,
+				text: `${propertyKey(name)}${required.has(name) ? "" : "?"}: ${toType(property, context)};`,
+			};
+		});
 	const additional = schema.additionalProperties;
 	if (additional !== undefined && additional !== false) {
-		const type = additional === true ? "unknown" : toType(additional as CodemodeJsonSchema, context);
-		members.push(`[key: string]: ${type};`);
-	} else if (additional === undefined && names.length === 0) {
-		members.push("[key: string]: unknown;");
+		const type = additional === true ? "unknown" : toType(additional, context);
+		members.push({ comment: [], text: `[key: string]: ${type};` });
+	} else if (additional === undefined && members.length === 0) {
+		members.push({ comment: [], text: "[key: string]: unknown;" });
 	}
 	if (members.length === 0) return "{}";
-	const comments = names.map((name) => {
-		const lines = descriptionOf(properties[name])
-			.split(LINE_TERMINATORS)
-			.map((line) => line.trim())
-			.filter(Boolean);
-		const tags = context.tags ? constraintTags(properties[name]) : "";
-		return tags ? [...lines, tags] : lines;
-	});
-	if (!comments.some((comment) => comment.length > 0)) return `{ ${members.join(" ")} }`;
+	if (!members.some(({ comment }) => comment.length > 0)) return `{ ${members.map(({ text }) => text).join(" ")} }`;
 
 	const lines = ["{"];
-	comments.forEach((comment, index) => {
+	for (const { comment, text } of members) {
 		for (const line of comment) lines.push(`${INDENT}// ${line}`);
-		lines.push(`${INDENT}${members[index].replaceAll("\n", `\n${INDENT}`)}`);
-	});
-	for (const member of members.slice(names.length)) lines.push(`${INDENT}${member}`);
+		lines.push(`${INDENT}${text.replaceAll("\n", `\n${INDENT}`)}`);
+	}
 	lines.push("}");
 	return lines.join("\n");
 }

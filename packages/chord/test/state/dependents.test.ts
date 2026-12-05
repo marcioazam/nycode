@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { Dependents } from "../../src/state/dependents.ts";
 import type { Dependent } from "../../src/state/internal.ts";
-import { settledHeap } from "../support.ts";
+import { settledHeap } from "../support/observation.ts";
 
 /** A dependent that logs its marks as `name`, and what it was told of a retirement. */
 function dependent(name: string, log: string[], onMark: () => void = () => {}): Dependent {

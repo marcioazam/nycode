@@ -1,0 +1,2 @@
+# T2 batch markdown-latex: packages/tui/src/markdown (move only; the extraction of the other latex modules is a separate edit)
+packages/tui/src/markdown/latex.ts	packages/tui/src/markdown/latex/latex-parser.ts

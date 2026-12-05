@@ -18,7 +18,9 @@ Delegate tasks to specialized subagents with isolated context windows.
 ```text
 subagent/
 ├── README.md            # This file
-├── index.ts             # The extension: tool schema, dispatch, session hooks
+├── index.ts             # The extension: tool registration, session hooks, public re-exports
+├── dispatch.ts          # Request dispatch, mode selection, and detachable foreground runs
+├── delegation.ts        # Eval-gated forkContext and outputSchema support
 ├── agents/              # Bundled builtin agents, always available (lowest precedence)
 │   ├── explore.md       # Explore: fast read-only codebase exploration
 │   ├── plan.md          # Plan: read-only implementation planning

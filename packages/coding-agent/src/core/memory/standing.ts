@@ -3,7 +3,7 @@
 // automation or the model cannot rewrite them. At most 20 entries and 2,000 characters, injected into the prompt.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { atomicWriteFile } from "../../extensions/_shared/util/atomic-write.ts";
+import { atomicWriteFileSync } from "../../fs/atomic-write.ts";
 import { scanBlockMessage, scanUserText } from "./content-scanner.ts";
 
 /** One pinned directive, numbered from 1 as /memory unpin takes it. */
@@ -48,8 +48,9 @@ export function parseStanding(text: string): StandingEntry[] {
 	return text
 		.split("\n")
 		.filter((line) => line.startsWith("- "))
-		.map((line, i) => ({ index: i + 1, text: line.slice(2).trim() }))
-		.filter((entry) => entry.text !== "");
+		.map((line) => line.slice(2).trim())
+		.filter((entryText) => entryText !== "")
+		.map((entryText, i) => ({ index: i + 1, text: entryText }));
 }
 
 /** Appends a directive, checked for hidden characters and secrets and kept within the caps. */
@@ -83,7 +84,7 @@ export function removeStanding(dir: string, rawIndex: string): StandingChange {
 
 function writeStanding(dir: string, texts: string[]): StandingEntry[] {
 	fs.mkdirSync(dir, { recursive: true });
-	atomicWriteFile(path.join(dir, STANDING_FILE), `${[HEADER, "", ...texts.map((t) => `- ${t}`)].join("\n")}\n`);
+	atomicWriteFileSync(path.join(dir, STANDING_FILE), `${[HEADER, "", ...texts.map((t) => `- ${t}`)].join("\n")}\n`);
 	return texts.map((text, i) => ({ index: i + 1, text }));
 }
 

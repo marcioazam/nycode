@@ -17,13 +17,13 @@ packages/coding-agent/resources/statusline/*.mjs | CLAUDE_CONFIG_DIR | produto-e
 packages/coding-agent/resources/commands/claude-hud-setup.md | CLAUDE_CONFIG_DIR | produto-externo | the claude-hud installer reads its config dir from the variable
 # produto-externo: Claude Code settings format and variable
 packages/coding-agent/src/extensions/env-settings/index.ts | CLAUDE_CONFIG_DIR | produto-externo | Claude Code documented drop list of keys a repository must not set
-packages/coding-agent/test/harness/env-settings/env-settings.test.ts | CLAUDE_CONFIG_DIR | produto-externo | asserts the drop list refuses the Claude Code variable
-packages/coding-agent/test/harness/_shared/config-dir.test.ts | CLAUDE_CONFIG_DIR | produto-externo | asserts Nycode ignores the Claude Code variable (D-09)
-packages/coding-agent/src/core/cli-bridge/env.ts | CLAUDE_CONFIG_DIR | produto-externo | MCP child env filter drops the Claude Code config dir like the Nycode one
-packages/coding-agent/test/harness/cli-bridge/cli-bridge.test.ts | CLAUDE_CONFIG_DIR | produto-externo | asserts the child env filter drops the Claude Code variable
+packages/coding-agent/test/extensions/env-settings/env-settings.test.ts | CLAUDE_CONFIG_DIR | produto-externo | asserts the drop list refuses the Claude Code variable
+packages/coding-agent/test/extensions/_shared/settings/config-dir.test.ts | CLAUDE_CONFIG_DIR | produto-externo | asserts Nycode ignores the Claude Code variable (D-09)
+packages/coding-agent/src/core/exec/child-env.ts | CLAUDE_CONFIG_DIR | produto-externo | MCP child env filter drops the Claude Code config dir like the Nycode one
+packages/coding-agent/test/core/audit-regressions/cli-bridge.test.ts | CLAUDE_CONFIG_DIR | produto-externo | asserts the child env filter drops the Claude Code variable
 packages/coding-agent/src/extensions/memory/claude-store.ts | CLAUDE_CONFIG_DIR | produto-externo | opt-in autoMemoryStorage "claude" writes to Claude Code's memory dir, found as Claude Code finds it
-packages/coding-agent/test/harness/memory/claude-storage.test.ts | CLAUDE_CONFIG_DIR | produto-externo | asserts the claude memory store follows the Claude Code variable
-packages/coding-agent/test/harness/hooks/fixtures/*.json | .pi/agent | produto-externo | hook payloads captured from a real session, Claude Code format
+packages/coding-agent/test/extensions/memory/claude-storage.test.ts | CLAUDE_CONFIG_DIR | produto-externo | asserts the claude memory store follows the Claude Code variable
+packages/coding-agent/test/extensions/claude-hooks/fixtures/*.json | .pi/agent | produto-externo | hook payloads captured from a real session, Claude Code format
 # produto-externo: bench measures the Nycode, pi-vanilla and Claude Code arms, which really use ~/.pi/agent and CLAUDE_CONFIG_DIR
 bench/arms/* | .pi/agent,CLAUDE_CONFIG_DIR | produto-externo | arm scripts that stage the Nycode and pi-vanilla homes and the Claude Code config dir
 bench/arms.toml | CLAUDE_CONFIG_DIR | produto-externo | profile of the Claude Code arm

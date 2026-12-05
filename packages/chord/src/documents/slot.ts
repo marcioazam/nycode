@@ -6,12 +6,12 @@
 import type { Context } from "../context/index.ts";
 import { ChordError } from "../data/index.ts";
 import { type Prepared, type Tracker, track } from "../delta/index.ts";
-import type { StagedWrite } from "../store/step.ts";
-import { AddressSource } from "./address-source.ts";
+import type { StagedWrite } from "../store/commit-step/step.ts";
 import type { CommitPersistence, DocumentDefinition, JsonObject, KeyedBy } from "./definition.ts";
 import type { Documents } from "./documents.ts";
-import type { SealToken } from "./fence.ts";
+import { AddressSource } from "./keyed/address-source.ts";
 import { type DocumentChange, type Persistence, type Stored, type StoredChange, storedAfter } from "./persistence.ts";
+import type { SealToken } from "./transactions/fence.ts";
 
 /** A document definition, whatever its value and keyedness. */
 export type AnyDefinition = DocumentDefinition<JsonObject, KeyedBy, boolean>;

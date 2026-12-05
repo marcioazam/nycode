@@ -29,10 +29,13 @@ export function digest(dir: string, selfId: string, state: FeedState, now: numbe
 	let out = head;
 	const kept: string[] = [];
 	for (let i = lines.length - 1; i >= 0; i--) {
-		if (head.length + kept.reduce((n, l) => n + l.length + 1, 0) + lines[i]!.length + 1 > LIMITS.digest) break;
-		kept.unshift(lines[i]!);
+		const line = lines[i];
+		if (line === undefined) continue;
+		if (head.length + kept.reduce((n, l) => n + l.length + 1, 0) + line.length + 1 > LIMITS.digest) break;
+		kept.unshift(line);
 	}
-	if (kept.length === 0) kept.push(lines[lines.length - 1]!.slice(0, LIMITS.digest - head.length - 1));
+	const newest = lines.at(-1);
+	if (kept.length === 0 && newest !== undefined) kept.push(newest.slice(0, LIMITS.digest - head.length - 1));
 	out += `\n${kept.join("\n")}`;
 	return out;
 }

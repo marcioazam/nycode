@@ -1,4 +1,4 @@
-import { defineExtension } from "../harness/define.ts";
+import { defineExtension } from "../harness/extensions/define.ts";
 import { createBashTool } from "./bash.ts";
 import { createEditTool } from "./edit.ts";
 import { createReadTool, type ReadToolOptions } from "./read.ts";
@@ -21,7 +21,7 @@ export {
 	type ImageProcessor,
 	imageLimits,
 	type PreparedImage,
-} from "./image-processor.ts";
+} from "./image-input/image-processor.ts";
 export { createReadTool, type ReadToolDetails, type ReadToolInput, type ReadToolOptions } from "./read.ts";
 export { createWriteTool, type WriteToolInput } from "./write.ts";
 

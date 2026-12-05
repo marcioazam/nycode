@@ -6,6 +6,7 @@ import type { Context } from "../context/index.ts";
 import type { KindShape } from "../contracts/index.ts";
 import { kindOfKey } from "../contracts/internal.ts";
 import type { Op, Prepared } from "../delta/index.ts";
+import type { StagedWrite } from "../store/commit-step/step.ts";
 import {
 	changeDocument,
 	createDocument,
@@ -17,7 +18,6 @@ import {
 	retireDocument,
 	type StoredDocument,
 } from "../store/engine.ts";
-import type { StagedWrite } from "../store/step.ts";
 import type { ChordStore } from "../store/store.ts";
 import { chordMetrics } from "../telemetry.ts";
 import type { JsonObject } from "./definition.ts";

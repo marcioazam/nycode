@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loading or Waiting · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="requests.html">&larr; Requests That Wait</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="parked.html">Parked &rarr;</a></nav>
+<section class="chapter" id="states"><header class="opener"><div class="numeral">III</div><h2>Loading or Waiting</h2><p class="lede">What a reference shows while it is not live, and why a missing plugin is an answer rather than a spinner.</p></header>
+<p class="dropcap"><code>ref.state</code> keeps its four kinds: <code>loading</code>, <code>live</code>, <code>failed</code>, <code>ended</code>. What changes is one new kind of failure cause.</p>
+<pre><code><span class="tk-k">type</span> <span class="tk-t">RefState</span> =
+  | { kind: <span class="tk-s">"loading"</span> }
+  | { kind: <span class="tk-s">"live"</span> }
+  | { kind: <span class="tk-s">"failed"</span>; cause: <span class="tk-t">FailureCause</span>; retryAt: number | <span class="tk-k">undefined</span> }
+  | { kind: <span class="tk-s">"ended"</span>; error: <span class="tk-t">ChordError</span> };
+
+<span class="tk-k">type</span> <span class="tk-t">FailureCause</span> =
+  | { kind: <span class="tk-s">"transient"</span>; error: <span class="tk-t">ChordError</span> }   <span class="tk-c">// the object's own effect failed (an open, a follow): backoff</span>
+  | { kind: <span class="tk-s">"broken"</span>; error: <span class="tk-t">ChordError</span> }      <span class="tk-c">// the object's own code, a cycle, or authority: retry() or a reload</span>
+  | { kind: <span class="tk-s">"waiting"</span>; error: <span class="tk-t">ChordError</span> };    <span class="tk-c">// not the object's fault: woken by an event, never by a timer</span></code></pre>
+<h3 id="the-mapping">The mapping</h3>
+<p>Whether a request that is not live shows <code>loading</code> or <code>failed { waiting }</code> follows from what it waits for:</p>
+<table>
+<thead>
+<tr>
+<th>The request is</th>
+<th><code>ref.state</code></th>
+<th>Calls on it</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>bound, its object activating, or parked with no failed blocker</td>
+<td><code>loading</code></td>
+<td>park, bounded</td>
+</tr>
+<tr>
+<td>unbound <code>unpublished</code> or <code>installing</code>, or its path has no link</td>
+<td><code>loading</code></td>
+<td>park, bounded</td>
+</tr>
+<tr>
+<td>unbound <code>not_served</code>, <code>version</code> or <code>compose</code></td>
+<td><code>failed { waiting }</code>, no <code>retryAt</code></td>
+<td>reject at once with the cause</td>
+</tr>
+<tr>
+<td>bound, its object failed</td>
+<td><code>failed</code> with the object&#39;s own cause and <code>retryAt</code>, as today</td>
+<td>reject at once</td>
+</tr>
+<tr>
+<td>bound, its object live</td>
+<td><code>live</code></td>
+<td>run</td>
+</tr>
+<tr>
+<td>ended by its holder, revoked, or its host closed</td>
+<td><code>ended</code></td>
+<td>reject</td>
+</tr>
+</tbody></table>
+<p>The intuition is &quot;is something under way?&quot;: an activation, a reconnect, an install, a load. When something is under
+way, the reference waits and calls park; when nothing is, the reference says what is missing and calls fail fast.
+The reviewers pointed out that &quot;under way&quot; is not something Chord can observe in general (a parent reconnect is the
+app&#39;s, a <code>resolve</code> may hang), so the table is the rule and the intuition only explains it.</p>
+<h3 id="a-link-drop-and-an-unload-side-by-side">A link drop and an unload, side by side</h3>
+<p>The owner&#39;s point was that a link going away is like the provider&#39;s plugin unloading. For the request they are the
+same: it stays, it keeps its last values readable, it binds again when a provider is reachable, and its holder
+notices nothing but the state. They differ in what is under way.</p>
+<div class="steps"><div class="steps-head"><span class="title">The notes view on T, once through a link drop and once through an unload on W</span><span class="count"></span><button class="prev" type="button">Back</button><button class="next" type="button">Next</button></div><div class="step-panel"><h4>Live</h4><p>T&#39;s notes view holds <code>Notes { S1 }</code> on W through the server. <code>ref.state</code> is <code>live</code>; the view renders the notes.</p>
+</div><div class="step-panel"><h4>The link drops</h4><p>W&#39;s link to the server closes (a crash, a network change). The request on T stays; the path has no link: unbound
+<code>no_link</code>, <code>ref.state</code> <code>loading</code>. The last notes stay readable. A call made now parks, bounded by <code>readyTimeout</code>.
+Calls already sent fail and are never resent: their outcome is unknown.</p>
+</div><div class="step-panel"><h4>The link comes back</h4><p>The route resolves again, the request is held anew on the new link, <code>bound</code> arrives with a fresh snapshot. <code>live</code>.
+Parked calls go out in order.</p>
+</div><div class="step-panel"><h4>The plugin is removed on W</h4><p>A reload on W removes the <code>notes</code> plugin. The provider&#39;s object ends as today: its natives close, its callers are
+rejected at once, its handlers drain. The request on T does not end: W sends <code>failed { waiting, not_served }</code> on
+the bound hold, which unbinds it. <code>ref.state</code> is <code>failed { waiting }</code>; the last notes stay readable; new calls fail at once with &quot;notes is
+not served on Session S1&quot;.</p>
+</div><div class="step-panel"><h4>The plugin comes back</h4><p>A later reload on W serves <code>Notes</code> again. The publication re-runs W&#39;s refused holds for that name: <code>loading</code>, then
+<code>bound</code>. T&#39;s view is live again without having done anything.</p>
+</div></div>
+<p>One difference must stay: calls already sent. When a link drops, a sent call&#39;s outcome is unknown, so it fails and
+is not resent. When a plugin unloads on the same host, its handlers are drained on the old code (design §21). Location
+decides nothing else.</p>
+<div class="note review"><b class="tag">Review: a third cause kind, or not</b><p>Opus and Fable recommend <code>waiting</code> as above. Astra would keep two kinds and mark event-waited failures as <code>transient</code>
+with no <code>retryAt</code> (today&#39;s wire already carries a <code>transient</code> cause without <code>retryIn</code>, <code>remote/consumer/remote-object.ts</code>), so
+no kind is added; the cost is that <code>transient</code> then means two things, a backoff under way or an event awaited. Sol would show <code>loading</code> with a diagnostic; that parks every call on a missing plugin for 60
+seconds and spins forever in the UI. The draft recommends <code>waiting</code>. <strong>Owner</strong> decision 3.</p>
+</div>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="requests.html">&larr; Requests That Wait</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="parked.html">Parked &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

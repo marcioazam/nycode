@@ -25,12 +25,14 @@ export async function interviewGoal(ui: ExtensionContext["ui"]): Promise<string 
 const BUDGET_ANSWER = /^(\d+(?:\.\d+)?)([km]?)$/i;
 
 /** `/goal` arguments from the answers: `--budget-tokens N` when given, then goal, check and constraints. */
-export function composeGoalArgs([goal, check, limits, budget]: string[]): string {
-	const parts = [goal];
+export function composeGoalArgs([goal, check, limits, budget]: readonly string[]): string {
+	const parts: string[] = [];
+	if (goal) parts.push(goal);
 	if (check) parts.push(`Done when: ${check}`);
 	if (limits) parts.push(`Constraints: ${limits}`);
 	const match = BUDGET_ANSWER.exec(budget ?? "");
-	const scale = { "": 1, k: 1_000, m: 1_000_000 }[(match?.[2] ?? "").toLowerCase() as "" | "k" | "m"];
+	const unit = (match?.[2] ?? "").toLowerCase();
+	const scale = unit === "m" ? 1_000_000 : unit === "k" ? 1_000 : 1;
 	const tokens = match ? Math.round(Number(match[1]) * scale) : 0;
 	return `${tokens > 0 ? `--budget-tokens ${tokens} ` : ""}${parts.join(". ")}`;
 }

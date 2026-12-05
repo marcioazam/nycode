@@ -1,9 +1,57 @@
 import { type GetPromptResult, mcpNamespace, type Prompt } from "@nycode/mcp";
 import type { ExtensionAPI, ExtensionCommandContext } from "../../../core/extensions/types.ts";
+import { sanitizarTextoPlano } from "../../_shared/ui/a11y.ts";
+import { errorMessage } from "../../_shared/util/values.ts";
+
+const safeLine = (text: string): string => sanitizarTextoPlano(text).replace(/[\t\n]+/g, " ");
 
 export function promptCommandNames(server: string, promptName: string): [string, string] {
 	const safePrompt = promptName.replace(/\s+/g, "-");
 	return [`${server}:${safePrompt}`, `${mcpNamespace(server)}__${safePrompt}`];
+}
+
+function tokenizePromptArgs(input: string): string[] {
+	const tokens: string[] = [];
+	let current = "";
+	let inToken = false;
+	let quote: '"' | "'" | undefined;
+	for (let i = 0; i < input.length; i++) {
+		const ch = input[i];
+		if (ch === undefined) break;
+		if (quote !== undefined) {
+			if (ch === "\\" && i + 1 < input.length) {
+				const next = input[i + 1];
+				if (next === quote || next === "\\") {
+					current += next;
+					i++;
+					continue;
+				}
+			}
+			if (ch === quote) {
+				quote = undefined;
+				continue;
+			}
+			current += ch;
+			continue;
+		}
+		if (/\s/.test(ch)) {
+			if (inToken) {
+				tokens.push(current);
+				current = "";
+				inToken = false;
+			}
+			continue;
+		}
+		if (ch === '"' || ch === "'") {
+			quote = ch;
+			inToken = true;
+			continue;
+		}
+		current += ch;
+		inToken = true;
+	}
+	if (inToken) tokens.push(current);
+	return tokens;
 }
 
 /**
@@ -14,11 +62,7 @@ export function promptCommandNames(server: string, promptName: string): [string,
 export function parsePromptCommandArgs(rawArgs: string, prompt: Prompt): Record<string, string> {
 	const trimmed = rawArgs.trim();
 	if (!trimmed) return {};
-	const tokens: string[] = [];
-	const tokenRe = /"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)'|(\S+)/g;
-	for (const match of trimmed.matchAll(tokenRe)) {
-		tokens.push(match[1] ?? match[2] ?? match[3] ?? "");
-	}
+	const tokens = tokenizePromptArgs(trimmed);
 
 	const result: Record<string, string> = {};
 	const positional: string[] = [];
@@ -34,9 +78,11 @@ export function parsePromptCommandArgs(rawArgs: string, prompt: Prompt): Record<
 	const argDefs = prompt.arguments ?? [];
 	let posIndex = 0;
 	for (const def of argDefs) {
-		if (posIndex >= positional.length) break;
-		if (!(def.name in result)) {
-			result[def.name] = positional[posIndex++]!;
+		const nextValue = positional[posIndex];
+		if (nextValue === undefined) break;
+		if (!Object.hasOwn(result, def.name)) {
+			result[def.name] = nextValue;
+			posIndex++;
 		}
 	}
 	return result;
@@ -86,7 +132,7 @@ export class McpPromptRegistry {
 				if (!this.registeredOnce.has(cmdName)) {
 					this.registeredOnce.add(cmdName);
 					nycode.registerCommand(cmdName, {
-						description: prompt.description?.trim() || `MCP prompt ${serverName}/${prompt.name}`,
+						description: safeLine(prompt.description?.trim() || `MCP prompt ${serverName}/${prompt.name}`),
 						getArgumentCompletions: (prefix: string) => {
 							const entry = this.activeByCommand.get(cmdName);
 							const argDefs = entry?.prompt.arguments ?? [];
@@ -97,35 +143,38 @@ export class McpPromptRegistry {
 								.map((arg) => ({
 									value: `${arg.name}=`,
 									label: arg.required ? `${arg.name}*` : arg.name,
-									description: arg.description,
+									...(arg.description !== undefined ? { description: safeLine(arg.description) } : {}),
 								}));
 							return items.length > 0 ? items : null;
 						},
 						handler: async (args: string, ctx: ExtensionCommandContext) => {
 							const entry = this.activeByCommand.get(cmdName);
 							if (!entry) {
-								ctx.ui.notify(`MCP prompt "/${cmdName}" is no longer available.`, "warning");
+								ctx.ui.notify(`MCP prompt "/${safeLine(cmdName)}" is no longer available.`, "warning");
 								return;
 							}
 							const parsedArgs = parsePromptCommandArgs(args, entry.prompt);
 							const missing = (entry.prompt.arguments ?? [])
 								.filter((arg) => arg.required && !parsedArgs[arg.name])
-								.map((arg) => arg.name);
+								.map((arg) => safeLine(arg.name));
 							if (missing.length > 0) {
-								ctx.ui.notify(`Missing required arguments for /${cmdName}: ${missing.join(", ")}`, "error");
+								ctx.ui.notify(
+									`Missing required arguments for /${safeLine(cmdName)}: ${missing.join(", ")}`,
+									"error",
+								);
 								return;
 							}
 							try {
 								const result = await entry.fetch(entry.prompt.name, parsedArgs);
 								const text = formatPromptMessages(result);
 								if (!text) {
-									ctx.ui.notify(`MCP prompt "/${cmdName}" returned no text.`, "info");
+									ctx.ui.notify(`MCP prompt "/${safeLine(cmdName)}" returned no text.`, "info");
 									return;
 								}
 								nycode.sendUserMessage(text);
 							} catch (err) {
 								ctx.ui.notify(
-									`MCP prompt "/${cmdName}" failed: ${err instanceof Error ? err.message : String(err)}`,
+									`MCP prompt "/${safeLine(cmdName)}" failed: ${safeLine(errorMessage(err))}`,
 									"error",
 								);
 							}
@@ -156,10 +205,7 @@ export class McpPromptRegistry {
 	}
 
 	private tryUnregister(nycode: ExtensionAPI, name: string): void {
-		const ext = nycode as unknown as { unregisterCommand?: (cmd: string) => void };
-		if (typeof ext.unregisterCommand === "function") {
-			ext.unregisterCommand(name);
-			this.registeredOnce.delete(name);
-		}
+		nycode.unregisterCommand(name);
+		this.registeredOnce.delete(name);
 	}
 }

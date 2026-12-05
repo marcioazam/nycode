@@ -179,7 +179,8 @@ the two without parsing payloads (decision "Relay flow control per origin").
   its hold, every `result` and `error` by its call is checked against the relay's table: the hold (the call's hold)
   must be relayed over the link the answer came from; otherwise it is dropped (Q1: also an answer crossing a release).
   A `bound` or `state` left with some entries is forwarded with those; left with none, it is acknowledged to that link
-  at once (its window would otherwise lose the slot). A message for an origin from a link the origin relayed nothing
+  at once, or right after the ack of the last earlier message of that link still in flight downstream (acks answer
+  in order; its window would otherwise lose the slot). A message for an origin from a link the origin relayed nothing
   to is ignored whole. Cost: one table lookup per entry, a copy of the entry list only when one is dropped.
 - **Upstream drop:** the relay sends `loading { hold }` downstream for every relayed hold on the dropped link, fails
   their relayed calls in flight with `unavailable` (never resent), re-resolves (section 2) and holds again upstream
@@ -298,47 +299,47 @@ Routes and resolve:
 
 Principals and relays:
 
-9. A tab sends `principal: { kind: "owner" }` on its hold: ignored (child link); the hold acts as the tab's principal.
-10. A guest's handler on the server `ctx.get`s a worker type: the worker sees the guest (principal and incarnation).
-11. A worker's handler serving a guest gets a server type: the server sees the worker (upward boundary).
-12. The upstream link drops with relayed holds: `loading` downstream, relayed calls in flight `unavailable`,
+1. A tab sends `principal: { kind: "owner" }` on its hold: ignored (child link); the hold acts as the tab's principal.
+2. A guest's handler on the server `ctx.get`s a worker type: the worker sees the guest (principal and incarnation).
+3. A worker's handler serving a guest gets a server type: the server sees the worker (upward boundary).
+4. The upstream link drops with relayed holds: `loading` downstream, relayed calls in flight `unavailable`,
     re-resolve, re-hold with the same id and origin, the new `bound` forwarded; acks for messages of the dropped link
     still in flight downstream go nowhere.
-13. A tab call that crossed the `loading` notice reaches the relay while upstream is down: `unavailable`.
-14. A tab releases a hold whose upstream hold is not sent yet: dropped; already sent: released upstream; messages
+5. A tab call that crossed the `loading` notice reaches the relay while upstream is down: `unavailable`.
+6. A tab releases a hold whose upstream hold is not sent yet: dropped; already sent: released upstream; messages
     crossing it are forwarded and ignored by the tab (Q1).
-15. The tab link closes: one `closed { origin }` to each upstream link it relayed to (no `release` or `cancel`); the
+7. The tab link closes: one `closed { origin }` to each upstream link it relayed to (no `release` or `cancel`); the
     worker releases the origin's holds and aborts its calls; its messages crossing the `closed` are dropped at the
     relay (the origin is gone).
-16. `gone` from upstream: forwarded, the relayed hold forgotten.
-17. Holds of two tabs on one worker: two origins, so never one message; each tab's messages are atomic for it.
+8. `gone` from upstream: forwarded, the relayed hold forgotten.
+9. Holds of two tabs on one worker: two origins, so never one message; each tab's messages are atomic for it.
 
 Flow control:
 
-18. An `ack` crossing a `release` or a close, or crossing nothing in flight: acks count messages per origin; one
+ 1. An `ack` crossing a `release` or a close, or crossing nothing in flight: acks count messages per origin; one
     with nothing in flight is ignored.
-19. Two workers' messages for one tab interleave at the relay: the senders FIFO returns each `ack` to its worker.
-20. A first `bound` from a worker while the tab is slow: forwarded at once (the worker's window for the tab origin
+ 2. Two workers' messages for one tab interleave at the relay: the senders FIFO returns each `ack` to its worker.
+ 3. A first `bound` from a worker while the tab is slow: forwarded at once (the worker's window for the tab origin
     has room for it, or the binding waits there).
-21. A commit touches A and B of one tab on one worker while the tab is slow: one entry each in the worker's next
+ 4. A commit touches A and B of one tab on one worker while the tab is slow: one entry each in the worker's next
     message for the tab origin, never split.
-22. A worker answers for a hold (or a call) of the same origin relayed over another worker's link, or for one the tab
+ 5. A worker answers for a hold (or a call) of the same origin relayed over another worker's link, or for one the tab
     released: the entry, notice or reply is dropped; a `bound`/`state` left empty is acknowledged to it at once. A
     link the origin relayed nothing to: its message is ignored whole.
-23. The pending queue overflows while the window is full: the next message carries `[["r", value]]` for that member.
-24. A failed member, a constant and an empty variant in a first binding: carried in the `bound` (values, failed list).
-25. More than N calls: the excess waits in the caller's call queue; a relay forwards at once, so a worker counts at
+ 6. The pending queue overflows while the window is full: the next message carries `[["r", value]]` for that member.
+ 7. A failed member, a constant and an empty variant in a first binding: carried in the `bound` (values, failed list).
+ 8. More than N calls: the excess waits in the caller's call queue; a relay forwards at once, so a worker counts at
     most N per origin; one more is a protocol error.
-26. A call queued across a rebind with another variant: rejected `unavailable`.
+ 9. A call queued across a rebind with another variant: rejected `unavailable`.
 
 Links and heartbeat:
 
-27. IPC: the child exits during `send`, or `disconnect` races a message in flight: the link closes once.
-28. WebSocket: a frame above `maxPayload` closes the connection (1009): references go `loading`.
-29. A WebSocket still connecting: `hello` and early messages are buffered until `open`.
-30. A peer that never sends `hello`: closed after 30 s. A busy link sends no pings. Two sides pinging at once: both
+ 1. IPC: the child exits during `send`, or `disconnect` races a message in flight: the link closes once.
+ 2. WebSocket: a frame above `maxPayload` closes the connection (1009): references go `loading`.
+ 3. A WebSocket still connecting: `hello` and early messages are buffered until `open`.
+ 4. A peer that never sends `hello`: closed after 30 s. A busy link sends no pings. Two sides pinging at once: both
     answer.
-31. A peer stalled by a synchronous handler for over 30 s is closed (documented: handlers must not block the event
+ 5. A peer stalled by a synchronous handler for over 30 s is closed (documented: handlers must not block the event
     loop that long).
 
 ## Cost per hop

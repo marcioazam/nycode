@@ -1,6 +1,12 @@
-import { type OpenRouterModel, openRouterCost, openRouterImageCost } from "../../src/providers/openrouter-api.ts";
-import type { ClassifierModel, ImageModel, Model, ThinkingLevel, ThinkingLevelMap } from "../../src/types.ts";
+import type { ThinkingLevel, ThinkingLevelMap } from "../../src/providers/models/model-schema.ts";
+import {
+	type OpenRouterModel,
+	openRouterCost,
+	openRouterImageCost,
+} from "../../src/providers/models/openrouter-api.ts";
+import type { ClassifierModel, ImageModel, Model } from "../../src/types/model-types.ts";
 import { getEffortThinkingLevelMap } from "../reasoning.ts";
+import { fetchJson } from "./fetch-json.ts";
 
 const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
 
@@ -134,9 +140,10 @@ export function buildOpenRouterCatalog(
 }
 
 async function fetchOpenRouterList(query: string): Promise<OpenRouterModelListItem[]> {
-	const response = await fetch(`${OPENROUTER_MODELS_URL}${query}`);
-	if (!response.ok) throw new Error(`OpenRouter API returned ${response.status}`);
-	const data = (await response.json()) as { data?: OpenRouterModelListItem[] };
+	const data = await fetchJson<{ data?: OpenRouterModelListItem[] }>(
+		`${OPENROUTER_MODELS_URL}${query}`,
+		"OpenRouter API",
+	);
 	return data.data ?? [];
 }
 

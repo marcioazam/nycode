@@ -13,15 +13,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { sharedSlot } from "../../extensions/_shared/seams/shared-slot.ts";
-import { waitForChildProcess } from "../../utils/child-process.ts";
+import { waitForChildProcess } from "../../process/child-process.ts";
 import {
 	getShellConfig,
 	getShellEnv,
 	killProcessTree,
 	trackDetachedChildPid,
 	untrackDetachedChildPid,
-} from "../../utils/shell.ts";
-import type { BashOperations } from "../tools/bash.ts";
+} from "../../process/shell.ts";
+import type { BashOperations } from "../tools/shell/bash.ts";
 import {
 	isCommandExcluded,
 	type ResolvedSandboxConfig,
@@ -56,15 +56,15 @@ export interface SandboxStatus {
 	enabled: boolean;
 	active: boolean;
 	backend: SandboxBackendKind;
-	unavailableReason?: string;
+	unavailableReason?: string | undefined;
 	failIfUnavailable: boolean;
 	allowUnsandboxedCommands: boolean;
 	locks: SandboxLocks;
 	config: SandboxConfig;
-	proxyEndpoint?: EgressProxyEndpoint;
-	caCertPath?: string;
+	proxyEndpoint?: EgressProxyEndpoint | undefined;
+	caCertPath?: string | undefined;
 	violationCount: number;
-	lastViolation?: SandboxViolation;
+	lastViolation?: SandboxViolation | undefined;
 	diagnostics: string[];
 }
 
@@ -74,7 +74,7 @@ export interface PreparedSpawn {
 	args: string[];
 	cwd: string;
 	env: NodeJS.ProcessEnv;
-	seccompFilterPath?: string;
+	seccompFilterPath?: string | undefined;
 }
 
 export interface PrepareSpawnOptions {
@@ -209,6 +209,11 @@ export class SandboxRuntime {
 		this.startPromise = this.doStart();
 		try {
 			await this.startPromise;
+		} catch (error) {
+			// A partial start holds a run directory (masked credential files included) and maybe a proxy: a retry would
+			// make another run directory and the exit hook only knows the last one.
+			await this.teardown();
+			throw error;
 		} finally {
 			this.startPromise = undefined;
 		}
@@ -560,6 +565,17 @@ export class SandboxRuntime {
 	}
 
 	async dispose(): Promise<void> {
+		// A start in flight would otherwise set a listening proxy after this teardown and leak it.
+		const starting = this.startPromise;
+		if (starting) await starting.catch(() => {});
+		await this.teardown();
+		if (sandboxRuntimeSlot.get() === this) {
+			sandboxRuntimeSlot.set(undefined);
+		}
+	}
+
+	/** Release what a start made: the proxy, the exit hook and the run directory. */
+	private async teardown(): Promise<void> {
 		if (this.proxy) {
 			const proxy = this.proxy;
 			this.proxy = undefined;
@@ -575,8 +591,5 @@ export class SandboxRuntime {
 		this.maskedFiles = [];
 		this.seccompFilterPath = undefined;
 		this.started = false;
-		if (sandboxRuntimeSlot.get() === this) {
-			sandboxRuntimeSlot.set(undefined);
-		}
 	}
 }

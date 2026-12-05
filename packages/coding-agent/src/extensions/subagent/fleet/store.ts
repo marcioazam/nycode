@@ -7,7 +7,9 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { sharedSlot } from "../../_shared/seams/shared-slot.ts";
 import { subagentDepth } from "../nesting/index.ts";
+import { categorizeStop } from "../respawn/index.ts";
 import {
 	FLEET_ENV,
 	type InboxAck,
@@ -18,11 +20,9 @@ import {
 } from "./types.ts";
 
 export const RUN_ID_RE = /^[a-z]{2}-[0-9a-f]{8}$/;
-const DIR_SLOT = Symbol.for("nycode.fleet.dir");
+const dirSlot = sharedSlot<string>("fleet.dir");
 const TRANSCRIPT_CAP = 4 * 1024 * 1024;
 const TRUNCATED_NOTE = "[transcript truncated at 4 MB]";
-
-const slot = globalThis as Record<symbol, unknown>;
 
 export const fleetRoot = (): string => path.join(os.tmpdir(), `nycode-fleet-${process.getuid?.() ?? "u"}`);
 
@@ -42,14 +42,14 @@ export function checkRootSafe(root: string): boolean {
 /** Undefined disables the fleet (unsafe root or any error): session_start must never throw. */
 export function ensureFleetDir(): string | undefined {
 	try {
-		const existing = slot[DIR_SLOT] as string | undefined;
+		const existing = dirSlot.get();
 		if (existing) return existing;
 		const root = fleetRoot();
 		fs.mkdirSync(root, { recursive: true, mode: 0o700 });
 		if (!checkRootSafe(root)) return undefined;
 		const dir = path.join(root, `${process.pid}-${randomUUID().slice(0, 8)}`);
 		fs.mkdirSync(dir, { mode: 0o700 });
-		slot[DIR_SLOT] = dir;
+		dirSlot.set(dir);
 		return dir;
 	} catch {
 		return undefined;
@@ -58,7 +58,7 @@ export function ensureFleetDir(): string | undefined {
 
 /** Depth 0 ignores an inherited NYCODE_FLEET_DIR: a Nycode launched from a bash tool must not join its parent's fleet. */
 export function currentFleetDir(): string | undefined {
-	if (subagentDepth() === 0) return slot[DIR_SLOT] as string | undefined;
+	if (subagentDepth() === 0) return dirSlot.get();
 	const dir = process.env[FLEET_ENV.dir];
 	return dir && path.isAbsolute(dir) && path.dirname(dir) === fleetRoot() ? dir : undefined;
 }
@@ -74,13 +74,13 @@ export function pidAlive(pid: number): boolean {
 		process.kill(pid, 0);
 		return true;
 	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "EPERM";
+		return typeof error === "object" && error !== null && "code" in error && error.code === "EPERM";
 	}
 }
 
 export function sweepOrphanFleetDirs(): void {
 	const root = fleetRoot();
-	const own = slot[DIR_SLOT] as string | undefined;
+	const own = dirSlot.get();
 	// Only a process that created its own dir (root checked safe) sweeps: never a root someone else planted.
 	if (!own) return;
 	let names: string[];
@@ -102,9 +102,13 @@ export function sweepOrphanFleetDirs(): void {
 }
 
 export function removeFleetDir(): void {
-	const dir = slot[DIR_SLOT] as string | undefined;
-	slot[DIR_SLOT] = undefined;
+	const dir = dirSlot.get();
+	dirSlot.set(undefined);
 	if (!dir) return;
+	const prefix = `${dir}${path.sep}`;
+	for (const key of transcriptBytes.keys()) {
+		if (key.startsWith(prefix)) transcriptBytes.delete(key);
+	}
 	try {
 		fs.rmSync(dir, { recursive: true });
 	} catch {
@@ -112,8 +116,23 @@ export function removeFleetDir(): void {
 	}
 }
 
+const RE_TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
+
+/** W3C trace id of this process's trace (mirrors span-trail's strict parsing; zero ids are invalid). */
+function envTraceId(): string | undefined {
+	const traceId = RE_TRACEPARENT.exec(process.env.TRACEPARENT ?? "")?.[1];
+	return traceId !== undefined && !/^0+$/.test(traceId) ? traceId : undefined;
+}
+
 export function writeRecord(dir: string, rec: RunRecord): void {
 	if (!validRunId(rec.id)) return;
+	// G6: the record is the fleet's funnel, so the enrichment lives here and covers foreground,
+	// background and resumed runs alike. Stamped once: a rewrite never reclassifies or re-traces.
+	if (rec.stopCategory === undefined && rec.state !== "running") rec.stopCategory = categorizeStop(rec);
+	if (rec.traceId === undefined) {
+		const traceId = envTraceId();
+		if (traceId !== undefined) rec.traceId = traceId;
+	}
 	const final = path.join(dir, `${rec.id}.json`);
 	const tmp = `${final}.tmp-${process.pid}`;
 	try {
@@ -134,11 +153,13 @@ export function readRecord(dir: string, id: string): RunRecord | undefined {
 }
 
 function mapOrphan(raw: unknown): RunRecord | undefined {
-	const rec = raw as RunRecord | null;
-	if (!rec || typeof rec !== "object" || rec.v !== 1 || !validRunId(rec.id)) return undefined;
-	if (rec.state === "running" && !(typeof rec.ownerPid === "number" && pidAlive(rec.ownerPid)))
-		return { ...rec, state: "failed", error: "orphaned" };
-	return rec;
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+	const rec = raw as Partial<RunRecord>;
+	if (rec.v !== 1 || !validRunId(rec.id)) return undefined;
+	const full = rec as RunRecord;
+	if (full.state === "running" && !(typeof full.ownerPid === "number" && pidAlive(full.ownerPid)))
+		return { ...full, state: "failed", error: "orphaned" };
+	return full;
 }
 
 export function readRecords(dir: string): RunRecord[] {
@@ -171,7 +192,7 @@ export function appendJsonl(file: string, obj: unknown): void {
 
 /** Reads whole lines in [from, from+maxBytes); `next` advances only past a newline, so a half-written line is retried. */
 export function readJsonl<T>(file: string, from: number, maxBytes = 1024 * 1024): { items: T[]; next: number } {
-	const empty = { items: [] as T[], next: from };
+	const empty: { items: T[]; next: number } = { items: [], next: from };
 	let fd: number | undefined;
 	try {
 		fd = fs.openSync(file, "r");

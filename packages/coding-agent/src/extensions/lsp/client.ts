@@ -1,5 +1,5 @@
 // The LSP client: one language server process per server and root, its documents, and the requests the tools send.
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 import type { MessageConnection } from "vscode-jsonrpc";
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node.js";
@@ -19,6 +19,7 @@ import {
 	ReferencesRequest,
 	type ServerCapabilities,
 } from "vscode-languageserver-protocol";
+import { spawnProcess } from "../../process/child-process.ts";
 import { filePathToUri } from "./_shared/paths.ts";
 import { isExecutableAvailable } from "./_shared/runner.ts";
 import type { LspServerConfig, ResolvedCommand } from "./_shared/types.ts";
@@ -39,13 +40,27 @@ export interface OpenDocument {
 	text: string;
 }
 
-export function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+export function withTimeout<T>(
+	promise: Promise<T>,
+	timeoutMs: number,
+	label: string,
+	signal?: AbortSignal,
+): Promise<T> {
+	// Prevent unhandled rejections if the underlying request rejects after timeout/abort wins the race.
+	promise.catch(() => {});
+	if (signal?.aborted) return Promise.reject(new Error("aborted"));
 	let timeout: NodeJS.Timeout | undefined;
+	let onAbort: (() => void) | undefined;
 	const timeoutPromise = new Promise<never>((_resolve, reject) => {
 		timeout = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+		if (signal) {
+			onAbort = () => reject(new Error("aborted"));
+			signal.addEventListener("abort", onAbort, { once: true });
+		}
 	});
 	return Promise.race([promise, timeoutPromise]).finally(() => {
 		if (timeout) clearTimeout(timeout);
+		if (signal && onAbort) signal.removeEventListener("abort", onAbort);
 	});
 }
 
@@ -168,20 +183,31 @@ export class LspClient {
 	}
 
 	private async start(signal?: AbortSignal): Promise<void> {
+		if (signal?.aborted) throw new Error("aborted");
 		if (!isExecutableAvailable(this.command.bin)) {
 			this.unavailableReason = `${this.server.id}: LSP binary not found: ${this.command.bin}`;
 			throw new Error(this.unavailableReason);
 		}
 
 		try {
-			const child = spawn(this.command.bin, this.command.args, {
+			// spawnProcess is cross-spawn on Windows: npm-installed servers are .cmd shims, which libuv
+			// cannot start (EINVAL without a shell since CVE-2024-27980).
+			const child = spawnProcess(this.command.bin, this.command.args, {
 				cwd: this.command.cwd,
 				env: this.command.env ? { ...process.env, ...this.command.env } : process.env,
 				shell: false,
 				stdio: ["pipe", "pipe", "pipe"],
+				windowsHide: true,
 			});
 
 			this.process = child;
+			child.on("error", (error) => {
+				this.initialized = false;
+				this.capabilities = undefined;
+				this.unavailableReason = `${this.server.id}: LSP spawn error: ${error.message}`;
+				this.connection?.dispose();
+				this.connection = undefined;
+			});
 			child.stderr.on("data", (chunk: Buffer) => {
 				this.stderrTail = `${this.stderrTail}${chunk.toString()}`.slice(-4000);
 			});
@@ -205,6 +231,7 @@ export class LspClient {
 				connection.sendRequest(InitializeRequest.method, this.initializeParams()),
 				this.server.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS,
 				`${this.server.id} initialize`,
+				signal,
 			)) as InitializeResult;
 			this.capabilities = initializeResult.capabilities;
 
@@ -257,13 +284,15 @@ export class LspClient {
 	}
 
 	private registerHandlers(connection: MessageConnection): void {
-		connection.onNotification(
-			PublishDiagnosticsNotification.method,
-			(params: { uri: string; diagnostics: Diagnostic[]; version?: number }) => {
-				this.diagnostics.set(this.server.id, this.root, params.uri, params.diagnostics, params.version);
-			},
-		);
+		connection.onNotification(PublishDiagnosticsNotification.method, (params: unknown) => {
+			if (!params || typeof params !== "object") return;
+			const record = params as { uri?: unknown; diagnostics?: unknown; version?: unknown };
+			if (typeof record.uri !== "string" || !Array.isArray(record.diagnostics)) return;
+			const version = typeof record.version === "number" ? record.version : undefined;
+			this.diagnostics.set(this.server.id, this.root, record.uri, record.diagnostics as Diagnostic[], version);
+		});
 
+		// vscode-jsonrpc MessageConnection overloads require typed RequestType; bridge untyped string handlers at wire boundary.
 		const anyConnection = connection as unknown as {
 			onRequest(method: string, handler: (params: unknown) => unknown): void;
 			onNotification(method: string, handler: (params: unknown) => void): void;

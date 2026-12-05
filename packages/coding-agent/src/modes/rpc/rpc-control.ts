@@ -14,8 +14,7 @@ import type {
 	BeforeToolCallResult,
 } from "@nycode/agent-core";
 import { getAgentDir } from "../../config.ts";
-import type { AgentSession } from "../../core/agent-session.ts";
-import { estimateTokens } from "../../core/compaction/index.ts";
+import type { AgentSession } from "../../core/agent-session/agent-session.ts";
 import { isBypassDisabledByPolicy, isBypassOn, setBypassState } from "../../core/permissions/bypass-state.ts";
 import { isProjectApprovedSilently } from "../../extensions/_shared/project/project-approval.ts";
 import { getRewindFilesHandler, type RewindFilesResult } from "../../extensions/_shared/seams/rewind-files.ts";
@@ -43,6 +42,7 @@ import type {
 	RpcSlashCommand,
 	RpcStopTaskResult,
 } from "./rpc-types.ts";
+import { parseControlResponsePayload } from "./server/control-response.ts";
 
 const DEFAULT_CONTROL_TIMEOUT_MS = 30_000;
 
@@ -70,8 +70,8 @@ interface PendingControlRequest {
 const originalHooksBySession = new WeakMap<
 	object,
 	{
-		beforeToolCall?: AgentSession["agent"]["beforeToolCall"];
-		afterToolCall?: AgentSession["agent"]["afterToolCall"];
+		beforeToolCall?: AgentSession["agent"]["beforeToolCall"] | undefined;
+		afterToolCall?: AgentSession["agent"]["afterToolCall"] | undefined;
 	}
 >();
 
@@ -108,16 +108,12 @@ function matchesHook(matcher: string | undefined, toolName: string | undefined):
 	}
 }
 
-function estimateTextTokens(text: string): number {
-	return text.length > 0 ? Math.ceil(text.length / 4) : 0;
-}
-
 export function collectSlashCommands(session: AgentSession): RpcSlashCommand[] {
 	const commands: RpcSlashCommand[] = [];
 	for (const command of session.extensionRunner?.getRegisteredCommands?.() ?? []) {
 		commands.push({
 			name: command.invocationName,
-			description: command.description,
+			...(command.description !== undefined ? { description: command.description } : {}),
 			source: "extension",
 			sourceInfo: command.sourceInfo,
 		});
@@ -172,7 +168,7 @@ export class RpcControlPlane {
 			],
 			hookOnFailureSupported: true,
 			sessionId: session.sessionId ?? "",
-			model: session.model,
+			...(session.model !== undefined ? { model: session.model } : {}),
 			commands: collectSlashCommands(session),
 			activeTools: session.getActiveToolNames?.() ?? [],
 		};
@@ -181,7 +177,8 @@ export class RpcControlPlane {
 	/** Send a control_request to the host and await its control_response (fail-closed on timeout/abort). */
 	sendControlRequest(
 		request: RpcControlRequestPayload,
-		options?: { timeoutMs?: number; signal?: AbortSignal },
+		// Callers forward values that may be undefined; both are read with `?.` and `??`.
+		options?: { timeoutMs?: number | undefined; signal?: AbortSignal | undefined },
 	): Promise<RpcControlResponsePayload> {
 		if (options?.signal?.aborted) {
 			return Promise.resolve({ kind: "error", error: "Control request aborted" });
@@ -229,7 +226,7 @@ export class RpcControlPlane {
 	handleControlResponse(response: RpcControlResponse): boolean {
 		const entry = this.pending.get(response.request_id);
 		if (!entry) return false;
-		entry.resolve(response.response);
+		entry.resolve(parseControlResponsePayload(response.response));
 		return true;
 	}
 
@@ -469,7 +466,8 @@ export class RpcControlPlane {
 			dontask: "dontAsk",
 			"dont-ask": "dontAsk",
 		};
-		const resolvedMode = fallbackModes[normalized];
+		// Own keys only: "constructor" or "__proto__" from the wire would otherwise resolve to an Object member.
+		const resolvedMode = Object.hasOwn(fallbackModes, normalized) ? fallbackModes[normalized] : undefined;
 		if (!resolvedMode) {
 			throw new Error(
 				`Unknown permission mode "${mode}". Use default, acceptEdits, plan, dontAsk, or bypassPermissions.`,
@@ -494,7 +492,7 @@ export class RpcControlPlane {
 		if (!handler) {
 			throw new Error("File checkpointing is not available");
 		}
-		const result = await handler(targetId, { dryRun });
+		const result = await handler(targetId, dryRun === undefined ? {} : { dryRun });
 		if (!result.canRewind) {
 			throw new Error(result.error ?? `No checkpoint found for entry: ${targetId}`);
 		}
@@ -586,62 +584,6 @@ export class RpcControlPlane {
 	}
 
 	getContextUsage(session: AgentSession): RpcContextUsageBreakdown | null {
-		const withBreakdown = session as AgentSession & {
-			getContextUsageBreakdown?: () => RpcContextUsageBreakdown | undefined;
-		};
-		if (typeof withBreakdown.getContextUsageBreakdown === "function") {
-			return withBreakdown.getContextUsageBreakdown() ?? null;
-		}
-		const usage = session.getContextUsage?.();
-		const maxTokens = usage?.contextWindow ?? session.model?.contextWindow ?? 0;
-		if (maxTokens <= 0) {
-			return null;
-		}
-		const systemTokens = estimateTextTokens(session.systemPrompt ?? "");
-		const tools = session.getAllTools?.() ?? [];
-		const toolsTokens = tools.reduce(
-			(sum, tool) => sum + estimateTextTokens(tool.name) + estimateTextTokens(tool.description ?? ""),
-			0,
-		);
-		const skills = session.resourceLoader?.getSkills?.().skills ?? [];
-		const skillsTokens = skills.reduce(
-			(sum, skill) => sum + estimateTextTokens(skill.name) + estimateTextTokens(skill.description ?? ""),
-			0,
-		);
-		const contextFiles = session.resourceLoader?.getAgentsFiles?.().agentsFiles ?? [];
-		const projectContextTokens = contextFiles.reduce((sum, file) => sum + estimateTextTokens(file.content), 0);
-
-		let messagesTokens = 0;
-		let toolResultsTokens = 0;
-		const projection = session.sessionManager?.buildSessionProjection?.();
-		for (const msg of projection?.messages ?? session.messages ?? []) {
-			const est = estimateTokens(msg);
-			if (msg.role === "toolResult") {
-				toolResultsTokens += est;
-			} else {
-				messagesTokens += est;
-			}
-		}
-
-		const autoCompactEnabled = session.autoCompactionEnabled ?? false;
-		const reserveTokens = session.settingsManager?.getCompactionSettings?.().reserveTokens;
-		const autoCompactThreshold =
-			autoCompactEnabled && typeof reserveTokens === "number" ? Math.max(0, maxTokens - reserveTokens) : null;
-
-		return {
-			totalTokens: usage?.tokens ?? null,
-			maxTokens,
-			percentage: usage?.percent ?? null,
-			categories: {
-				system: systemTokens,
-				tools: toolsTokens,
-				projectContext: projectContextTokens,
-				skills: skillsTokens,
-				messages: messagesTokens,
-				toolResults: toolResultsTokens,
-			},
-			autoCompactThreshold,
-			autoCompactEnabled,
-		};
+		return session.getContextUsageBreakdown() ?? null;
 	}
 }

@@ -1,6 +1,7 @@
 import { type CoercingValidator, compile } from "@nycode/schema";
 import { formats } from "@nycode/schema/formats";
-import type { Tool, ToolCall } from "../types.ts";
+import type { ToolCall } from "../types/messages.ts";
+import type { Tool } from "../types/tools-and-context.ts";
 
 // One compiled validator per schema object: tool schemas are long-lived, so the WeakMap drops entries with their tools.
 const validatorCache = new WeakMap<object, CoercingValidator>();
@@ -31,7 +32,8 @@ function formatValidationPath(pointer: string): string {
  * Finds a tool by name and validates the tool call arguments against its JSON Schema
  * @param tools Array of tool definitions
  * @param toolCall The tool call from the LLM
- * @returns The validated arguments
+ * @returns The validated arguments, typed `any`: a tool's parameter schema is known only at run time and callers
+ * (`@nycode/agent`, `@nycode/durable`) type the arguments themselves
  * @throws Error if tool is not found or validation fails
  */
 export function validateToolCall(tools: Tool[], toolCall: ToolCall): any {
@@ -48,7 +50,7 @@ export function validateToolCall(tools: Tool[], toolCall: ToolCall): any {
  * value for an array, or `null` for an omitted optional property.
  * @param tool The tool definition with its JSON Schema
  * @param toolCall The tool call from the LLM
- * @returns The validated (and potentially coerced) arguments
+ * @returns The validated (and potentially coerced) arguments, typed `any` for the reason given on `validateToolCall`
  * @throws Error with formatted message if validation fails
  */
 export function validateToolArguments(tool: Tool, toolCall: ToolCall): any {

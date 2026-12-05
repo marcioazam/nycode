@@ -1,11 +1,14 @@
 /** /plugin e /plugins: gerencia pacotes (settings.packages) e plugins de marketplace via `core/plugins/cli.ts`. */
-import type { ExtensionAPI, ExtensionCommandContext } from "../../../../core/extensions/types.ts";
+import type { ExtensionCommandContext } from "../../../../core/extensions/types.ts";
 import { runPluginCli } from "../../../../core/plugins/cli.ts";
 import { type Opener, readSettings, realOpener, removePackage } from "./store.ts";
 
-type Ctx = Pick<ExtensionCommandContext, "ui" | "cwd">;
-const label = (p: unknown): string =>
-	typeof p === "string" ? p : String((p as { source?: unknown } | null)?.source ?? "?");
+export type PluginContext = Pick<ExtensionCommandContext, "ui" | "cwd">;
+const label = (p: unknown): string => {
+	if (typeof p === "string") return p;
+	const source: unknown = p && typeof p === "object" ? Reflect.get(p, "source") : undefined;
+	return String(source ?? "?");
+};
 
 const MARKETPLACE_SUBCOMMANDS = new Set([
 	"install",
@@ -17,7 +20,7 @@ const MARKETPLACE_SUBCOMMANDS = new Set([
 	"configure",
 ]);
 
-export async function pluginCommand(args: string, ctx: Ctx, open: Opener = realOpener): Promise<void> {
+export async function pluginCommand(args: string, ctx: PluginContext, open: Opener = realOpener): Promise<void> {
 	const tokens = args.trim().split(/\s+/).filter(Boolean);
 	const [sub = "list", ...rest] = tokens;
 
@@ -36,11 +39,12 @@ export async function pluginCommand(args: string, ctx: Ctx, open: Opener = realO
 		return ctx.ui.notify(combined, "info");
 	}
 
-	if (sub === "remove" && rest.length === 1) {
-		const r = await removePackage(open, ctx.cwd, rest[0]!);
+	const target = rest[0];
+	if (sub === "remove" && rest.length === 1 && target !== undefined) {
+		const r = await removePackage(open, ctx.cwd, target);
 		if (!r.ok) return ctx.ui.notify(r.error, "error");
 		return ctx.ui.notify(
-			r.removed ? `Removido de settings: ${rest[0]}. Rode /reload.` : `Pacote "${rest[0]}" não está em settings.`,
+			r.removed ? `Removido de settings: ${target}. Rode /reload.` : `Pacote "${target}" não está em settings.`,
 			r.removed ? "info" : "warning",
 		);
 	}
@@ -66,7 +70,14 @@ export async function pluginCommand(args: string, ctx: Ctx, open: Opener = realO
 	);
 }
 
-export function registerPlugin(nycode: ExtensionAPI, open?: Opener): void {
+export interface PluginRegisterAPI {
+	registerCommand(
+		name: string,
+		options: { description?: string; handler: (args: string, ctx: PluginContext) => Promise<void> },
+	): void;
+}
+
+export function registerPlugin(nycode: PluginRegisterAPI, open?: Opener): void {
 	for (const n of ["plugin", "plugins"])
 		nycode.registerCommand(n, {
 			description:

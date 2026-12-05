@@ -76,7 +76,7 @@ export function normalizeToolName(name: string): string {
 	const lower = name.trim().toLowerCase();
 	const scope = lower.indexOf("(");
 	const base = (scope === -1 ? lower : lower.slice(0, scope)).trim();
-	return CLAUDE_TOOL_MAP[base] ?? base;
+	return (Object.hasOwn(CLAUDE_TOOL_MAP, base) ? CLAUDE_TOOL_MAP[base] : undefined) ?? base;
 }
 
 /**
@@ -193,9 +193,10 @@ function addGrantEntry(acc: GrantAccumulator, item: string): void {
 	if (!name) return;
 	if (!acc.tools.includes(name)) acc.tools.push(name);
 	const open = entry.indexOf("(");
+	const pathTools = Object.hasOwn(PATH_RULE_TOOLS, name) ? PATH_RULE_TOOLS[name] : undefined;
 	if (open === -1) {
 		if (isArgRuleTool(name)) acc.argUnscoped.add(name);
-		for (const tool of PATH_RULE_TOOLS[name] ?? []) acc.pathUnscoped.add(tool);
+		for (const tool of pathTools ?? []) acc.pathUnscoped.add(tool);
 		return;
 	}
 	acc.scopedEntries.push(entry);
@@ -204,7 +205,7 @@ function addGrantEntry(acc: GrantAccumulator, item: string): void {
 	// the unscoped grant it explicitly is not: it is recorded so the tool stays
 	// restricted, and the matchers treat an empty rule as matching no input.
 	if (isArgRuleTool(name)) acc.argScopes[name].push(scope);
-	for (const tool of PATH_RULE_TOOLS[name] ?? []) acc.pathScopes[tool].push(scope);
+	for (const tool of pathTools ?? []) acc.pathScopes[tool].push(scope);
 }
 
 /** The per-tool path rules from a scan: a tool with any unscoped grant is omitted
@@ -238,14 +239,19 @@ export function parseToolGrants(raw: unknown): ToolGrants | undefined {
 	if (items === undefined) return undefined;
 	const acc = createGrantAccumulator();
 	for (const item of items) addGrantEntry(acc, item);
+	const bashRules = argRules(acc, "bash");
+	const domainRules = argRules(acc, "web_fetch");
+	const agentRules = argRules(acc, "subagent");
+	const skillRules = argRules(acc, "slash_command");
+	const pathRules = buildPathRules(acc);
 	return {
 		tools: acc.tools,
 		scopedEntries: acc.scopedEntries,
-		bashRules: argRules(acc, "bash"),
-		domainRules: argRules(acc, "web_fetch"),
-		agentRules: argRules(acc, "subagent"),
-		skillRules: argRules(acc, "slash_command"),
-		pathRules: buildPathRules(acc),
+		...(bashRules !== undefined ? { bashRules } : {}),
+		...(domainRules !== undefined ? { domainRules } : {}),
+		...(agentRules !== undefined ? { agentRules } : {}),
+		...(skillRules !== undefined ? { skillRules } : {}),
+		...(pathRules !== undefined ? { pathRules } : {}),
 	};
 }
 
@@ -302,23 +308,30 @@ export function parseCommandFile(content: string): ParsedCommand {
 	const grants = parseToolGrants(frontmatter["allowed-tools"]);
 	const shell = text(frontmatter.shell).toLowerCase();
 	const effort = text(frontmatter.effort).toLowerCase();
+	const argumentHint = hint(frontmatter["argument-hint"]) || undefined;
+	const argumentNames = parseArgumentNames(frontmatter.arguments);
+	// A scope on a disallow entry only denies more than asked, so the drop is safe.
+	const disallowedTools = parseToolGrants(frontmatter["disallowed-tools"])?.tools;
+	const resolvedShell = SHELLS.has(shell) ? shell : undefined;
+	const model = text(frontmatter.model) || undefined;
+	// An unrecognized effort is dropped rather than passed to setThinkingLevel.
+	const resolvedEffort = THINKING_LEVELS.has(effort) ? effort : undefined;
+	const whenToUse = text(frontmatter.when_to_use) || undefined;
 	return {
 		description: text(frontmatter.description) || firstLine.slice(0, 60),
-		argumentHint: hint(frontmatter["argument-hint"]) || undefined,
-		allowedTools: grants?.tools,
-		bashRules: grants?.bashRules,
-		domainRules: grants?.domainRules,
-		agentRules: grants?.agentRules,
-		skillRules: grants?.skillRules,
-		pathRules: grants?.pathRules,
-		argumentNames: parseArgumentNames(frontmatter.arguments),
-		// A scope on a disallow entry only denies more than asked, so the drop is safe.
-		disallowedTools: parseToolGrants(frontmatter["disallowed-tools"])?.tools,
-		shell: SHELLS.has(shell) ? shell : undefined,
-		model: text(frontmatter.model) || undefined,
-		// An unrecognized effort is dropped rather than passed to setThinkingLevel.
-		effort: THINKING_LEVELS.has(effort) ? effort : undefined,
-		whenToUse: text(frontmatter.when_to_use) || undefined,
+		...(argumentHint !== undefined ? { argumentHint } : {}),
+		...(grants?.tools !== undefined ? { allowedTools: grants.tools } : {}),
+		...(grants?.bashRules !== undefined ? { bashRules: grants.bashRules } : {}),
+		...(grants?.domainRules !== undefined ? { domainRules: grants.domainRules } : {}),
+		...(grants?.agentRules !== undefined ? { agentRules: grants.agentRules } : {}),
+		...(grants?.skillRules !== undefined ? { skillRules: grants.skillRules } : {}),
+		...(grants?.pathRules !== undefined ? { pathRules: grants.pathRules } : {}),
+		...(argumentNames !== undefined ? { argumentNames } : {}),
+		...(disallowedTools !== undefined ? { disallowedTools } : {}),
+		...(resolvedShell !== undefined ? { shell: resolvedShell } : {}),
+		...(model !== undefined ? { model } : {}),
+		...(resolvedEffort !== undefined ? { effort: resolvedEffort } : {}),
+		...(whenToUse !== undefined ? { whenToUse } : {}),
 		disableModelInvocation: isFlagEnabled(disable),
 		userInvocable: !isFlagDisabled(frontmatter["user-invocable"]),
 		body,
@@ -331,7 +344,8 @@ function splitArgs(args: string): string[] {
 	const pattern = /"([^"]*)"|'([^']*)'|(\S+)/g;
 	let match = pattern.exec(args);
 	while (match !== null) {
-		out.push(match[1] ?? match[2] ?? match[3]);
+		const token = match[1] ?? match[2] ?? match[3];
+		if (token !== undefined) out.push(token);
 		match = pattern.exec(args);
 	}
 	return out;

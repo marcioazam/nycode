@@ -8,6 +8,7 @@
 
 export const DEFAULT_COALESCE_DEBOUNCE_MS = 500;
 export const DEFAULT_COALESCE_MAX_WAIT_MS = 1500;
+const MAX_COALESCE_TIMER_MS = 2_147_483_647;
 
 export interface CoalescedNotification {
 	id: string;
@@ -18,8 +19,8 @@ export interface CoalescedNotification {
 }
 
 export interface NotificationCoalescerOptions {
-	debounceMs?: number;
-	maxWaitMs?: number;
+	debounceMs?: number | undefined;
+	maxWaitMs?: number | undefined;
 	onFlush: (items: CoalescedNotification[]) => void;
 }
 
@@ -29,13 +30,14 @@ export function resolveCoalesceDebounceMs(env: Record<string, string | undefined
 	if (raw === undefined || raw.trim() === "") return DEFAULT_COALESCE_DEBOUNCE_MS;
 	const parsed = Number(raw);
 	if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_COALESCE_DEBOUNCE_MS;
-	return Math.floor(parsed);
+	return Math.min(Math.floor(parsed), MAX_COALESCE_TIMER_MS);
 }
 
 /** Combine 1..N notifications into one message body. A single item keeps its exact body. */
 export function formatCoalescedNotifications(items: readonly CoalescedNotification[]): string {
-	if (items.length === 0) return "";
-	if (items.length === 1) return items[0].content;
+	const [first] = items;
+	if (!first) return "";
+	if (items.length === 1) return first.content;
 	return items
 		.map((item) => `[Subagent ${item.id} (${item.agent}): ${item.state}]\n${item.content}`)
 		.join("\n\n---\n\n");
@@ -51,8 +53,15 @@ export class NotificationCoalescer {
 	private maxWaitTimer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(options: NotificationCoalescerOptions) {
-		this.debounceMs = options.debounceMs ?? DEFAULT_COALESCE_DEBOUNCE_MS;
-		this.maxWaitMs = Math.max(this.debounceMs, options.maxWaitMs ?? DEFAULT_COALESCE_MAX_WAIT_MS);
+		const rawDebounce = options.debounceMs ?? DEFAULT_COALESCE_DEBOUNCE_MS;
+		this.debounceMs = Number.isFinite(rawDebounce)
+			? Math.min(Math.max(0, rawDebounce), MAX_COALESCE_TIMER_MS)
+			: DEFAULT_COALESCE_DEBOUNCE_MS;
+		const rawMaxWait = options.maxWaitMs ?? DEFAULT_COALESCE_MAX_WAIT_MS;
+		const maxWait = Number.isFinite(rawMaxWait)
+			? Math.min(Math.max(0, rawMaxWait), MAX_COALESCE_TIMER_MS)
+			: DEFAULT_COALESCE_MAX_WAIT_MS;
+		this.maxWaitMs = Math.max(this.debounceMs, maxWait);
 		this.onFlush = options.onFlush;
 	}
 
@@ -76,7 +85,7 @@ export class NotificationCoalescer {
 			this.flush();
 			return;
 		}
-		if (options?.immediate && !this.busy && this.pending.length === 1) {
+		if (options?.immediate && !this.busy) {
 			this.flush();
 			return;
 		}

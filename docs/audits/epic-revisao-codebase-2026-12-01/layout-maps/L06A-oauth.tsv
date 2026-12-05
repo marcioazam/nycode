@@ -1,0 +1,10 @@
+packages/ai/src/auth/oauth/callback-server.ts	packages/ai/src/auth/oauth/authorization-code/callback-server.ts
+packages/ai/src/auth/oauth/pkce.ts	packages/ai/src/auth/oauth/authorization-code/pkce.ts
+packages/ai/src/auth/oauth/anthropic.ts	packages/ai/src/auth/oauth/authorization-code/anthropic.ts
+packages/ai/src/auth/oauth/openai-chatgpt.ts	packages/ai/src/auth/oauth/authorization-code/openai-chatgpt.ts
+packages/ai/src/auth/oauth/openrouter.ts	packages/ai/src/auth/oauth/authorization-code/openrouter.ts
+packages/ai/src/auth/oauth/device-code.ts	packages/ai/src/auth/oauth/device-code/device-code.ts
+packages/ai/src/auth/oauth/github-copilot.ts	packages/ai/src/auth/oauth/device-code/github-copilot.ts
+packages/ai/src/auth/oauth/kimi-coding.ts	packages/ai/src/auth/oauth/device-code/kimi-coding.ts
+packages/ai/src/auth/oauth/meta.ts	packages/ai/src/auth/oauth/device-code/meta.ts
+packages/ai/src/auth/oauth/xai.ts	packages/ai/src/auth/oauth/device-code/xai.ts

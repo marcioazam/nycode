@@ -8,8 +8,19 @@ const INSPECTION = /^(?:read|grep|find|ls|lsp_\w+|tool_search|web_fetch|web_sear
 export function turnMadeProgress(messages: readonly { role?: string; content?: unknown }[]): boolean {
 	for (const message of messages) {
 		if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
-		for (const block of message.content as Array<{ type?: string; name?: string }>)
-			if (block.type === "toolCall" && typeof block.name === "string" && !INSPECTION.test(block.name)) return true;
+		for (const block of message.content) {
+			if (
+				typeof block === "object" &&
+				block !== null &&
+				"type" in block &&
+				block.type === "toolCall" &&
+				"name" in block &&
+				typeof block.name === "string" &&
+				!INSPECTION.test(block.name)
+			) {
+				return true;
+			}
+		}
 	}
 	return false;
 }

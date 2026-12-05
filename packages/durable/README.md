@@ -24,7 +24,6 @@ Built on [`@nycode/ai`](../ai/README.md) for model access and `@nycode/chord` fo
 - [Busy Conversations](#busy-conversations)
 - [Reset and Handoff](#reset-and-handoff)
 - [Compaction](#compaction)
-- [Agent Events (Experimental)](#agent-events-experimental)
 - [Hooks](#hooks)
 - [More Conversations and Forks](#more-conversations-and-forks)
 - [Abort and Subagents](#abort-and-subagents)
@@ -62,8 +61,8 @@ const root = await harness.root(context, { agent: { model: { provider: "openai",
 const submission = await root.submit({ type: "input", content: "What is the capital of France?" }, context);
 const settled = await submission.wait(context);
 if (settled.status === "done" && settled.type === "input") {
-	const answer = await root.commit((tx) => tx.entry(AssistantEntry, settled.answer), context);
-	console.log(answer?.model?.[0]);
+ const answer = await root.commit((tx) => tx.entry(AssistantEntry, settled.answer), context);
+ console.log(answer?.model?.[0]);
 }
 await harness.close(context);
 ```
@@ -143,19 +142,19 @@ A task waits for time by ending its phase asleep. The sleep is stored, so the ta
 
 ```typescript
 const Reminder = defineTask<{ text: string; at: number }, { phase: "wait" } | { phase: "deliver" }, null>({
-	name: "app.reminder",
-	version: 1,
-	initial: () => ({ phase: "wait" }),
-	phases: {
-		// Resolves once the sleep is stored; the phase ends there.
-		wait: (task, runtime, context) => runtime.sleepUntil(task.input.at, { phase: "deliver" }, context),
-		deliver: async (task, runtime, context) => {
-			await notify(task.input.text);
-			await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
-		},
-	},
-	abort: (_task, runtime, context) =>
-		runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
+ name: "app.reminder",
+ version: 1,
+ initial: () => ({ phase: "wait" }),
+ phases: {
+  // Resolves once the sleep is stored; the phase ends there.
+  wait: (task, runtime, context) => runtime.sleepUntil(task.input.at, { phase: "deliver" }, context),
+  deliver: async (task, runtime, context) => {
+   await notify(task.input.text);
+   await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
+  },
+ },
+ abort: (_task, runtime, context) =>
+  runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
 });
 ```
 
@@ -167,45 +166,45 @@ A host whose process can be evicted, such as a Cloudflare Durable Object, wakes 
 
 ```typescript
 export class Session extends DurableObject<Env> {
-	#harness!: Harness;
+ #harness!: Harness;
 
-	constructor(ctx: DurableObjectState, env: Env) {
-		super(ctx, env);
-		void ctx.blockConcurrencyWhile(async () => {
-			// A fallback before anything can throw: an object whose open or recovery fails is started again.
-			const fallback = Date.now() + 60_000;
-			const current = await ctx.storage.getAlarm();
-			if (current === null || current > fallback) await ctx.storage.setAlarm(fallback);
-			const storage = await openDurableObjectSqliteStorage(ctx.storage);
-			const onWake = (wake: Wake) =>
-				// A failed alarm write resets the object; it arms again when it next starts.
-				void this.#arm(wake).catch(() => ctx.abort("Alarm write failed"));
-			this.#harness = await Harness.open(storage, { models, registry, onWake }, context);
-			// Armed before `resume()` runs anything, as for any call that can start work.
-			await this.#arm(this.#harness.wake());
-			this.#harness.resume(); // work a lost instance left, and due sleeps
-		});
-	}
+ constructor(ctx: DurableObjectState, env: Env) {
+  super(ctx, env);
+  void ctx.blockConcurrencyWhile(async () => {
+   // A fallback before anything can throw: an object whose open or recovery fails is started again.
+   const fallback = Date.now() + 60_000;
+   const current = await ctx.storage.getAlarm();
+   if (current === null || current > fallback) await ctx.storage.setAlarm(fallback);
+   const storage = await openDurableObjectSqliteStorage(ctx.storage);
+   const onWake = (wake: Wake) =>
+    // A failed alarm write resets the object; it arms again when it next starts.
+    void this.#arm(wake).catch(() => ctx.abort("Alarm write failed"));
+   this.#harness = await Harness.open(storage, { models, registry, onWake }, context);
+   // Armed before `resume()` runs anything, as for any call that can start work.
+   await this.#arm(this.#harness.wake());
+   this.#harness.resume(); // work a lost instance left, and due sleeps
+  });
+ }
 
-	override async alarm(): Promise<void> {
-		await this.#arm({ ...this.#harness.wake(), active: true });
-		this.#harness.resume(); // due sleeps and work a lost instance left
-	}
+ override async alarm(): Promise<void> {
+  await this.#arm({ ...this.#harness.wake(), active: true });
+  this.#harness.resume(); // due sleeps and work a lost instance left
+ }
 
-	// Arm before any call that can start work (submit, signal, compact, abortTask, abort, a registry change): `onWake`
-	// runs after the commit. An early alarm is harmless, a missing one strands the work.
-	async submit(conversation: Conversation, input: string, requestId: string): Promise<void> {
-		await this.#arm({ ...this.#harness.wake(), active: true });
-		await conversation.submit({ type: "input", content: input, requestId }, context);
-	}
+ // Arm before any call that can start work (submit, signal, compact, abortTask, abort, a registry change): `onWake`
+ // runs after the commit. An early alarm is harmless, a missing one strands the work.
+ async submit(conversation: Conversation, input: string, requestId: string): Promise<void> {
+  await this.#arm({ ...this.#harness.wake(), active: true });
+  await conversation.submit({ type: "input", content: input, requestId }, context);
+ }
 
-	async #arm(wake: Wake): Promise<void> {
-		// A recovery heartbeat while work runs, never later than the earliest sleep.
-		const heartbeat = wake.active ? Date.now() + 60_000 : undefined;
-		const at = heartbeat === undefined || wake.at === undefined ? (heartbeat ?? wake.at) : Math.min(heartbeat, wake.at);
-		if (at === undefined) await this.ctx.storage.deleteAlarm();
-		else await this.ctx.storage.setAlarm(at);
-	}
+ async #arm(wake: Wake): Promise<void> {
+  // A recovery heartbeat while work runs, never later than the earliest sleep.
+  const heartbeat = wake.active ? Date.now() + 60_000 : undefined;
+  const at = heartbeat === undefined || wake.at === undefined ? (heartbeat ?? wake.at) : Math.min(heartbeat, wake.at);
+  if (at === undefined) await this.ctx.storage.deleteAlarm();
+  else await this.ctx.storage.setAlarm(at);
+ }
 }
 ```
 
@@ -223,30 +222,30 @@ const HOUR = 60 * 60 * 1000;
 const Answer = defineSignal({ name: "app.answer", version: 1, schema: obj({ text: str() }) });
 
 const AskPerson = defineTask<{ question: string }, { phase: "ask" } | { phase: "answered" }, string | null>({
-	name: "app.ask-person",
-	version: 1,
-	initial: () => ({ phase: "ask" }),
-	phases: {
-		// Wakes on the answer, or after four hours, whichever comes first.
-		ask: (_task, runtime, context) =>
-			runtime.commit(
-				() => ({
-					status: "sleeping",
-					signals: [Answer.key("answer")],
-					until: runtime.now() + 4 * HOUR,
-					checkpoint: { phase: "answered" },
-				}),
-				context,
-			),
-		answered: async (task, runtime, context) => {
-			// task.state.wake says why: { reason: "signal", signal, key } or { reason: "expired" }.
-			const state = await runtime.readSignal(Answer, "answer", context); // { kind: "value", value }, { kind: "expired" }, or undefined
-			const text = state?.kind === "value" ? state.value.text : null;
-			await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: text } }), context);
-		},
-	},
-	abort: (_task, runtime, context) =>
-		runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
+ name: "app.ask-person",
+ version: 1,
+ initial: () => ({ phase: "ask" }),
+ phases: {
+  // Wakes on the answer, or after four hours, whichever comes first.
+  ask: (_task, runtime, context) =>
+   runtime.commit(
+    () => ({
+     status: "sleeping",
+     signals: [Answer.key("answer")],
+     until: runtime.now() + 4 * HOUR,
+     checkpoint: { phase: "answered" },
+    }),
+    context,
+   ),
+  answered: async (task, runtime, context) => {
+   // task.state.wake says why: { reason: "signal", signal, key } or { reason: "expired" }.
+   const state = await runtime.readSignal(Answer, "answer", context); // { kind: "value", value }, { kind: "expired" }, or undefined
+   const text = state?.kind === "value" ? state.value.text : null;
+   await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: text } }), context);
+  },
+ },
+ abort: (_task, runtime, context) =>
+  runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
 });
 
 // Whatever shows the question (an inbox, a chat bridge) keeps the task ID and delivers the answer:
@@ -279,9 +278,9 @@ import { createRegistry, defineExtension, defineTool, hook, section, ToolTask } 
 import { CodingTools } from "@nycode/durable/tools";
 
 const Coding = defineExtension({
-	name: "coding",
-	sections: [section("preamble", () => "You are a concise coding assistant.", { tag: false })],
-	hooks: [hook(ToolTask, { beforeTool: (call) => (isDangerous(call) ? { block: "Needs approval" } : undefined) })],
+ name: "coding",
+ sections: [section("preamble", () => "You are a concise coding assistant.", { tag: false })],
+ hooks: [hook(ToolTask, { beforeTool: (call) => (isDangerous(call) ? { block: "Needs approval" } : undefined) })],
 });
 
 const registry = createRegistry();
@@ -325,13 +324,13 @@ Define your own tool with a JSON Schema, built here with `@nycode/schema`. `defi
 import { num, obj, str } from "@nycode/schema";
 
 const count = defineTool({
-	name: "count",
-	description: "Count from 1 to n",
-	parameters: obj({ n: num() }),
-	execute: async (args, api) => {
-		for (let i = 1; i <= args.n; i++) api.output(`${i}\n`);
-		return {};
-	},
+ name: "count",
+ description: "Count from 1 to n",
+ parameters: obj({ n: num() }),
+ execute: async (args, api) => {
+  for (let i = 1; i <= args.n; i++) api.output(`${i}\n`);
+  return {};
+ },
 });
 registry.install(defineExtension({ name: "count", tools: [count] }));
 ```
@@ -342,15 +341,15 @@ A result has three channels: `output` for the model, `structuredOutput` for prog
 
 ```typescript
 const lines = defineTool({
-	name: "lines",
-	description: "Count the lines of a file",
-	parameters: obj({ path: str() }),
-	structuredOutputSchema: obj({ lines: num() }),
-	execute: async (args, api, context) => {
-		const text = await readText(api, args.path, context);
-		const count = text.split("\n").length;
-		return { output: [{ type: "text", text: `${count} lines` }], structuredOutput: { lines: count } };
-	},
+ name: "lines",
+ description: "Count the lines of a file",
+ parameters: obj({ path: str() }),
+ structuredOutputSchema: obj({ lines: num() }),
+ execute: async (args, api, context) => {
+  const text = await readText(api, args.path, context);
+  const count = text.split("\n").length;
+  return { output: [{ type: "text", text: `${count} lines` }], structuredOutput: { lines: count } };
+ },
 });
 ```
 
@@ -361,8 +360,8 @@ A later extension's tool with the same name replaces an earlier one where both a
 ```typescript
 const Venv = defineExtension({ name: "venv", tools: [createBashTool({ commandPrefix: "source .venv/bin/activate" })] });
 const Timing = defineExtension({
-	name: "timing",
-	wraps: [wrapTool(createBashTool(), (bash) => ({ ...bash, execute: (args, api, ctx) => timed(() => bash.execute(args, api, ctx)) }))],
+ name: "timing",
+ wraps: [wrapTool(createBashTool(), (bash) => ({ ...bash, execute: (args, api, ctx) => timed(() => bash.execute(args, api, ctx)) }))],
 });
 ```
 
@@ -372,15 +371,15 @@ A tool calls another tool with `api.executeTool()`, as a code mode script or an 
 
 ```typescript
 const testsPass = defineTool({
-	name: "tests_pass",
-	description: "Run the test suite and say whether it passed",
-	parameters: obj({}),
-	execute: async (_args, api, context) => {
-		const run = await api.executeTool("bash", { command: "npm test" }, context, { progress: false });
-		// Absent when bash did not finish, for example on a timeout.
-		const exitCode = (run.structuredOutput as { exitCode: number } | undefined)?.exitCode;
-		return { output: [{ type: "text", text: exitCode === 0 ? "passed" : "failed" }] };
-	},
+ name: "tests_pass",
+ description: "Run the test suite and say whether it passed",
+ parameters: obj({}),
+ execute: async (_args, api, context) => {
+  const run = await api.executeTool("bash", { command: "npm test" }, context, { progress: false });
+  // Absent when bash did not finish, for example on a timeout.
+  const exitCode = (run.structuredOutput as { exitCode: number } | undefined)?.exitCode;
+  return { output: [{ type: "text", text: exitCode === 0 ? "passed" : "failed" }] };
+ },
 });
 ```
 
@@ -402,27 +401,27 @@ const CiResult = defineSignal({ name: "app.ci-result", version: 1, schema: obj({
 const CiParameters = obj({ ref: str() });
 
 const runCi = defineTool<typeof CiParameters, JsonValue, { buildId: string }>({
-	name: "run_ci",
-	description: "Run CI on a git ref and report the result",
-	parameters: CiParameters,
-	replay: "safe",
-	async execute({ ref }, api, context) {
-		const state = await api.readSignal(CiResult, "done", context);
-		if (state?.kind === "value") {
-			return { output: [{ type: "text", text: `CI ${state.value.status}: ${state.value.logUrl}` }], isError: state.value.status !== "passed" };
-		}
-		if (state !== undefined) return { output: [{ type: "text", text: "CI never reported" }], isError: true };
-		// A fresh call. The tool's own idempotency key, memoized before the external call, so a rerun finds the same build.
-		const runId = await api.memo("ci.run", crypto.randomUUID(), context);
-		await webhooks.expect(runId, api.taskId, CiResult, "done", context); // your registry: the webhook signals this task
-		const build = await ci.trigger({ ref, idempotencyKey: runId }, context);
-		return { kind: "sleep", checkpoint: { buildId: build.id }, signals: [CiResult.key("done")], until: api.now() + 2 * HOUR };
-	},
-	// Runs when the call is stopped while parked; may run more than once.
-	async cancel(_args, api, context) {
-		if (api.checkpoint !== undefined) await ci.cancel(api.checkpoint.buildId, context);
-		else await ci.cancelByKey((await api.memo<string>("ci.run", context))!, context);
-	},
+ name: "run_ci",
+ description: "Run CI on a git ref and report the result",
+ parameters: CiParameters,
+ replay: "safe",
+ async execute({ ref }, api, context) {
+  const state = await api.readSignal(CiResult, "done", context);
+  if (state?.kind === "value") {
+   return { output: [{ type: "text", text: `CI ${state.value.status}: ${state.value.logUrl}` }], isError: state.value.status !== "passed" };
+  }
+  if (state !== undefined) return { output: [{ type: "text", text: "CI never reported" }], isError: true };
+  // A fresh call. The tool's own idempotency key, memoized before the external call, so a rerun finds the same build.
+  const runId = await api.memo("ci.run", crypto.randomUUID(), context);
+  await webhooks.expect(runId, api.taskId, CiResult, "done", context); // your registry: the webhook signals this task
+  const build = await ci.trigger({ ref, idempotencyKey: runId }, context);
+  return { kind: "sleep", checkpoint: { buildId: build.id }, signals: [CiResult.key("done")], until: api.now() + 2 * HOUR };
+ },
+ // Runs when the call is stopped while parked; may run more than once.
+ async cancel(_args, api, context) {
+  if (api.checkpoint !== undefined) await ci.cancel(api.checkpoint.buildId, context);
+  else await ci.cancelByKey((await api.memo<string>("ci.run", context))!, context);
+ },
 });
 ```
 
@@ -432,7 +431,7 @@ const runCi = defineTool<typeof CiParameters, JsonValue, { buildId: string }>({
 - **Subagents:** submit to the child with `notify: { taskId: api.taskId, key: "answered" }` and park on `SubmissionSettled.key("answered")`; the child's settled record is the signal's value.
 - **Slots and results:** a parked call's `nycode.live` slot is `sleeping` or `waiting`, without output; details and diagnostics carry over to the next run. `durationMs` is the whole span from the call's start, parks included. A park that breaks a rule (both `sleep` and `wait`, a used key, a task the call does not own) ends the call with an `invalid_park` error result. Wrappers never park: they return their base's park unchanged.
 
-Examples [40](test/examples/40-tool-waits-for-webhook.ts) to [43](test/examples/43-subagent-waits.ts) run each pattern with a crash or a Stop.
+Examples [40](test/examples/recovery-and-waits/40-tool-waits-for-webhook.ts) to [43](test/examples/subagents-and-child-tasks/43-subagent-waits.ts) run each pattern with a crash or a Stop.
 
 ### Who may call a tool
 
@@ -487,17 +486,17 @@ Each conversation stores what it runs with in its `nycode.agent` document. `conf
 
 ```typescript
 await root.configure(
-	{
-		model: { provider: "openai", modelId: "gpt-6-sol" },
-		thinkingLevel: "high",
-		extensions: { remove: [Coding] }, // edits the host default; an array selects exactly these, in order
-		tools: [readTool, bashTool], // an array enables exactly these; { remove: [...] } drops some
-		modelTools: [readTool], // of those, offer the model only read; tools may still call bash
-		instructions: "Only read; never edit files.",
-		cwd: "/work/repo",
-		maxTurns: 50, // tool rounds one run takes at most; unset: no limit
-	},
-	context,
+ {
+  model: { provider: "openai", modelId: "gpt-6-sol" },
+  thinkingLevel: "high",
+  extensions: { remove: [Coding] }, // edits the host default; an array selects exactly these, in order
+  tools: [readTool, bashTool], // an array enables exactly these; { remove: [...] } drops some
+  modelTools: [readTool], // of those, offer the model only read; tools may still call bash
+  instructions: "Only read; never edit files.",
+  cwd: "/work/repo",
+  maxTurns: 50, // tool rounds one run takes at most; unset: no limit
+ },
+ context,
 );
 await root.configure({ tools: null }, context); // null clears a field back to the host default
 const agent = await root.agent(context); // resolved: model, extensions, tools, sections, cwd
@@ -513,21 +512,21 @@ Run policy shared by every conversation is passed as `settings`. It is read at e
 
 ```typescript
 const harness = await Harness.open(storage, {
-	models,
-	registry,
-	settings: {
-		extensions: [CodingTools, Coding], // default selection; absent: every installed extension
-		stream: { timeoutMs: 120_000 },
-		retry: { maxRetries: 3 },
-		compaction: { reserveTokens: 16384 },
-		progress: { partialIntervalMs: 100, outputIntervalMs: 100, persistWithinMs: 1_000 },
-		toolExecution: "parallel",
-		contextRetentionMs: 600_000, // inactive conversations (idle, or all live work parked) keep their context in memory this long (checked lazily where background timers are declined, as in Workers)
-		documentRetentionMs: 600_000, // loaded documents nothing observes stay in memory this long after their last use; observed ones always
-		get followUpMode() {
-			return userSettings.followUpMode;
-		},
-	},
+ models,
+ registry,
+ settings: {
+  extensions: [CodingTools, Coding], // default selection; absent: every installed extension
+  stream: { timeoutMs: 120_000 },
+  retry: { maxRetries: 3 },
+  compaction: { reserveTokens: 16384 },
+  progress: { partialIntervalMs: 100, outputIntervalMs: 100, persistWithinMs: 1_000 },
+  toolExecution: "parallel",
+  contextRetentionMs: 600_000, // inactive conversations (idle, or all live work parked) keep their context in memory this long (checked lazily where background timers are declined, as in Workers)
+  documentRetentionMs: 600_000, // loaded documents nothing observes stay in memory this long after their last use; observed ones always
+  get followUpMode() {
+   return userSettings.followUpMode;
+  },
+ },
 }, context);
 ```
 
@@ -539,9 +538,9 @@ const harness = await Harness.open(storage, {
 import { NodeExecutionEnv } from "@nycode/durable/env/node";
 
 const harness = await Harness.open(storage, {
-	models,
-	registry,
-	env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? process.cwd() }),
+ models,
+ registry,
+ env: ({ cwd }) => new NodeExecutionEnv({ cwd: cwd ?? process.cwd() }),
 }, context);
 ```
 
@@ -552,9 +551,9 @@ Hosts can use the environment directly too, for example to show a project's file
 ```typescript
 const status = { stdout: "", stderr: "" };
 await env.exec(["git", "status", "--porcelain=v2", "-z"], {
-	onOutput: (text, _context, { stream }) => {
-		status[stream] += text;
-	},
+ onOutput: (text, _context, { stream }) => {
+  status[stream] += text;
+ },
 }, context);
 ```
 
@@ -586,14 +585,14 @@ Everything a UI needs is committed state. `watch()` returns a watch of the conve
 const watch = await root.watch(context);
 render(watch.value); // the state at attachment
 watch.start(async (call) => {
-	if (call.kind !== "value") return; // Durable's watches end on a failure; they never send a failed call
-	const { value, ops } = call;
-	// value.entries: a window over the transcript, newest last; value.before: the entry just before it
-	// value.docs["nycode.live"]: the run, the running generation (streamed partial, retry, deferred), tool calls (output,
-	//   details), compactions, and why the last run ended without an answer (runFailure)
-	// value.docs["nycode.inbox"], value.docs["nycode.usage"], value.docs["nycode.agent"], value.docs["nycode.provider"]
-	render(value);
-	await send(ops); // for example to a remote client that applies them
+ if (call.kind !== "value") return; // Durable's watches end on a failure; they never send a failed call
+ const { value, ops } = call;
+ // value.entries: a window over the transcript, newest last; value.before: the entry just before it
+ // value.docs["nycode.live"]: the run, the running generation (streamed partial, retry, deferred), tool calls (output,
+ //   details), compactions, and why the last run ended without an answer (runFailure)
+ // value.docs["nycode.inbox"], value.docs["nycode.usage"], value.docs["nycode.agent"], value.docs["nycode.provider"]
+ render(value);
+ await send(ops); // for example to a remote client that applies them
 });
 // later: await watch.stop();
 ```
@@ -609,7 +608,7 @@ const transcript = new ConversationTranscript((query, limit, ctx) => root.entrie
 const watch = await root.watch(context);
 render(transcript.merge(watch.value));
 watch.start(async (call) => {
-	if (call.kind === "value") render(transcript.merge(call.value));
+ if (call.kind === "value") render(transcript.merge(call.value));
 });
 
 // When a marker scrolls into view:
@@ -620,7 +619,7 @@ render(await transcript.fillGap(gap, context)); // the next page of a gap item
 const resumed = await root.watch(context, transcript.resume);
 ```
 
-Entries never change once committed, so a merge only adds; one that adds nothing returns the same `items` array. See `test/examples/31-transcript.ts`.
+Entries never change once committed, so a merge only adds; one that adds nothing returns the same `items` array. See `test/examples/chat-and-clients/31-transcript.ts`.
 
 Watches are Chord's `WatchHandle` (exported by `@nycode/chord/watch`; Durable re-exports it). The listener gets one `WatchCall` per call, tagged by `kind`, and the newest commit's context: `{ kind: "value", value, ops, retired }`. Chord's watches also have `{ kind: "failed", error }` calls for failures a source recovers from; Durable's failures are final, so a Durable watch never sends one and ends instead. A watch ends once, and `closed` (or `stop()`) gives a `WatchEnd` tagged by `kind`: `stopped`, `aborted` (its acquisition context was aborted), `ended` (the Harness closed, or a task document's task ended), `listener_error`, or `failed` (the Harness failed). An ended watch keeps its last value and no longer references the Harness.
 
@@ -671,8 +670,8 @@ To resume such a run without typing a message, submit a continue. It starts a ru
 ```typescript
 const live = await harness.snapshot(LiveDoc, root.id, context);
 if (live?.run === undefined && live?.runFailure !== undefined) {
-	const resumed = await root.submit({ type: "continue" }, context); // throws ConversationBusy while busy
-	await resumed.wait(context); // done with the answer, or unanswered like any run
+ const resumed = await root.submit({ type: "continue" }, context); // throws ConversationBusy while busy
+ await resumed.wait(context); // done with the answer, or unanswered like any run
 }
 ```
 
@@ -682,12 +681,12 @@ An input is placed as a `nycode.user` entry. To show it as something else, give 
 
 ```typescript
 await root.submit(
-	{
-		type: "input",
-		content: "ann: can you check the build?",
-		entry: { kind: "chat.mention", data: { author: "ann", text: "can you check the build?" } },
-	},
-	context,
+ {
+  type: "input",
+  content: "ann: can you check the build?",
+  entry: { kind: "chat.mention", data: { author: "ann", text: "can you check the build?" } },
+ },
+ context,
 );
 // placed as { kind: "chat.mention", data: { author: "ann", ... }, model: [{ role: "user", content: "ann: can you check the build?" }] }
 ```
@@ -715,8 +714,8 @@ Compaction shrinks what the model sees: it summarizes older entries and appends 
 const id = await root.compact("Keep the failing test names", context); // manual, with optional instructions
 const { outcome } = (await harness.waitForTask(id, context)).state;
 if (outcome.status === "completed" && outcome.result.submissionId !== undefined) {
-	const placed = await (await harness.submission(outcome.result.submissionId, context))!.wait(context);
-	console.log(placed.status); // "done", or "unanswered" with reason "stale"
+ const placed = await (await harness.submission(outcome.result.submissionId, context))!.wait(context);
+ console.log(placed.status); // "done", or "unanswered" with reason "stale"
 }
 ```
 
@@ -726,16 +725,16 @@ Generation also compacts on its own, controlled by the [settings](#settings):
 
 ```typescript
 settings: {
-	compaction: {
-		enabled: true, // automatic compaction; manual compact() always works
-		reserveTokens: 16384, // above contextWindow - reserveTokens, the next request waits for a compaction
-		keepRecentTokens: 20000, // roughly how much recent context stays verbatim
-		backgroundTokens: 32768, // this far below that, a compaction starts in the background; 0 disables it
-		modelOverrides: {
-			// exact "provider/modelId"; each field set here replaces the one above for that model
-			"local/small-32k": { reserveTokens: 4096, keepRecentTokens: 8000, backgroundTokens: 4096 },
-		},
-	},
+ compaction: {
+  enabled: true, // automatic compaction; manual compact() always works
+  reserveTokens: 16384, // above contextWindow - reserveTokens, the next request waits for a compaction
+  keepRecentTokens: 20000, // roughly how much recent context stays verbatim
+  backgroundTokens: 32768, // this far below that, a compaction starts in the background; 0 disables it
+  modelOverrides: {
+   // exact "provider/modelId"; each field set here replaces the one above for that model
+   "local/small-32k": { reserveTokens: 4096, keepRecentTokens: 8000, backgroundTokens: 4096 },
+  },
+ },
 }
 ```
 
@@ -746,8 +745,8 @@ One conversation can have its own compaction settings, of the same shape, stored
 ```typescript
 await root.configure({ compaction: { enabled: false } }, context); // no automatic compaction here, on any model
 await research.configure(
-	{ compaction: { keepRecentTokens: 60000, modelOverrides: { "local/small-32k": { keepRecentTokens: 12000 } } } },
-	context,
+ { compaction: { keepRecentTokens: 60000, modelOverrides: { "local/small-32k": { keepRecentTokens: 12000 } } } },
+ context,
 );
 await root.configure({ compaction: null }, context); // back to the settings
 ```
@@ -768,11 +767,11 @@ Hooks let extensions observe or adjust the built-in tasks, in the conversations 
 import { GenerationTask, hook, ToolTask } from "@nycode/durable";
 
 const Guard = defineExtension({
-	name: "guard",
-	hooks: [
-		hook(ToolTask, { beforeTool: (call) => (call.name === "bash" ? { block: "bash is disabled here" } : undefined) }),
-		hook(GenerationTask, { onYield: (answer) => (needsMoreWork(answer) ? { kind: "continue", continue: "Keep going." } : undefined) }),
-	],
+ name: "guard",
+ hooks: [
+  hook(ToolTask, { beforeTool: (call) => (call.name === "bash" ? { block: "bash is disabled here" } : undefined) }),
+  hook(GenerationTask, { onYield: (answer) => (needsMoreWork(answer) ? { kind: "continue", continue: "Keep going." } : undefined) }),
+ ],
 });
 ```
 
@@ -792,21 +791,21 @@ const Approval = defineSignal({ name: "approvals.decision", version: 1, schema: 
 const DAY = 24 * 60 * 60 * 1000;
 
 const Approvals = defineExtension({
-	name: "approvals",
-	hooks: [
-		hook(ToolTask, {
-			beforeTool: async (call, api, context) => {
-				if (call.name !== "bash" || !isRisky(call.arguments)) return undefined;
-				const key = digest(call.arguments); // other arguments, another question
-				const state = await api.readSignal(Approval, key, context);
-				// One deadline per question: later passes reuse the memoized one.
-				const until = await api.memo(`approvals.until.${key}`, api.now() + DAY, context);
-				if (state === undefined) return { sleep: { signals: [Approval.key(key)], until } };
-				if (state.kind === "expired") return { block: "No approval within a day" };
-				return state.value.allow ? undefined : { block: "Not approved" };
-			},
-		}),
-	],
+ name: "approvals",
+ hooks: [
+  hook(ToolTask, {
+   beforeTool: async (call, api, context) => {
+    if (call.name !== "bash" || !isRisky(call.arguments)) return undefined;
+    const key = digest(call.arguments); // other arguments, another question
+    const state = await api.readSignal(Approval, key, context);
+    // One deadline per question: later passes reuse the memoized one.
+    const until = await api.memo(`approvals.until.${key}`, api.now() + DAY, context);
+    if (state === undefined) return { sleep: { signals: [Approval.key(key)], until } };
+    if (state.kind === "expired") return { block: "No approval within a day" };
+    return state.value.allow ? undefined : { block: "Not approved" };
+   },
+  }),
+ ],
 });
 ```
 
@@ -824,22 +823,22 @@ An `afterRun` hook starts durable work after a run answered, without a tool call
 import { defineExtension, GenerationTask, hook, hookTask, ToolResultEntry } from "@nycode/durable";
 
 const TestsAfterEdits = defineExtension({
-	name: "tests-after-edits",
-	tasks: [RunTests], // a task of yours, defineTask(): runs the tests, then commits its result
-	hooks: [
-		hook(GenerationTask, {
-			afterRun: async (run, api, context) => {
-				// The run's own entries, also those a compaction summarized.
-				const range = { minEntryId: run.first, maxEntryId: run.last, order: "ascending" } as const;
-				const { items } = await api.entries(range, 1000, undefined, context); // page with `next` for longer runs
-				const edited = items.some((entry) => {
-					const message = entry.model?.[0];
-					return ToolResultEntry.is(entry) && message?.role === "toolResult" && message.toolName === "edit";
-				});
-				return edited ? { tasks: [hookTask(RunTests, { command: "npm test" })] } : undefined;
-			},
-		}),
-	],
+ name: "tests-after-edits",
+ tasks: [RunTests], // a task of yours, defineTask(): runs the tests, then commits its result
+ hooks: [
+  hook(GenerationTask, {
+   afterRun: async (run, api, context) => {
+    // The run's own entries, also those a compaction summarized.
+    const range = { minEntryId: run.first, maxEntryId: run.last, order: "ascending" } as const;
+    const { items } = await api.entries(range, 1000, undefined, context); // page with `next` for longer runs
+    const edited = items.some((entry) => {
+     const message = entry.model?.[0];
+     return ToolResultEntry.is(entry) && message?.role === "toolResult" && message.toolName === "edit";
+    });
+    return edited ? { tasks: [hookTask(RunTests, { command: "npm test" })] } : undefined;
+   },
+  }),
+ ],
 });
 ```
 
@@ -856,16 +855,16 @@ const TestsAfterEdits = defineExtension({
 
 ```typescript
 const Reviewer = defineExtension({
-	name: "reviewer",
-	tasks: [Review, AskToGoOn], // tasks of yours
-	hooks: [
-		hook(GenerationTask, {
-			// Review completes with a YieldDecision: { continue: "Explain your reasoning." } sends the agent back.
-			onYield: async () => ({ tasks: [hookTask(Review, null)] }),
-			// AskToGoOn completes with an AfterToolsDecision: { terminate: true } ends the run after this round.
-			afterTools: async () => ({ tasks: [hookTask(AskToGoOn, null)] }),
-		}),
-	],
+ name: "reviewer",
+ tasks: [Review, AskToGoOn], // tasks of yours
+ hooks: [
+  hook(GenerationTask, {
+   // Review completes with a YieldDecision: { continue: "Explain your reasoning." } sends the agent back.
+   onYield: async () => ({ tasks: [hookTask(Review, null)] }),
+   // AskToGoOn completes with an AfterToolsDecision: { terminate: true } ends the run after this round.
+   afterTools: async () => ({ tasks: [hookTask(AskToGoOn, null)] }),
+  }),
+ ],
 });
 ```
 
@@ -890,31 +889,31 @@ A conversation can be **owned** by a task. A subagent tool creates its child ins
 
 ```typescript
 const Subagent: Extension = defineExtension({
-	name: "subagent",
-	tools: [
-		defineTool({
-			name: "subagent",
-			description: "Delegate a self-contained task to a subagent and get its answer back.",
-			parameters: obj({ task: str() }),
-			replay: "safe", // a rerun after a crash finds the same child and submission
-			execute: async (args, api, context) => {
-				const child = await api.commit(async (tx) => {
-					// The ownership index remembers the child, so a rerun reuses it.
-					const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
-					if (existing !== undefined) return existing.id;
-					// Starts as a copy of this conversation's agent: model, extensions, tools, cwd.
-					const created = await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } });
-					// A cheaper model, and no subagents of its own.
-					await configure(tx, created.id, { model: haiku, extensions: { remove: [Subagent] } });
-					return created.id;
-				}, context);
-				await api.details({ conversationId: child }, context); // lets a UI attach to the child
-				const request = { type: "input", content: args.task, requestId: `subagent:${api.taskId}` } as const;
-				const settled = await (await (await api.conversation(child, context))!.submit(request, context)).wait(context);
-				return { output: [{ type: "text", text: settled.status }] };
-			},
-		}),
-	],
+ name: "subagent",
+ tools: [
+  defineTool({
+   name: "subagent",
+   description: "Delegate a self-contained task to a subagent and get its answer back.",
+   parameters: obj({ task: str() }),
+   replay: "safe", // a rerun after a crash finds the same child and submission
+   execute: async (args, api, context) => {
+    const child = await api.commit(async (tx) => {
+     // The ownership index remembers the child, so a rerun reuses it.
+     const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
+     if (existing !== undefined) return existing.id;
+     // Starts as a copy of this conversation's agent: model, extensions, tools, cwd.
+     const created = await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } });
+     // A cheaper model, and no subagents of its own.
+     await configure(tx, created.id, { model: haiku, extensions: { remove: [Subagent] } });
+     return created.id;
+    }, context);
+    await api.details({ conversationId: child }, context); // lets a UI attach to the child
+    const request = { type: "input", content: args.task, requestId: `subagent:${api.taskId}` } as const;
+    const settled = await (await (await api.conversation(child, context))!.submit(request, context)).wait(context);
+    return { output: [{ type: "text", text: settled.status }] };
+   },
+  }),
+ ],
 });
 ```
 
@@ -926,8 +925,8 @@ Owned work belongs to its owner:
 
 The examples show both patterns as product code:
 
-- [`21-subagent-foreground.ts`](test/examples/21-subagent-foreground.ts): the tool above, returning the child's answer. The UI finds the child through the call's `details` and prints the child's events indented under the call.
-- [`22-subagent-background.ts`](test/examples/22-subagent-background.ts): persistent subagents behind one `subagent` tool that spawns, messages (steer or follow-up), waits for, stops, and lists them. Each child is owned by a background anchor task, so the parent's Esc and idle waits never reach it. Each message is delivered by a background reporter task that posts the answer back to the parent as a follow-up input once it arrives; request IDs keep a restart from sending a message or a report twice.
+- [`21-subagent-foreground.ts`](test/examples/subagents-and-child-tasks/21-subagent-foreground.ts): the tool above, returning the child's answer. The UI finds the child through the call's `details` and prints the child's events indented under the call.
+- [`22-subagent-background.ts`](test/examples/subagents-and-child-tasks/22-subagent-background.ts): persistent subagents behind one `subagent` tool that spawns, messages (steer or follow-up), waits for, stops, and lists them. Each child is owned by a background anchor task, so the parent's Esc and idle waits never reach it. Each message is delivered by a background reporter task that posts the answer back to the parent as a follow-up input once it arrives; request IDs keep a restart from sending a message or a report twice.
 
 ## Child Tasks
 
@@ -935,18 +934,18 @@ A task can own child tasks, created with `ownership: { kind: "task", taskId }`, 
 
 ```typescript
 pay: async (task, runtime, context) => {
-	await runtime.commit(async (tx) => {
-		const payments = [];
-		for (const card of task.input.cards) {
-			payments.push(await tx.createTask(Payment, { card }, { ownership: { kind: "task", taskId: task.id } }));
-		}
-		// Resume in `decide` once every payment is done; the first failure aborts the rest.
-		return { status: "waiting", checkpoint: { phase: "decide", payments }, on: payments, policy: "failFast" };
-	}, context);
+ await runtime.commit(async (tx) => {
+  const payments = [];
+  for (const card of task.input.cards) {
+   payments.push(await tx.createTask(Payment, { card }, { ownership: { kind: "task", taskId: task.id } }));
+  }
+  // Resume in `decide` once every payment is done; the first failure aborts the rest.
+  return { status: "waiting", checkpoint: { phase: "decide", payments }, on: payments, policy: "failFast" };
+ }, context);
 },
 decide: async (task, runtime, context) => {
-	const outcomes = await runtime.outcomes(task.state.checkpoint.payments, context);
-	// ...commit the checkout's own outcome
+ const outcomes = await runtime.outcomes(task.state.checkpoint.payments, context);
+ // ...commit the checkout's own outcome
 },
 ```
 
@@ -954,7 +953,7 @@ decide: async (task, runtime, context) => {
 - **Finishing:** a task that finishes while work it owns is still running is `completing`: its outcome is decided, but it becomes terminal, and `waitForTask()` returns, only once that work is done. A failed or aborted outcome aborts that work first.
 - **Aborting:** abort runs bottom-up. Aborting a task aborts the work it owns first, and its own abort handler starts only once that work is done, so each task undoes its own effects.
 
-[`23-child-tasks.ts`](test/examples/23-child-tasks.ts) runs a checkout with four payments: a declined card, a cancelled checkout, and a restart while the payments run.
+[`23-child-tasks.ts`](test/examples/subagents-and-child-tasks/23-child-tasks.ts) runs a checkout with four payments: a declined card, a cancelled checkout, and a restart while the payments run.
 
 ## Task Graph
 
@@ -963,15 +962,15 @@ decide: async (task, runtime, context) => {
 ```typescript
 const graph = await harness.watchTaskGraph(context);
 graph.start(async (call) => {
-	if (call.kind !== "value") return;
-	for (const node of Object.values(call.value.tasks)) {
-		const status = node.state.status === "waiting" ? `waiting on ${node.state.on.join(", ")}` : node.state.status;
-		console.log(`${node.id} ${node.kind} ${status}`, node.owner ?? `conversation ${node.conversationId}`);
-	}
+ if (call.kind !== "value") return;
+ for (const node of Object.values(call.value.tasks)) {
+  const status = node.state.status === "waiting" ? `waiting on ${node.state.on.join(", ")}` : node.state.status;
+  console.log(`${node.id} ${node.kind} ${status}`, node.owner ?? `conversation ${node.conversationId}`);
+ }
 });
 ```
 
-A task appears with the commit that creates it and leaves with the commit that makes it terminal. Statuses are the committed ones: `pending`, `running`, `waiting` (with `on` and `policy`), `sleeping` (with `until` and the `signals` keys it waits for, when set), and `completing` (with the held outcome's status). After a restart, tasks that were `running` show as `pending` until they run again. Whether a pending task is blocked by a missing definition is not part of the graph; `harness.inspect()` reports that. The graph lists live tasks only: once a subagent's owner task is terminal, a later task in its conversation is a top-level node, and the conversation's `ConversationRecord.owner` (also in its view's `conversation`) links it to its parent. [`23-child-tasks.ts`](test/examples/23-child-tasks.ts) prints the checkout's tree while its payments run.
+A task appears with the commit that creates it and leaves with the commit that makes it terminal. Statuses are the committed ones: `pending`, `running`, `waiting` (with `on` and `policy`), `sleeping` (with `until` and the `signals` keys it waits for, when set), and `completing` (with the held outcome's status). After a restart, tasks that were `running` show as `pending` until they run again. Whether a pending task is blocked by a missing definition is not part of the graph; `harness.inspect()` reports that. The graph lists live tasks only: once a subagent's owner task is terminal, a later task in its conversation is a top-level node, and the conversation's `ConversationRecord.owner` (also in its view's `conversation`) links it to its parent. [`23-child-tasks.ts`](test/examples/subagents-and-child-tasks/23-child-tasks.ts) prints the checkout's tree while its payments run.
 
 ## Your Own State
 
@@ -981,17 +980,17 @@ Documents are typed JSON objects committed together with entries. Define one, an
 import { defineDoc } from "@nycode/durable";
 
 const Todos = defineDoc<{ items: string[] }>({
-	kind: "app.todos",
-	version: 1,
-	scope: "conversation",
-	history: "latest", // or "rewindable" to read old values with snapshotAsOf()
-	fork: "initial", // what a fork starts with: "initial", "current", or "asOf"
-	initial: () => ({ items: [] }),
-	checkpointWhen: () => false, // required: true stores this change as a complete base, bounding replay
+ kind: "app.todos",
+ version: 1,
+ scope: "conversation",
+ history: "latest", // or "rewindable" to read old values with snapshotAsOf()
+ fork: "initial", // what a fork starts with: "initial", "current", or "asOf"
+ initial: () => ({ items: [] }),
+ checkpointWhen: () => false, // required: true stores this change as a complete base, bounding replay
 });
 
 await root.commit(async (tx) => {
-	(await tx.doc(Todos, root.id)).items.push("write docs");
+ (await tx.doc(Todos, root.id)).items.push("write docs");
 }, context);
 console.log(await harness.snapshot(Todos, root.id, context));
 ```
@@ -1000,17 +999,17 @@ A commit whose changes are cheap to lose, such as your own streamed progress, ca
 
 ```typescript
 await root.commit(
-	async (tx) => {
-		(await tx.doc(Todos, root.id)).items.push("draft"); // a document like Todos: latest, fork "initial"
-	},
-	context,
-	{ persistence: { kind: "deferred", withinMs: 1_000 } }, // without withinMs: settings.progress.persistWithinMs
+ async (tx) => {
+  (await tx.doc(Todos, root.id)).items.push("draft"); // a document like Todos: latest, fork "initial"
+ },
+ context,
+ { persistence: { kind: "deferred", withinMs: 1_000 } }, // without withinMs: settings.progress.persistWithinMs
 );
 ```
 
 Watches and the view see it at once. Storage gets it with the next commit that reads or writes the document, before the document leaves memory, at close, and at the latest about `withinMs` later; `observeCommits()` sees it then, with exactly what was stored (a document the commit retires shows as its retirement only). A crash loses what was not stored yet, so derive nothing durable from such a value outside a commit that reads it. Only a commit that changes nothing but existing documents with `history: "latest"` and `fork: "initial"` is deferred; anything else in it, such as an entry, a new document, or a task state, stores it at once.
 
-`harness.watchDoc()` watches one document like the view above. A document watch follows its address: a retirement is a call with `retired: true`, the last value the watch was given (a change made in the retiring commit itself is not shown), and no ops, and a document created there later arrives as `[["r", value]]` on the same watch. A task document's watch ends `ended` with its task: once the retirement call of the commit that ends the task has returned, or at the Harness's close if that call was never delivered (a watch never started); an observer of it gets `end({ kind: "ended" })` right after the retirement. `HarnessOptions.conversationCreated(tx, conversation)` runs in every commit that creates or forks a conversation, including a tool's raw `tx.createConversation()`, so every conversation gets your documents; `init` in `createConversation()`, `fork()`, and `root()` writes per-call data in the same commit. An extension's tools, sections, and hooks read their own documents through `api` or `input.read`, and treat an absent one as its default ([`10-extension-state.ts`](test/examples/10-extension-state.ts)).
+`harness.watchDoc()` watches one document like the view above. A document watch follows its address: a retirement is a call with `retired: true`, the last value the watch was given (a change made in the retiring commit itself is not shown), and no ops, and a document created there later arrives as `[["r", value]]` on the same watch. A task document's watch ends `ended` with its task: once the retirement call of the commit that ends the task has returned, or at the Harness's close if that call was never delivered (a watch never started); an observer of it gets `end({ kind: "ended" })` right after the retirement. `HarnessOptions.conversationCreated(tx, conversation)` runs in every commit that creates or forks a conversation, including a tool's raw `tx.createConversation()`, so every conversation gets your documents; `init` in `createConversation()`, `fork()`, and `root()` writes per-call data in the same commit. An extension's tools, sections, and hooks read their own documents through `api` or `input.read`, and treat an absent one as its default ([`10-extension-state.ts`](test/examples/harness-configuration/10-extension-state.ts)).
 
 ## Usage and Cost
 
@@ -1057,8 +1056,8 @@ SQLite adapters implement promise-based `exec`, `run`, `get`, `all`, `transactio
 
 ```typescript
 await database.transaction(async (transaction) => {
-	await transaction.exec("CREATE TABLE example (value TEXT)");
-	await transaction.run("INSERT INTO example (value) VALUES (?)", "stored atomically");
+ await transaction.exec("CREATE TABLE example (value TEXT)");
+ await transaction.run("INSERT INTO example (value) VALUES (?)", "stored atomically");
 });
 ```
 
@@ -1069,12 +1068,12 @@ import { registerStorageConformance } from "@nycode/durable/testing";
 import { describe, expect, it } from "vitest";
 
 registerStorageConformance({ describe, expect, it }, "My Storage", async (use) => {
-	const storage = await openMyStorage();
-	try {
-		await use(storage);
-	} finally {
-		await closeMyStorage(storage);
-	}
+ const storage = await openMyStorage();
+ try {
+  await use(storage);
+ } finally {
+  await closeMyStorage(storage);
+ }
 });
 ```
 
@@ -1092,7 +1091,7 @@ Three rules decide what an error does:
 
 ```typescript
 harness.closed.then((end) => {
-	if (end.kind === "failed") reopen(end.error);
+ if (end.kind === "failed") reopen(end.error);
 });
 ```
 
@@ -1100,49 +1099,49 @@ A failure closes the Harness by itself; `closed` settles once that close is done
 
 ## Examples
 
-Runnable examples live in [`test/examples`](test/examples). Run one from this package directory with:
+Runnable examples live in [`test/examples`](test/examples), one subdirectory per topic. Run one from this package directory with:
 
 ```bash
-node --conditions=source --experimental-strip-types test/examples/13-chat.ts
+node --conditions=source --experimental-strip-types test/examples/chat-and-clients/13-chat.ts
 ```
 
 | Example | Shows |
 |---|---|
-| [13-chat](test/examples/13-chat.ts) | One question and answer |
-| [15-real-model](test/examples/15-real-model.ts) | Streaming an answer from OpenAI |
-| [16-coding-tools](test/examples/16-coding-tools.ts) | A tool-using turn on JSONL storage |
-| [17-print](test/examples/17-print.ts) | Print mode: submit a prompt, print the answer |
-| [18-json](test/examples/18-json.ts) | JSON mode: raw view operations, or appended entries and `nycode.live` per change, on SQLite, JSONL, or memory |
-| [19-inbox](test/examples/19-inbox.ts) | Steers, follow-ups, writes, and withdrawal while busy |
-| [20-late-join](test/examples/20-late-join.ts) | Attaching a view mid-run: the running tool's output, then the streamed answer |
-| [21-subagent-foreground](test/examples/21-subagent-foreground.ts) | A replay-safe subagent tool whose child the call owns, with the child's transcript under the call |
-| [22-subagent-background](test/examples/22-subagent-background.ts) | Persistent subagents: spawn, steer, stop, list, answers reported back, restart-safe |
-| [23-child-tasks](test/examples/23-child-tasks.ts) | A checkout that owns and waits for four payments: failFast, abort, restart |
-| [24-compaction](test/examples/24-compaction.ts) | A long chat compacted in the background, manually, and after a context overflow |
-| [25-coding-agent](test/examples/25-coding-agent.ts) | CodingTools, live settings from a settings object, an environment that follows the conversation's directory |
-| [26-plan-mode](test/examples/26-plan-mode.ts) | A read-only plan mode as an extension with its own document, switched with `configure()` |
-| [27-reviewer](test/examples/27-reviewer.ts) | A reviewer conversation with its own model, extensions, tools, directory, and review loop |
-| [28-sandbox-per-conversation](test/examples/28-sandbox-per-conversation.ts) | An environment per conversation, looked up from an app document |
-| [29-tool-override](test/examples/29-tool-override.ts) | A same-name bash for some conversations, and a wrapper that times whichever bash won |
-| [30-reload-and-restart](test/examples/30-reload-and-restart.ts) | Reloading an extension mid-call, and stored choices surviving a restart |
-| [31-transcript](test/examples/31-transcript.ts) | A client's transcript over the windowed view: live appends, a stall with a gap, loading it and earlier pages, and resuming with `from` |
-| [32-tests-after-edits](test/examples/32-tests-after-edits.ts) | An `afterRun` hook that runs the tests after every run that edited files, a fix run when they fail, and input waiting for them |
-| [33-turn-limit-and-continue](test/examples/33-turn-limit-and-continue.ts) | A per-conversation turn limit, `runFailure`, and continuing without a user message |
-| [34-submit-in-commit](test/examples/34-submit-in-commit.ts) | Admitting a visitor's steer inside the host's own commit with `admit(tx, draft)` and `whenIdle: "reject"` |
-| [35-durable-on-the-store](test/examples/35-durable-on-the-store.ts) | A Harness on `StoreStorage` in a Chord host's store, next to a Chord object's own table: one commit queue, one id allocator, one export |
-| [36-durable-views](test/examples/36-durable-views.ts) | A Chord object following a Durable view with `self.follow`: its frames and a member reading the followed value |
-| [37-harness-registry](test/examples/37-harness-registry.ts) | A Harness in Chord objects: extensions contributed through a Chord registry, and a follower that moves to the next Harness when one closes |
-| [38-signals](test/examples/38-signals.ts) | `defineSignal()`, every `harness.signal()` result, and an early signal waking the sleep at once |
-| [39-ask-a-person](test/examples/39-ask-a-person.ts) | A task sleeping on a person's answer with a deadline: answered, then expired with a late answer refused; `wake()` while it sleeps |
-| [40-tool-waits-for-webhook](test/examples/40-tool-waits-for-webhook.ts) | A CI tool that parks on its webhook's signal: a crash before the park (idempotency memo) and Stop while parked (`cancel`) |
-| [41-tool-polls](test/examples/41-tool-polls.ts) | A tool that parks on time to poll a slow job with backoff |
-| [42-parallel-children](test/examples/42-parallel-children.ts) | `executeTool(..., { wait: false })` and a park with `policy: "any"`, collecting results by key across wakes |
-| [43-subagent-waits](test/examples/43-subagent-waits.ts) | A subagent tool parked on `SubmissionSettled` (`notify`) while its child parks on a person |
-| [44-approval-gate](test/examples/44-approval-gate.ts) | A `beforeTool` approval gate keyed by the arguments with a memoized deadline, a second gate asked on every wake, denial and expiry |
-| [45-review-on-yield](test/examples/45-review-on-yield.ts) | An `onYield` review task whose `{ continue }` sends the agent back, and a queued user message winning over it |
-| [46-after-tools-terminate](test/examples/46-after-tools-terminate.ts) | An `afterTools` task asking a person whether to go on: a steer, then `{ terminate: true }` |
-| [47-fit-images](test/examples/47-fit-images.ts) | Images fitted to the model's limits before they are stored: an attached photo with `fitImage`, a tool's screenshot with the `fit-images` extension |
-| [00](test/examples/00-conversation.ts)–[12](test/examples/12-recovery.ts) | The layers underneath: sessions, documents, forks, watches, the Harness, agent configuration, reload, extension state, tasks, recovery |
+| [13-chat](test/examples/chat-and-clients/13-chat.ts) | One question and answer |
+| [15-real-model](test/examples/chat-and-clients/15-real-model.ts) | Streaming an answer from OpenAI |
+| [16-coding-tools](test/examples/coding-agents/16-coding-tools.ts) | A tool-using turn on JSONL storage |
+| [17-print](test/examples/chat-and-clients/17-print.ts) | Print mode: submit a prompt, print the answer |
+| [18-json](test/examples/chat-and-clients/18-json.ts) | JSON mode: raw view operations, or appended entries and `nycode.live` per change, on SQLite, JSONL, or memory |
+| [19-inbox](test/examples/chat-and-clients/19-inbox.ts) | Steers, follow-ups, writes, and withdrawal while busy |
+| [20-late-join](test/examples/chat-and-clients/20-late-join.ts) | Attaching a view mid-run: the running tool's output, then the streamed answer |
+| [21-subagent-foreground](test/examples/subagents-and-child-tasks/21-subagent-foreground.ts) | A replay-safe subagent tool whose child the call owns, with the child's transcript under the call |
+| [22-subagent-background](test/examples/subagents-and-child-tasks/22-subagent-background.ts) | Persistent subagents: spawn, steer, stop, list, answers reported back, restart-safe |
+| [23-child-tasks](test/examples/subagents-and-child-tasks/23-child-tasks.ts) | A checkout that owns and waits for four payments: failFast, abort, restart |
+| [24-compaction](test/examples/run-hooks/24-compaction.ts) | A long chat compacted in the background, manually, and after a context overflow |
+| [25-coding-agent](test/examples/coding-agents/25-coding-agent.ts) | CodingTools, live settings from a settings object, an environment that follows the conversation's directory |
+| [26-plan-mode](test/examples/coding-agents/26-plan-mode.ts) | A read-only plan mode as an extension with its own document, switched with `configure()` |
+| [27-reviewer](test/examples/coding-agents/27-reviewer.ts) | A reviewer conversation with its own model, extensions, tools, directory, and review loop |
+| [28-sandbox-per-conversation](test/examples/coding-agents/28-sandbox-per-conversation.ts) | An environment per conversation, looked up from an app document |
+| [29-tool-override](test/examples/coding-agents/29-tool-override.ts) | A same-name bash for some conversations, and a wrapper that times whichever bash won |
+| [30-reload-and-restart](test/examples/recovery-and-waits/30-reload-and-restart.ts) | Reloading an extension mid-call, and stored choices surviving a restart |
+| [31-transcript](test/examples/chat-and-clients/31-transcript.ts) | A client's transcript over the windowed view: live appends, a stall with a gap, loading it and earlier pages, and resuming with `from` |
+| [32-tests-after-edits](test/examples/run-hooks/32-tests-after-edits.ts) | An `afterRun` hook that runs the tests after every run that edited files, a fix run when they fail, and input waiting for them |
+| [33-turn-limit-and-continue](test/examples/run-hooks/33-turn-limit-and-continue.ts) | A per-conversation turn limit, `runFailure`, and continuing without a user message |
+| [34-submit-in-commit](test/examples/run-hooks/34-submit-in-commit.ts) | Admitting a visitor's steer inside the host's own commit with `admit(tx, draft)` and `whenIdle: "reject"` |
+| [35-durable-on-the-store](test/examples/on-the-store/35-durable-on-the-store.ts) | A Harness on `StoreStorage` in a Chord host's store, next to a Chord object's own table: one commit queue, one id allocator, one export |
+| [36-durable-views](test/examples/on-the-store/36-durable-views.ts) | A Chord object following a Durable view with `self.follow`: its frames and a member reading the followed value |
+| [37-harness-registry](test/examples/on-the-store/37-harness-registry.ts) | A Harness in Chord objects: extensions contributed through a Chord registry, and a follower that moves to the next Harness when one closes |
+| [38-signals](test/examples/recovery-and-waits/38-signals.ts) | `defineSignal()`, every `harness.signal()` result, and an early signal waking the sleep at once |
+| [39-ask-a-person](test/examples/recovery-and-waits/39-ask-a-person.ts) | A task sleeping on a person's answer with a deadline: answered, then expired with a late answer refused; `wake()` while it sleeps |
+| [40-tool-waits-for-webhook](test/examples/recovery-and-waits/40-tool-waits-for-webhook.ts) | A CI tool that parks on its webhook's signal: a crash before the park (idempotency memo) and Stop while parked (`cancel`) |
+| [41-tool-polls](test/examples/recovery-and-waits/41-tool-polls.ts) | A tool that parks on time to poll a slow job with backoff |
+| [42-parallel-children](test/examples/subagents-and-child-tasks/42-parallel-children.ts) | `executeTool(..., { wait: false })` and a park with `policy: "any"`, collecting results by key across wakes |
+| [43-subagent-waits](test/examples/subagents-and-child-tasks/43-subagent-waits.ts) | A subagent tool parked on `SubmissionSettled` (`notify`) while its child parks on a person |
+| [44-approval-gate](test/examples/run-hooks/44-approval-gate.ts) | A `beforeTool` approval gate keyed by the arguments with a memoized deadline, a second gate asked on every wake, denial and expiry |
+| [45-review-on-yield](test/examples/run-hooks/45-review-on-yield.ts) | An `onYield` review task whose `{ continue }` sends the agent back, and a queued user message winning over it |
+| [46-after-tools-terminate](test/examples/run-hooks/46-after-tools-terminate.ts) | An `afterTools` task asking a person whether to go on: a steer, then `{ terminate: true }` |
+| [47-fit-images](test/examples/coding-agents/47-fit-images.ts) | Images fitted to the model's limits before they are stored: an attached photo with `fitImage`, a tool's screenshot with the `fit-images` extension |
+| [00](test/examples/session-and-tasks/00-conversation.ts)–[12](test/examples/recovery-and-waits/12-recovery.ts) | The layers underneath: sessions, documents, forks, watches, the Harness, agent configuration, reload, extension state, tasks, recovery |
 
 Examples that call OpenAI need `OPENAI_API_KEY`; most use the faux provider otherwise.
 

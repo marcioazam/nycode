@@ -1,5 +1,7 @@
 // The newest entry and newest head marker of each recently used conversation, kept current from the Session's commits.
-import type { ConversationId, EntryId, EntryRecord, StorageWrite } from "../types.ts";
+
+import type { StorageWrite } from "../storage/types.ts";
+import type { ConversationId, EntryId, EntryRecord } from "../types.ts";
 
 /** An entry that carries a `head`: the marker of a context range. */
 export type HeadMarker = EntryRecord & { readonly head: EntryId };

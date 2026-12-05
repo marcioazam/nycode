@@ -1,4 +1,4 @@
-// Launcher-only clipboard writer, copied from coding-agent utils/clipboard.ts (copyToClipboard) and clipboard-command.ts.
+// Launcher-only clipboard writer, copied from coding-agent clipboard/clipboard.ts (copyToClipboard) and clipboard-command.ts.
 // OSC 52 is written by the launcher itself (the worker's OSC is always filtered). Only called under a grant
 // (p2-tui-port.md section 3.1 rules 4-5).
 import { spawn } from "node:child_process";
@@ -120,7 +120,7 @@ export async function copyToClipboard(
 	if (!copied) throw new Error("Clipboard unavailable (install wl-copy, xclip or xsel)");
 }
 
-/** Copied from coding-agent utils/open-browser.ts: the platform opener with argv, never a shell. */
+/** Copied from coding-agent browser/open-browser.ts: the platform opener with argv, never a shell. */
 export function openBrowser(target: string, platform: string = osPlatform()): void {
 	const [command, args]: [string, string[]] =
 		platform === "darwin"
@@ -133,7 +133,7 @@ export function openBrowser(target: string, platform: string = osPlatform()): vo
 		.unref();
 }
 
-/** Copied from coding-agent utils/clipboard.ts `readClipboardText`: platform tools, then the native clipboard. */
+/** Copied from coding-agent clipboard/clipboard.ts `readClipboardText`: platform tools, then the native clipboard. */
 export async function readClipboardText(
 	env: NodeJS.ProcessEnv = process.env,
 	platform: string = osPlatform(),
@@ -177,7 +177,7 @@ const preferredImage = (types: string[]): string | undefined => {
 	}
 	return undefined;
 };
-/** Copied from coding-agent utils/mime.ts `detectSupportedImageMimeType` (the formats p2 accepts). */
+/** Copied from coding-agent fs/mime.ts `detectSupportedImageMimeType` (the formats p2 accepts). */
 export function sniffImage(bytes: Uint8Array): string | undefined {
 	const ascii = (offset: number, text: string) =>
 		[...text].every((char, index) => bytes[offset + index] === char.charCodeAt(0));
@@ -190,7 +190,7 @@ export function sniffImage(bytes: Uint8Array): string | undefined {
 }
 
 /**
- * Copied from coding-agent utils/clipboard-image.ts `readClipboardImage` without Photon conversion (unsupported formats
+ * Copied from coding-agent clipboard/clipboard-image.ts `readClipboardImage` without Photon conversion (unsupported formats
  * are not images here): wl-paste, xclip, WSL's PowerShell is left out, then the native clipboard.
  */
 export async function readClipboardImage(

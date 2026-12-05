@@ -51,9 +51,9 @@ conhecido de perda de dados, e todo shell e Python próprio limpo nos linters qu
   era cronológica.
 - D10. `stats.ts` fica. O plano o removia (base `5845b49b6`: sem teste, só o diretório legado `--slug--`), mas
   a `origin/main` o atualizou no #484 (soma o uso das entradas `compaction` e `usage`) e criou
-  `scripts/stats.test.ts`. Remover código que o dono acabou de manter e testar é decisão dele; o defeito do
+  `scripts/session-core/stats.test.ts`. Remover código que o dono acabou de manter e testar é decisão dele; o defeito do
   diretório legado foi corrigido em 2026-12-03: `stats.ts` usa o `findMatchingSessionFiles` do `cost.ts`
-  (diretório com hash, legado e cabeçalho `cwd`), com teste em `scripts/stats.test.ts`.
+  (diretório com hash, legado e cabeçalho `cwd`), com teste em `scripts/session-core/stats.test.ts`.
 - D7. As decisões D1 a D3 foram tomadas sem pergunta (regra do dono: decidir e registrar) e aprovadas com o plano.
 
 ### Regra de sync para os arquivos upstream removidos

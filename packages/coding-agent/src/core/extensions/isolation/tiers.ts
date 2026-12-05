@@ -133,8 +133,8 @@ export async function dispatchTieredToolCall(
 	const allowUserOverrideDeny = options.allowUserOverrideDeny === true;
 
 	const runFrom = async (index: number, currentEvent: ToolCallEvent): Promise<ToolCallEventResult | undefined> => {
-		if (index >= entries.length) return undefined;
 		const entry = entries[index];
+		if (entry === undefined) return undefined;
 		let nextCalled = false;
 		let innerResult: ToolCallEventResult | undefined;
 
@@ -169,11 +169,10 @@ export async function dispatchTieredToolCall(
 						),
 					);
 				}
-				let jumpIndex = index + 1;
-				while (jumpIndex < entries.length && tierRank(entries[jumpIndex].tier) < targetRank) {
-					jumpIndex++;
-				}
-				return invokeNext(jumpIndex, overrideEvent);
+				const innerIndex = entries.findIndex(
+					(candidate, at) => at > index && tierRank(candidate.tier) >= targetRank,
+				);
+				return invokeNext(innerIndex === -1 ? entries.length : innerIndex, overrideEvent);
 			},
 			origin: entry.origin,
 			get budgetMs(): number {

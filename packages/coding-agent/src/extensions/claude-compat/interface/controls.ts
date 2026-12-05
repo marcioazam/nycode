@@ -19,17 +19,17 @@ const METHODS = ["mode", "setFocus", "isFocus", "setPromptColor", "getPromptColo
 
 /** Devolve o controlador só se a forma bate; ausente ou de outra versão = `undefined` (capacidade ausente, nada simulado). */
 export function getControls(holder: object = globalThis): Controls | undefined {
-	const c = (holder as Record<symbol, unknown>)[CONTROLS_KEY] as Record<string, unknown> | undefined;
-	if (!c || typeof c !== "object" || c.apiVersion !== 1) return undefined;
-	return METHODS.every((m) => typeof c[m] === "function") ? (c as unknown as Controls) : undefined;
+	const c: unknown = Reflect.get(holder, CONTROLS_KEY);
+	if (!c || typeof c !== "object" || Reflect.get(c, "apiVersion") !== 1) return undefined;
+	return METHODS.every((m) => typeof Reflect.get(c, m) === "function") ? (c as Controls) : undefined;
 }
 
 export const MISSING =
 	"Capacidade ausente: o core do Nycode não tem o controle de interface (patch ui-controls, ainda não portado). Nada foi alterado.";
 
 /** Eco seguro de um argumento digitado: sem controles/escape nas mensagens. */
-export const echo = (raw: string): string =>
+export const echo = (raw: string, max = 20): string =>
 	raw
 		.trim()
-		.slice(0, 20)
+		.slice(0, max)
 		.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?");

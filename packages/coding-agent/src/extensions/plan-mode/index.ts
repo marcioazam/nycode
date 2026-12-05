@@ -15,7 +15,6 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentMessage } from "@nycode/agent-core";
 import type { AssistantMessage } from "@nycode/ai";
 import { Key } from "@nycode/tui";
 import { getAgentDir } from "../../config.ts";
@@ -32,18 +31,13 @@ import {
 	snapshotPlan,
 } from "../../core/plan/framing.ts";
 import { createPhaseProfiles } from "../../core/plan/phase-profile.ts";
-import type { SessionEntry } from "../../core/session-manager.ts";
-import { resolveNycodeSettings } from "../../core/settings-nycode.ts";
+import type { SessionEntry } from "../../core/session/session-manager.ts";
+import { resolveNycodeSettings } from "../../core/settings/settings-nycode.ts";
 import { PLAN_MODE_CHANNEL, TODO_STEP_DONE_CHANNEL } from "../_shared/events/plan-mode-state.ts";
 import { isGoalActive } from "../_shared/goal/goal-state.ts";
 import type { UiTheme } from "../subagent/fleet-ui/panel.ts";
 import { hudTheme } from "../subagent/fleet-ui/style/palette.ts";
-import {
-	CLEAR_CONTEXT_CHOICE,
-	clearContextAndExecute,
-	type PlanActionHost,
-	startExecution,
-} from "./actions/clear-context.ts";
+import { type PlanActionHost, promptPlanNextAction, startExecution } from "./actions/clear-context.ts";
 import { registerEnterPlanModeTool, registerPlanModeCompleteTool } from "./actions/enter-tool.ts";
 import { resolvePlanWorkflowSkillPath } from "./actions/skill-path.ts";
 import { openPlanFile, planMarkdown } from "./manage.ts";
@@ -59,27 +53,18 @@ import {
 	PLAN_CHILD_ENV,
 	PLAN_ENDED_NOTE,
 	PLAN_MODE_TOOLS,
-	PLAN_RESET_CHOICE,
 	PLAN_STATE_CHANNEL,
 	readPlanFileSafe,
 	registerPlanPermissionController,
 } from "./messages.ts";
 import { PlanModal, planTitle } from "./modal.ts";
+import { markCompletedSteps, restoredPlanState, type TodoItem, todoRowsProgress, todosToItems } from "./plan-tasks.ts";
+import { isSafeCommand } from "./policy/bash-allowlist.ts";
+import { isPlanModeToolAllowed, type PlanToolPolicy, plansDir } from "./policy/tool-policy.ts";
 import { donePaint, fmtSent, sentTimestamp } from "./render/done-paint.ts";
 import { renderDoneTags } from "./render/done-view.ts";
 import { PlanSection, setPlanPath } from "./section.ts";
 import { createStepPublisher } from "./sync/todo-sync.ts";
-import {
-	isPlanModeToolAllowed,
-	isSafeCommand,
-	markCompletedSteps,
-	type PlanToolPolicy,
-	plansDir,
-	restoredPlanState,
-	type TodoItem,
-	todoRowsProgress,
-	todosToItems,
-} from "./utils.ts";
 
 export default function planModeExtension(nycode: ExtensionAPI): void {
 	let planModeEnabled = false;
@@ -159,7 +144,7 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 	let lastPersisted = "";
 	let lastProgress = "";
 	const steps = createStepPublisher(nycode);
-	// Títulos da execução mais recente: endExecution zera todoItems, e as tags já mostradas são redesenhadas depois.
+	// Step titles from the latest execution: endExecution clears todoItems, while rendered tags may repaint afterward.
 	let finishedTodos: TodoItem[] = [];
 	// Data/hora do envio das mensagens do assistente (mensagens em streaming não trazem timestamp na 1ª chamada: cacheia a hora real).
 	const sentTimes = new Map<string, number>();
@@ -193,7 +178,7 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 			showClearContextOnPlanAccept?: unknown;
 		};
 		return {
-			plansDirectory: typeof rawPlan.plansDirectory === "string" ? rawPlan.plansDirectory : undefined,
+			...(typeof rawPlan.plansDirectory === "string" ? { plansDirectory: rawPlan.plansDirectory } : {}),
 			showClearContextOnPlanAccept:
 				typeof rawPlan.showClearContextOnPlanAccept === "boolean" ? rawPlan.showClearContextOnPlanAccept : true,
 		};
@@ -215,8 +200,8 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 	const toolPolicy = (ctx?: ExtensionContext): PlanToolPolicy => ({
 		tools: nycode.getAllTools?.() ?? [],
 		userReadOnly: resolveNycodeSettings(nycode.getSettings(), process.env).plan.readOnlyTools,
-		cwd: ctx?.cwd,
-		activePlanFile: planFile || undefined,
+		...(ctx?.cwd !== undefined ? { cwd: ctx.cwd } : {}),
+		...(planFile ? { activePlanFile: planFile } : {}),
 	});
 
 	const registeredTools = (): Set<string> => new Set((nycode.getAllTools?.() ?? []).map((tool) => tool.name));
@@ -275,11 +260,12 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 		// Checklist: the Plan section below the status line (title, done/total, bounded scrolling body, rule).
 		lastCtx = ctx;
 		// The todo tool keeps its own list during execution: a `todo d/t` summary on the footer shows it (D4).
+		const doingText = externalTodos.find((t) => t.doing && !t.completed)?.text;
 		const todo =
 			executionMode && externalTodos.length > 0
 				? {
 						...todoRowsProgress(externalTodos),
-						doing: externalTodos.find((t) => t.doing && !t.completed)?.text,
+						...(doingText !== undefined ? { doing: doingText } : {}),
 					}
 				: undefined;
 		planSection.update(ctx, executionMode ? todoItems : externalTodos, executionMode ? "plan" : "todo", {
@@ -293,7 +279,20 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 	let externalTodos: TodoItem[] = [];
 	let lastCtx: ExtensionContext | undefined;
 	nycode.events.on("nycode:todos", (data) => {
-		externalTodos = todosToItems(data as Array<{ id: number; text: string; status: string; reason?: string }>);
+		if (!Array.isArray(data)) return;
+		const rows: Array<{ id: number; text: string; status: string; reason?: string }> = [];
+		for (const entry of data) {
+			if (typeof entry !== "object" || entry === null) continue;
+			const r = entry as Record<string, unknown>;
+			if (typeof r.id !== "number" || typeof r.text !== "string" || typeof r.status !== "string") continue;
+			rows.push({
+				id: r.id,
+				text: r.text,
+				status: r.status,
+				...(typeof r.reason === "string" ? { reason: r.reason } : {}),
+			});
+		}
+		externalTodos = todosToItems(rows);
 		if (!lastCtx) return;
 		try {
 			if (executionMode) updateStatus(lastCtx);
@@ -413,6 +412,7 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 			planFromTool = false;
 		},
 		shouldShowClearContext: () => readPlanConfig().showClearContextOnPlanAccept,
+		startFreshExecution: (ctx) => startFreshExecution(ctx),
 	};
 
 	function startFreshExecution(ctx: ExtensionContext): void {
@@ -430,35 +430,6 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 		else resume();
 	}
 
-	async function promptNextAction(ctx: ExtensionContext): Promise<void> {
-		// Bypass asks nothing: the accepted plan executes at once.
-		if (isBypassOn()) {
-			startExecution(nycode, ctx, planActionHost);
-			return;
-		}
-		const executeLabel = todoItems.length > 0 ? "Execute the plan (track progress)" : "Execute the plan";
-		const choices = [
-			executeLabel,
-			...(planActionHost.shouldShowClearContext() ? [CLEAR_CONTEXT_CHOICE] : []),
-			"Stay in plan mode",
-			"Refine the plan",
-		];
-		const choice = await ctx.ui.select("Plan mode - what next?", choices);
-		if (choice === PLAN_RESET_CHOICE) {
-			startFreshExecution(ctx);
-		} else if (choice === CLEAR_CONTEXT_CHOICE) {
-			clearContextAndExecute(nycode, ctx, planActionHost);
-		} else if (choice?.startsWith("Execute")) {
-			startExecution(nycode, ctx, planActionHost);
-		} else if (choice === "Refine the plan") {
-			planActionHost.clearPlanFromTool();
-			const refinement = await ctx.ui.editor("Refine the plan:", "");
-			if (refinement?.trim()) {
-				nycode.sendUserMessage(refinement.trim(), ctx.isIdle() ? {} : { deliverAs: "followUp" });
-			}
-		}
-	}
-
 	registerEnterPlanModeTool(nycode, {
 		isActive: () => planModeEnabled,
 		enter: (ctx) => {
@@ -472,8 +443,8 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 		const messages: AssistantMessage[] = [];
 		for (let i = executeIndex + 1; i < entries.length; i++) {
 			const entry = entries[i];
-			if (entry.type === "message" && "message" in entry && isAssistantMessage(entry.message as AgentMessage)) {
-				messages.push(entry.message as AssistantMessage);
+			if (entry?.type === "message" && isAssistantMessage(entry.message)) {
+				messages.push(entry.message);
 			}
 		}
 		markCompletedSteps(messages.map(getTextContent).join("\n"), todoItems);
@@ -577,7 +548,7 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 			event.input.agentScope = "user";
 		if (event.toolName !== "bash") return;
 
-		const command = event.input.command as string;
+		const command = typeof event.input.command === "string" ? event.input.command : "";
 		if (!isSafeCommand(command)) {
 			return {
 				block: true,
@@ -666,7 +637,7 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 		// bypass there is no menu (the plan executes at once), so no UI is needed.
 		if (!planFromTool || last?.stopReason === "aborted" || (!ctx.hasUI && !isBypassOn())) return;
 		planFromTool = false;
-		await promptNextAction(ctx);
+		await promptPlanNextAction(nycode, ctx, planActionHost);
 	});
 
 	// Rebuilds the plan from the current branch: session start/resume (`fromFlag`: the --plan flag applies) and /tree or rewind (D6).
@@ -703,7 +674,7 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 
 		planModeEnabled = restored.enabled ?? planModeEnabled;
 		todoItems = restored.todos ?? todoItems;
-		// Títulos das tags [DONE:n] já mostradas: o fim do plano grava a lista vazia, então vale o último plano gravado com etapas.
+		// Titles for already-rendered [DONE:n] tags: plan completion persists an empty list, so fall back to the last entry with steps.
 		if (todoItems.length === 0) {
 			const withTodos = findLast(
 				entries,
@@ -728,9 +699,10 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 		if (isResume && executionMode && todoItems.length > 0) {
 			rescanCompletion(entries);
 			// On hold when the branch ends on a PLAN WAITING / PLAN BLOCKED reply (D3).
-			const lastMessage = findLast(entries, (e) => e.type === "message") as { message?: AgentMessage } | undefined;
-			if (lastMessage?.message && isAssistantMessage(lastMessage.message))
+			const lastMessage = findLast(entries, (e) => e.type === "message");
+			if (lastMessage?.type === "message" && isAssistantMessage(lastMessage.message)) {
 				hold = holdOf(getTextContent(lastMessage.message));
+			}
 		}
 
 		if (planModeEnabled) {
@@ -760,12 +732,12 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 		}
 		lastPersisted = planModeEntry ? JSON.stringify(planPayload()) : "";
 		updateStatus(ctx);
-		if (!executionMode) steps.end(ctx); // ramo sem plano em execução: nenhum item ligado fica órfão
+		if (!executionMode) steps.end(ctx); // branch without an active plan: clear any linked todo items
 	}
 	nycode.on("session_start", (_event, ctx) => restoreFromBranch(ctx, true));
 	nycode.on("session_tree", (_event, ctx) => restoreFromBranch(ctx, false));
 
-	// Item ligado concluído pela ferramenta todo: mesmo efeito de um [DONE:n] (o fim do plano segue no agent_end).
+	// Linked item completed via the todo tool: same effect as a [DONE:n] tag (plan completion still runs on agent_end).
 	nycode.events.on(TODO_STEP_DONE_CHANNEL, (data) => {
 		const step = (data as { step?: unknown } | undefined)?.step;
 		const item = executionMode ? todoItems.find((t) => t.step === step) : undefined;
@@ -774,12 +746,12 @@ export default function planModeExtension(nycode: ExtensionAPI): void {
 		try {
 			if (lastCtx) updateStatus(lastCtx);
 		} catch {
-			lastCtx = undefined; // contexto de sessão velho
+			lastCtx = undefined; // stale session context
 		}
 		persistState();
 	});
 
-	// Controle semântico para Shift+Tab e /permissions plan (claude-compat).
+	// Semantic controller for Shift+Tab and /permissions plan (Claude compatibility).
 	registerPlanPermissionController(nycode, () => planModeEnabled === true, togglePlanMode);
 
 	nycode.on("session_shutdown", (_event, ctx) => planSection.shutdown(ctx));

@@ -179,6 +179,9 @@ function checkPush(rest: string[], head: string | undefined, repoOverridden: boo
 	}
 	if (force && [...targets].some((t) => PROTECTED_BRANCHES.has(t)))
 		return [["deny", "git push forçado para main/master"]];
+	// A glob destination (`+refs/heads/*:refs/heads/*`) forces every matching branch, main and master included.
+	if (force && [...targets].some((t) => t.includes("*")))
+		return [["deny", "git push forçado com refspec glob inclui main/master"]];
 	const implicit = refspecs.length === 0 || refspecs.some((a) => lstripPlus(a) === "HEAD" || lstripPlus(a) === "@");
 	if (force && flags.has("--all")) return [["deny", "git push forçado com --all inclui main/master"]];
 	if (force && implicit && PROTECTED_BRANCHES.has(headName)) {

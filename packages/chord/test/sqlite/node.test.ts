@@ -18,7 +18,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SqliteExecutor } from "../../src/sqlite/index.ts";
 import { NodeSqliteDatabase, openNodeSqliteDatabase } from "../../src/sqlite/node.ts";
-import { RUN_CHANGES, runChanges } from "./helpers.ts";
+import { RUN_CHANGES, runChanges } from "./fake-durable-object-storage.ts";
 
 vi.mock("node:fs", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs")>();

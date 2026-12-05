@@ -1,3 +1,4 @@
+// Applies the ops the tracker produced itself, copying each touched container once and trusting every path.
 import type { JsonValue } from "../json.ts";
 import type { Op, Path, Seg } from "./index.ts";
 
@@ -95,7 +96,8 @@ function read(target: JsonContainer, key: Seg): JsonValue {
 	return (target as Record<Seg, JsonValue>)[key]!;
 }
 
-function defineData(target: JsonContainer, key: Seg, value: JsonValue): void {
+/** Defines an own data property, never assigning: a setter inherited from the prototype chain must not run. */
+export function defineData(target: object, key: PropertyKey, value: JsonValue): void {
 	DATA_DESCRIPTOR.value = value;
 	Object.defineProperty(target, key, DATA_DESCRIPTOR);
 	DATA_DESCRIPTOR.value = undefined;

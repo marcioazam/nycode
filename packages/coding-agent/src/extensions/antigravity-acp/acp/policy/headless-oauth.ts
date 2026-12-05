@@ -29,7 +29,12 @@ export class HeadlessOAuthRelay {
 		fs.chmodSync(this.directory, 0o700);
 		this.captureFile = path.join(this.directory, "authorization-url");
 		const browser = path.join(this.directory, "capture-browser");
-		fs.writeFileSync(browser, `#!/bin/sh\numask 077\nprintf '%s\\n' "$1" > "$${CAPTURE_ENV}"\n`, { mode: 0o700 });
+		const captureVar = `$${CAPTURE_ENV}`;
+		fs.writeFileSync(
+			browser,
+			`#!/bin/sh\numask 077\ntmp="${captureVar}.$$.tmp"\nprintf '%s\\n' "$1" > "$tmp"\nmv -f "$tmp" "${captureVar}"\n`,
+			{ mode: 0o700 },
+		);
 		const executable = path.join(this.directory, "xdg-open");
 		fs.copyFileSync(browser, executable);
 		fs.chmodSync(executable, 0o700);
@@ -115,7 +120,12 @@ function parseAuthorization(text: string): CapturedOAuthAuthorization {
 	const redirect = url.searchParams.get("redirect_uri");
 	const state = url.searchParams.get("state");
 	if (!redirect || !state) throw new Error("Antigravity OAuth URL is missing redirect or state data");
-	const redirectUrl = new URL(redirect);
+	let redirectUrl: URL;
+	try {
+		redirectUrl = new URL(redirect);
+	} catch {
+		throw new Error("Antigravity produced an invalid OAuth redirect URL");
+	}
 	validateLoopback(redirectUrl);
 	const prompts = new Set(url.searchParams.get("prompt")?.split(/\s+/u).filter(Boolean));
 	prompts.delete("none");
@@ -129,7 +139,11 @@ function callbackUrl(input: string, authorization: CapturedOAuthAuthorization): 
 	if (!value) throw new Error("Google OAuth callback URL or authorization code is required");
 	let callback: URL;
 	if (/^https?:\/\//iu.test(value)) {
-		callback = new URL(value);
+		try {
+			callback = new URL(value);
+		} catch {
+			throw new Error("Invalid Google OAuth callback URL");
+		}
 	} else {
 		callback = new URL(authorization.redirectUrl);
 		const params = value.includes("=") ? new URLSearchParams(value.replace(/^\?/u, "")) : undefined;
@@ -178,7 +192,7 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
 		timer.unref?.();
 		const abort = () => {
 			clearTimeout(timer);
-			finish(() => reject(abortReason(signal!)));
+			finish(() => reject(signal ? abortReason(signal) : new Error("Antigravity OAuth login cancelled")));
 		};
 		signal?.addEventListener("abort", abort, { once: true });
 	});

@@ -158,7 +158,7 @@ export class AntigravityProcess {
 			command = nodeBinary;
 			args = [resolveSupervisorEntry(), "--command", launch.command, ...launch.args];
 		}
-		let resolveExit!: (exit: ProcessExit) => void;
+		let resolveExit: (exit: ProcessExit) => void = () => {};
 		this.exited = new Promise((resolve) => {
 			resolveExit = resolve;
 		});
@@ -180,17 +180,34 @@ export class AntigravityProcess {
 		child.stderr.on("data", (chunk: string) => {
 			this.stderr = redact((this.stderr + chunk).slice(-STDERR_LIMIT));
 			const lines = (this.stderrPartial + chunk).split("\n");
-			this.stderrPartial = lines.pop()!.slice(-STDERR_LINE_LIMIT);
+			this.stderrPartial = (lines.pop() ?? "").slice(-STDERR_LINE_LIMIT);
 			for (const line of lines) {
 				const safe = redact(line.slice(-STDERR_LINE_LIMIT));
 				for (const listener of this.stderrLineListeners) listener(safe);
 			}
 		});
+		const stderrDone = new Promise<void>((resolve) => {
+			if (child.stderr.readableEnded || child.stderr.destroyed) {
+				resolve();
+				return;
+			}
+			const done = () => {
+				child.stderr.off("end", done);
+				child.stderr.off("close", done);
+				child.stderr.off("error", done);
+				resolve();
+			};
+			child.stderr.once("end", done);
+			child.stderr.once("close", done);
+			child.stderr.once("error", done);
+		});
 		child.once("error", (cause) => {
 			this.finish(resolveExit, null, null, `spawn failed: ${cause.message}`);
 		});
 		child.once("exit", (code, signal) => {
-			this.finish(resolveExit, code, signal, this.stderr);
+			void Promise.race([stderrDone, delay(50)]).then(() => {
+				this.finish(resolveExit, code, signal, this.stderr);
+			});
 		});
 
 		this.input = Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>;
@@ -221,7 +238,7 @@ export class AntigravityProcess {
 	get alive(): boolean {
 		// child.killed only records that kill() was called; it does not mean the
 		// process has exited. Keep it alive until exit/error settles.
-		return !this.settled && this.child.exitCode === null;
+		return !this.settled && this.child.exitCode === null && this.child.signalCode === null;
 	}
 
 	async close(): Promise<void> {

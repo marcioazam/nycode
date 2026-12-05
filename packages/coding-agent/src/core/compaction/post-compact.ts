@@ -6,7 +6,8 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { SessionEntry } from "../session-manager.ts";
+import { escapeXmlAttr } from "../../text/xml-escape.ts";
+import type { SessionEntry } from "../session/session-manager.ts";
 import { sliceHead } from "../tools/truncate.ts";
 
 export const POST_COMPACT_CUSTOM_TYPE = "post-compact-context";
@@ -134,10 +135,11 @@ export function collectRecentFilesFromEntries(
 	const selected: string[] = [];
 	const seen = new Set<string>();
 	for (const list of [modifiedOrder, readOrder]) {
-		for (let i = list.length - 1; i >= 0 && selected.length < maxFiles; i--) {
-			if (!seen.has(list[i])) {
-				seen.add(list[i]);
-				selected.push(list[i]);
+		for (const filePath of list.toReversed()) {
+			if (selected.length >= maxFiles) break;
+			if (!seen.has(filePath)) {
+				seen.add(filePath);
+				selected.push(filePath);
 			}
 		}
 	}
@@ -191,7 +193,7 @@ export function buildPostCompactionAttachment(options: PostCompactAttachmentOpti
 		}
 		fileTokensUsed += tokens;
 		restoredFiles.push(rawPath);
-		fileBlocks.push(`<file path="${rawPath}">\n${text}\n</file>`);
+		fileBlocks.push(`<file path="${escapeXmlAttr(rawPath)}">\n${text}\n</file>`);
 	}
 	if (fileBlocks.length > 0) sections.push(`<restored-files>\n${fileBlocks.join("\n\n")}\n</restored-files>`);
 
@@ -215,7 +217,7 @@ export function buildPostCompactionAttachment(options: PostCompactAttachmentOpti
 			const tokens = estimateTextTokens(body);
 			if (skillTokensUsed + tokens > budgets.maxTotalSkillTokens) continue;
 			skillTokensUsed += tokens;
-			kept.push({ order: item.order, name, block: `<skill name="${name}">\n${body}\n</skill>` });
+			kept.push({ order: item.order, name, block: `<skill name="${escapeXmlAttr(name)}">\n${body}\n</skill>` });
 		}
 		if (kept.length > 0) {
 			kept.sort((a, b) => a.order - b.order);

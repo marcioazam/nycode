@@ -1,0 +1,12 @@
+packages/chord/src/documents/keyed-slot.ts	packages/chord/src/documents/keyed/keyed-slot.ts
+packages/chord/test/documents/keyed-slot.test.ts	packages/chord/test/documents/keyed/keyed-slot.test.ts
+packages/chord/src/documents/residency.ts	packages/chord/src/documents/keyed/residency.ts
+packages/chord/test/documents/residency.test.ts	packages/chord/test/documents/keyed/residency.test.ts
+packages/chord/src/documents/address-source.ts	packages/chord/src/documents/keyed/address-source.ts
+packages/chord/test/documents/address-source.test.ts	packages/chord/test/documents/keyed/address-source.test.ts
+packages/chord/src/documents/transaction.ts	packages/chord/src/documents/transactions/transaction.ts
+packages/chord/test/documents/transaction.test.ts	packages/chord/test/documents/transactions/transaction.test.ts
+packages/chord/src/documents/line.ts	packages/chord/src/documents/transactions/line.ts
+packages/chord/test/documents/line.test.ts	packages/chord/test/documents/transactions/line.test.ts
+packages/chord/src/documents/fence.ts	packages/chord/src/documents/transactions/fence.ts
+packages/chord/test/documents/fence.test.ts	packages/chord/test/documents/transactions/fence.test.ts

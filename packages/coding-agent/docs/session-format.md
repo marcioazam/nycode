@@ -4,10 +4,9 @@ Sessions are stored as JSONL (JSON Lines) files. Each line is a JSON object with
 
 For programmatic creation, persistence, and tree navigation, see the [`SessionManager` API](sdk.md#sessionmanager-api).
 
-
 ## File Location
 
-```
+```text
 ~/.nycode/agent/sessions/--<path>--/<timestamp>_<session-id>.jsonl
 ```
 
@@ -32,10 +31,11 @@ Existing sessions are automatically migrated to the current version (v3) when lo
 ## Source Files
 
 Source on GitHub ([nycode](https://github.com/marcioazam/nycode)):
-- [`packages/coding-agent/src/core/session-manager.ts`](https://github.com/marcioazam/nycode/blob/main/packages/coding-agent/src/core/session-manager.ts) - Session entry types and SessionManager
+- [`packages/coding-agent/src/core/session/entries/entry-types.ts`](https://github.com/marcioazam/nycode/blob/main/packages/coding-agent/src/core/session/entries/entry-types.ts) - Session entry types
+- [`packages/coding-agent/src/core/session/session-manager.ts`](https://github.com/marcioazam/nycode/blob/main/packages/coding-agent/src/core/session/session-manager.ts) - SessionManager
 - [Message Types](message-types.md) - Shared message and content-block reference
-- [`packages/coding-agent/src/core/messages.ts`](https://github.com/marcioazam/nycode/blob/main/packages/coding-agent/src/core/messages.ts) - Extended message types
-- [`packages/ai/src/types.ts`](https://github.com/marcioazam/nycode/blob/main/packages/ai/src/types.ts) - Base message and content-block types
+- [`packages/coding-agent/src/core/session/messages.ts`](https://github.com/marcioazam/nycode/blob/main/packages/coding-agent/src/core/session/messages.ts) - Extended message types
+- [`packages/ai/src/types/messages.ts`](https://github.com/marcioazam/nycode/blob/main/packages/ai/src/types/messages.ts) - Base message and content-block types
 - [`packages/agent/src/types.ts`](https://github.com/marcioazam/nycode/blob/main/packages/agent/src/types.ts) - Extensible `AgentMessage` union
 
 For TypeScript definitions in your project, inspect `node_modules/@nycode/coding-agent/dist/` and `node_modules/@nycode/ai/dist/`.
@@ -215,7 +215,7 @@ Entries normally form one tree, but navigation APIs can create multiple roots:
 - The "leaf" is the current position in the tree
 - Calling `resetLeaf()` or `branchWithSummary(null, ...)` allows a later entry to become another root
 
-```
+```text
 [user msg] ─── [assistant] ─── [user msg] ─── [assistant] ─┬─ [user msg] ← current leaf
                                                             │
                                                             └─ [branch_summary] ─── [user msg] ← alternate branch

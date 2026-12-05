@@ -1,6 +1,6 @@
 // Log lines: one outbox commit as one JSON line of a sync body, in an envelope with its version, encoded and decoded.
 
-import type { OutboxCommit } from "../store/outbox.ts";
+import type { OutboxCommit } from "../store/commits/outbox.ts";
 
 /**
  * Version of the line envelope. It changes when the envelope changes; the writes inside carry the store outbox's own

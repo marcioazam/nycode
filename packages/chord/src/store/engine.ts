@@ -6,8 +6,8 @@
 import { apply, type Op } from "../delta/index.ts";
 import type { JsonValue } from "../json.ts";
 import { BOUND_LIMIT, type SqliteExecutor } from "../sqlite/index.ts";
+import type { StagedWrite, Step } from "./commit-step/step.ts";
 import { TABLES } from "./schema.ts";
-import type { StagedWrite, Step } from "./step.ts";
 
 /**
  * A document's address: the owner name, the adapter's namespace (claimed with the owner: Chord's `chord`, `chord.jobs`,

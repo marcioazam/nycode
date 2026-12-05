@@ -1,0 +1,19 @@
+# L05C batch session: tests of src/core (see 05c-coding-agent-test-layout-core.md)
+packages/coding-agent/test/session-cwd.test.ts	packages/coding-agent/test/core/session/session-cwd.test.ts
+packages/coding-agent/test/usage-totals.test.ts	packages/coding-agent/test/core/session/usage-totals.test.ts
+packages/coding-agent/test/core/session-memory-reaping.test.ts	packages/coding-agent/test/core/session/session-manager/memory-reaping.test.ts
+packages/coding-agent/test/session-cyclic-parent.test.ts	packages/coding-agent/test/core/session/session-manager/cyclic-parent.test.ts
+packages/coding-agent/test/session-dir-legacy.test.ts	packages/coding-agent/test/core/session/session-manager/legacy-session-dir.test.ts
+packages/coding-agent/test/session-info-modified-timestamp.test.ts	packages/coding-agent/test/core/session/session-manager/session-info-modified.test.ts
+packages/coding-agent/test/session-context-edit.test.ts	packages/coding-agent/test/core/session/session-manager/context-edits.test.ts
+packages/coding-agent/test/session-manager/persistence/custom-session-id.test.ts	packages/coding-agent/test/core/session/session-manager/persistence/custom-session-id.test.ts
+packages/coding-agent/test/session-manager/persistence/file-operations.test.ts	packages/coding-agent/test/core/session/session-manager/persistence/file-operations.test.ts
+packages/coding-agent/test/session-manager/persistence/load-entries.test.ts	packages/coding-agent/test/core/session/session-manager/persistence/load-entries.test.ts
+packages/coding-agent/test/session-manager/persistence/migration.test.ts	packages/coding-agent/test/core/session/session-manager/persistence/migration.test.ts
+packages/coding-agent/test/session-manager/persistence/save-entry.test.ts	packages/coding-agent/test/core/session/session-manager/persistence/save-entry.test.ts
+packages/coding-agent/test/session-manager/tree/build-context.test.ts	packages/coding-agent/test/core/session/session-manager/tree/build-context.test.ts
+packages/coding-agent/test/session-manager/tree/labels.test.ts	packages/coding-agent/test/core/session/session-manager/tree/labels.test.ts
+packages/coding-agent/test/session-manager/tree/tree-traversal.test.ts	packages/coding-agent/test/core/session/session-manager/tree/tree-traversal.test.ts
+packages/coding-agent/test/core/session-store-conformance.test.ts	packages/coding-agent/test/core/session/store/conformance.test.ts
+packages/coding-agent/test/core/transcript-mirror-batcher.test.ts	packages/coding-agent/test/core/session/store/mirror-batcher.test.ts
+packages/coding-agent/test/core/session-manager-store.test.ts	packages/coding-agent/test/core/session/store/session-manager-integration.test.ts

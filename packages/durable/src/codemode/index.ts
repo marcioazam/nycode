@@ -1,3 +1,5 @@
+export { createCodemodeExtension, createCodemodeTool } from "./codemode.ts";
+export { DEFAULT_CODEMODE_INLINE_BUDGET, namespacesOf } from "./describe.ts";
 export {
 	CODEMODE_MODULE_VERSION,
 	CODEMODE_TOOL_NAME,
@@ -7,7 +9,4 @@ export {
 	type CodemodeToolDetails,
 	type CodemodeToolInput,
 	type CodemodeToolOptions,
-	createCodemodeExtension,
-	createCodemodeTool,
-} from "./codemode.ts";
-export { DEFAULT_CODEMODE_INLINE_BUDGET, namespacesOf } from "./describe.ts";
+} from "./records.ts";

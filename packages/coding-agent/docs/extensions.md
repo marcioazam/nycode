@@ -907,7 +907,7 @@ nycode.on("provider_stream_event", (event, ctx) => {
 });
 ```
 
-`event.data` is not necessarily the original HTTP bytes or SSE frame. Treat it as read-only because mutation can affect normalization. Handlers are awaited in stream order, so slow handlers delay stream consumption. Handler errors are reported without changing the provider response. See [`debug-provider.ts`](../examples/extensions/debug-provider.ts) for an opt-in viewer that groups raw events by assistant message.
+`event.data` is not necessarily the original HTTP bytes or SSE frame. Treat it as read-only because mutation can affect normalization. Handlers are awaited in stream order, so slow handlers delay stream consumption. Handler errors are reported without changing the provider response. See [`debug-provider.ts`](../examples/extensions/providers/debug-provider.ts) for an opt-in viewer that groups raw events by assistant message.
 
 #### cache_warming_decision
 
@@ -1156,7 +1156,7 @@ nycode.on("input", async (event, ctx) => {
 - `transform` - modify text/images, then continue to expansion
 - `handled` - skip agent entirely (first handler to return this wins)
 
-Transforms chain across handlers. See [input-transform.ts](../examples/extensions/input-transform.ts) and [input-transform-streaming.ts](../examples/extensions/input-transform-streaming.ts) for `streamingBehavior`-aware routing.
+Transforms chain across handlers. See [input-transform.ts](../examples/extensions/input-and-events/input-transform.ts) and [input-transform-streaming.ts](../examples/extensions/input-and-events/input-transform-streaming.ts) for `streamingBehavior`-aware routing.
 
 <a id="use-extension-context"></a>
 
@@ -1562,7 +1562,7 @@ nycode.on("agent_settled", () => {
 });
 ```
 
-`expandPromptTemplates: true` dispatches the text as a command. Without it, or when queued with `deliverAs`, the text reaches the model as a plain user message. See [reload-runtime.ts](../examples/extensions/reload-runtime.ts).
+`expandPromptTemplates: true` dispatches the text as a command. Without it, or when queued with `deliverAs`, the text reaches the model as a plain user message. See [reload-runtime.ts](../examples/extensions/commands/reload-runtime.ts).
 
 ## ExtensionAPI Methods
 
@@ -1591,7 +1591,7 @@ Use `promptSnippet` to opt a custom tool into a one-line entry in the `<tools>` 
 
 **Important:** `promptGuidelines` bullets are appended flat to the `<rules>` section with no tool name prefix. Each guideline must name the tool it refers to — avoid "Use this tool when..." because the LLM cannot tell which tool "this" means. Write "Use my_tool when..." instead.
 
-See [dynamic-tools.ts](../examples/extensions/dynamic-tools.ts) for a full example.
+See [dynamic-tools.ts](../examples/extensions/tools/dynamic-tools.ts) for a full example.
 
 ```typescript
 import { Type } from "typebox";
@@ -1678,7 +1678,7 @@ nycode.sendUserMessage("/review src/index.ts", { expandPromptTemplates: true });
 
 When not streaming, the message is sent immediately and triggers a new turn. When streaming without `deliverAs`, the message is rejected and Nycode reports an extension error.
 
-See [send-user-message.ts](../examples/extensions/send-user-message.ts) for a complete example.
+See [send-user-message.ts](../examples/extensions/input-and-events/send-user-message.ts) for a complete example.
 
 ### nycode.appendEntry(customType, data?)
 
@@ -2312,7 +2312,7 @@ nycode.registerTool({
 
 **Signaling errors:** To mark a tool execution as failed, throw an error from `execute`, or return a result with `isError: true`. Both report an error result to the LLM; a returned result also keeps `details` and `structuredContent` for rendering and scripts. Other returned values never set the error flag.
 
-**Early termination:** Return `terminate: true` from `execute()` to hint that the automatic follow-up LLM call should be skipped after the current tool batch. This only takes effect when every finalized tool result in that batch is terminating. See [examples/extensions/structured-output.ts](../examples/extensions/structured-output.ts) for a minimal example where the agent ends on a final structured-output tool call.
+**Early termination:** Return `terminate: true` from `execute()` to hint that the automatic follow-up LLM call should be skipped after the current tool batch. This only takes effect when every finalized tool result in that batch is terminating. See [examples/extensions/tools/structured-output.ts](../examples/extensions/tools/structured-output.ts) for a minimal example where the agent ends on a final structured-output tool call.
 
 ```typescript
 // Correct: throw to signal an error
@@ -2397,7 +2397,7 @@ Alternatively, use `--no-builtin-tools` to start without any built-in tools whil
 nycode --no-builtin-tools -e ./my-extension.ts
 ```
 
-See [examples/extensions/tool-override.ts](../examples/extensions/tool-override.ts) for a complete example that overrides `read` with logging and access control.
+See [examples/extensions/tools/tool-override.ts](../examples/extensions/tools/tool-override.ts) for a complete example that overrides `read` with logging and access control.
 
 **Rendering:** Built-in renderer inheritance is resolved per slot. Execution override and rendering override are independent. If your override omits `renderCall`, the built-in `renderCall` is used. If your override omits `renderResult`, the built-in `renderResult` is used. If your override omits both, the built-in renderer is used automatically (syntax highlighting, diffs, etc.). This lets you wrap built-in tools for logging or access control without reimplementing the UI.
 
@@ -2406,14 +2406,14 @@ See [examples/extensions/tool-override.ts](../examples/extensions/tool-override.
 **Your implementation must match the exact result shape**, including the `details` type. The UI and session logic depend on these shapes for rendering and state tracking.
 
 Built-in tool implementations:
-- [read.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/read.ts) - `ReadToolDetails`
-- [bash.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/bash.ts) - `BashToolDetails`
-- [powershell.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/powershell.ts) - `PowerShellToolDetails`
-- [edit.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/edit.ts)
-- [write.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/write.ts)
-- [grep.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/grep.ts) - `GrepToolDetails`
-- [find.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/find.ts) - `FindToolDetails`
-- [ls.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/ls.ts) - `LsToolDetails`
+- [read.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/read/read.ts) - `ReadToolDetails`
+- [bash.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/shell/bash.ts) - `BashToolDetails`
+- [powershell.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/shell/powershell.ts) - `PowerShellToolDetails`
+- [edit.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/file-mutation/edit.ts)
+- [write.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/file-mutation/write.ts)
+- [grep.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/search/grep.ts) - `GrepToolDetails`
+- [find.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/search/find.ts) - `FindToolDetails`
+- [ls.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/core/tools/search/ls.ts) - `LsToolDetails`
 
 ### Remote Execution
 
@@ -2473,7 +2473,7 @@ const bashTool = createBashTool(cwd, {
 });
 ```
 
-See [Shell tool session environment](environment-variables.md#shell-tool-session-environment) for variable semantics. See [examples/extensions/ssh.ts](../examples/extensions/ssh.ts) for a complete SSH example with `--ssh` flag.
+See [Shell tool session environment](environment-variables.md#shell-tool-session-environment) for variable semantics. See [examples/extensions/tools/ssh.ts](../examples/extensions/tools/ssh.ts) for a complete SSH example with `--ssh` flag.
 
 ### Output Truncation
 
@@ -2525,7 +2525,7 @@ async execute(toolCallId, params, signal, onUpdate, ctx) {
 - Always inform the LLM when output is truncated and where to find the full version
 - Document the truncation limits in your tool's description
 
-See [examples/extensions/truncated-tool.ts](../examples/extensions/truncated-tool.ts) for a complete example wrapping `rg` (ripgrep) with proper truncation.
+See [examples/extensions/tools/truncated-tool.ts](../examples/extensions/tools/truncated-tool.ts) for a complete example wrapping `rg` (ripgrep) with proper truncation.
 
 ### Multiple Tools
 
@@ -2549,7 +2549,7 @@ export default function (nycode: ExtensionAPI) {
 
 ### Custom Rendering
 
-Tools can provide `renderCall` and `renderResult` for custom TUI display. See [tui.md](tui.md) for the full component API and [tool-execution.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/modes/interactive/components/tool-execution.ts) for how tool rows are composed.
+Tools can provide `renderCall` and `renderResult` for custom TUI display. See [tui.md](tui.md) for the full component API and [tool-execution.ts](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/modes/interactive/components/tool-output/tool-execution.ts) for how tool rows are composed.
 
 By default, tool output is wrapped in a `Box` that handles background and horizontal padding from the `outputPad` setting. Tool renderers are also used in HTML exports. A defined `renderCall` or `renderResult` must return a `Component`. If a slot renderer is not defined, `tool-execution.ts` uses fallback rendering for that slot.
 
@@ -2913,7 +2913,7 @@ if (confirmed) {
 }
 ```
 
-See [examples/extensions/timed-confirm.ts](../examples/extensions/timed-confirm.ts) for complete examples.
+See [examples/extensions/dialogs/timed-confirm.ts](../examples/extensions/dialogs/timed-confirm.ts) for complete examples.
 
 #### Program Status Kind
 
@@ -3080,7 +3080,7 @@ nycode.on("session_start", (_event, ctx) => {
 });
 ```
 
-See [github-issue-autocomplete.ts](../examples/extensions/github-issue-autocomplete.ts) for a complete example that preloads the latest open GitHub issues with `gh issue list` and filters them locally for fast `#...` completion. It requires GitHub CLI (`gh`) and a GitHub repository checkout.
+See [github-issue-autocomplete.ts](../examples/extensions/editor-and-chrome/github-issue-autocomplete.ts) for a complete example that preloads the latest open GitHub issues with `gh issue list` and filters them locally for fast `#...` completion. It requires GitHub CLI (`gh`) and a GitHub repository checkout.
 
 ### Custom Components
 
@@ -3146,7 +3146,7 @@ const result = await ctx.ui.custom<string | null>(
 
 A focused visible overlay can reclaim input after temporary non-overlay custom UI closes. If you intentionally want another component to keep input while the overlay stays visible, call `handle.unfocus({ target })`. Passing `{ target: null }` releases the overlay without focusing another component.
 
-See [`OverlayOptions` and `OverlayHandle`](https://github.com/marcioazam/Nycode/blob/main/packages/tui/src/tui.ts) for the full API and [overlay-qa-tests.ts](../examples/extensions/overlay-qa-tests.ts) for examples.
+See [`OverlayOptions` and `OverlayHandle`](https://github.com/marcioazam/Nycode/blob/main/packages/tui/src/tui/tui.ts) for the full API and [overlay-qa-tests/](../examples/extensions/overlays/overlay-qa-tests/) for examples.
 
 ### Custom Editor
 
@@ -3198,7 +3198,7 @@ ctx.ui.setEditorComponent((tui, theme, keybindings) =>
 );
 ```
 
-See [modal-editor.ts](../examples/extensions/modal-editor.ts) for a complete example with a mode indicator.
+See [modal-editor.ts](../examples/extensions/editor-and-chrome/modal-editor.ts) for a complete example with a mode indicator.
 
 ### Message and Entry Rendering
 
@@ -3321,7 +3321,7 @@ All examples in [examples/extensions/](../examples/extensions/).
 | `dynamic-tools.ts` | Register tools after startup and during commands | `registerTool`, `session_start`, `registerCommand` |
 | `structured-output.ts` | Final structured-output tool with `terminate: true` | `registerTool`, terminating tool results |
 | `truncated-tool.ts` | Output truncation example | `registerTool`, `truncateHead` |
-| `tic-tac-toe.ts` | Tool that must run sequentially | `registerTool`, `executionMode: "sequential"`, `ui.custom` |
+| `tic-tac-toe/` | Tool that must run sequentially | `registerTool`, `executionMode: "sequential"`, `ui.custom` |
 | `tool-override.ts` | Override built-in read tool | `registerTool` (same name as built-in) |
 | `built-in-tool-renderer.ts` | Custom rendering for built-in tools | `create*ToolDefinition`, `renderCall`, `renderResult`, `renderShell` |
 | `minimal-mode.ts` | Collapsed display for built-in tools | Built-in tool overrides, `renderResult` |
@@ -3364,7 +3364,7 @@ All examples in [examples/extensions/](../examples/extensions/).
 | `rainbow-editor.ts` | Custom editor styling | `setEditorComponent` |
 | `widget-placement.ts` | Widget above/below editor | `setWidget` |
 | `overlay-test.ts` | Overlay components | `ui.custom` with overlay options |
-| `overlay-qa-tests.ts` | Comprehensive overlay tests | `ui.custom`, all overlay options |
+| `overlay-qa-tests/` | Comprehensive overlay tests | `ui.custom`, all overlay options |
 | `notify.ts` | Native terminal notification when the agent is done | `on("agent_settled")` |
 | `titlebar-spinner.ts` | Spinner in the terminal title while working | `setTitle` |
 | `hidden-thinking-label.ts` | Label for hidden thinking blocks | `setHiddenThinkingLabel` |

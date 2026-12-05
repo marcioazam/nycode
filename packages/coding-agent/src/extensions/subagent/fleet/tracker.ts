@@ -82,7 +82,7 @@ export interface RunTracker {
 	onLine(line: string): void;
 	markBackground(): void;
 	finish(o: FinishOptions): void;
-	flush(): void;
+	flush(force?: boolean): void;
 }
 
 export interface TrackOptions {
@@ -96,7 +96,21 @@ export interface TrackOptions {
 	activity?: string;
 }
 
-type Json = Record<string, any>;
+type Json = Record<string, unknown>;
+
+function asRecord(value: unknown): Json | undefined {
+	return value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : undefined;
+}
+
+function finiteNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** A token count from wire usage: non-numeric, non-finite or negative values count as 0. */
+function finiteCount(value: unknown): number {
+	const n = Number(value);
+	return Number.isFinite(n) && n > 0 ? n : 0;
+}
 
 const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 const META_MAX = 120;
@@ -134,16 +148,21 @@ const cleanActivity = (text: string): string =>
 function textOf(content: unknown, join: string): string {
 	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
-	return content
-		.filter((b: Json) => b?.type === "text" && typeof b.text === "string")
-		.map((b: Json) => b.text)
-		.join(join);
+	const parts: string[] = [];
+	for (const entry of content) {
+		const block = asRecord(entry);
+		if (block?.type === "text" && typeof block.text === "string") parts.push(block.text);
+	}
+	return parts.join(join);
 }
 
 function argPreview(args: unknown): string {
-	const a = (args ?? {}) as Json;
-	for (const key of ["command", "path", "file_path", "pattern", "query", "url", "agent", "task"]) {
-		if (typeof a[key] === "string") return collapse(a[key]);
+	const a = asRecord(args);
+	if (a) {
+		for (const key of ["command", "path", "file_path", "pattern", "query", "url", "agent", "task"]) {
+			const val = a[key];
+			if (typeof val === "string") return collapse(val);
+		}
 	}
 	return collapse(JSON.stringify(args) ?? "");
 }
@@ -219,7 +238,8 @@ class Tracker implements RunTracker {
 	}
 
 	setPid(pid: number | undefined): void {
-		this.rec.pid = pid;
+		if (pid === undefined) delete this.rec.pid;
+		else this.rec.pid = pid;
 		this.schedule();
 	}
 
@@ -229,36 +249,44 @@ class Tracker implements RunTracker {
 	}
 
 	onLine(line: string): void {
-		let ev: Json;
+		let raw: unknown;
 		try {
-			ev = JSON.parse(line);
+			raw = JSON.parse(line);
 		} catch {
 			return;
 		}
-		if (!ev || typeof ev !== "object" || this.finished) return;
+		const ev = asRecord(raw);
+		if (!ev || this.finished) return;
 		switch (ev.type) {
-			case "message_start":
-				if (ev.message?.role === "assistant") this.observeRuntime(ev.message);
-				if (ev.message?.role === "assistant" && this.inFlight === 0) this.setActivity("thinking…");
+			case "message_start": {
+				const msg = asRecord(ev.message);
+				if (msg?.role === "assistant") {
+					this.observeRuntime(msg);
+					if (this.inFlight === 0) this.setActivity("thinking…");
+				}
 				break;
+			}
 			case "thinking_level_changed":
 				this.observeEffort(ev.level);
 				break;
 			case "message_end":
-				this.onMessageEnd(ev.message ?? {});
+				this.onMessageEnd(asRecord(ev.message) ?? {});
 				break;
 			case "tool_execution_start":
 				this.onToolStart(ev);
 				break;
-			case "tool_execution_end":
+			case "tool_execution_end": {
 				this.inFlight = Math.max(0, this.inFlight - 1);
+				const tool = cleanMeta(ev.toolName);
+				const result = asRecord(ev.result);
 				this.note({
 					kind: "tool_result",
-					tool: ev.toolName,
+					...(tool ? { tool } : {}),
 					isError: Boolean(ev.isError),
-					text: textOf(ev.result?.content, "\n").slice(0, 2000),
+					text: textOf(result?.content, "\n").slice(0, 2000),
 				});
 				break;
+			}
 			default:
 				return;
 		}
@@ -276,7 +304,8 @@ class Tracker implements RunTracker {
 		this.rec.state =
 			stopped || o.cancelled || o.aborted ? "cancelled" : (o.exitCode ?? 0) === 0 && !o.error ? "done" : "failed";
 		this.rec.endedAt = Date.now();
-		this.rec.exitCode = o.exitCode;
+		if (o.exitCode !== undefined) this.rec.exitCode = o.exitCode;
+		else delete this.rec.exitCode;
 		if (o.partial) this.rec.partial = true;
 		if (o.error) this.rec.error = collapse(o.error).slice(0, 300);
 		this.write();
@@ -294,15 +323,17 @@ class Tracker implements RunTracker {
 		if (msg.role !== "assistant") return;
 		this.observeRuntime(msg);
 		this.rec.turns++;
-		const u = msg.usage;
-		if (u && typeof u === "object") {
+		const u = asRecord(msg.usage);
+		if (u) {
 			const t = this.rec.tokens;
-			t.input += Number(u.input) || 0;
-			t.output += Number(u.output) || 0;
-			t.cacheRead += Number(u.cacheRead) || 0;
-			t.cacheWrite += Number(u.cacheWrite) || 0;
-			if (typeof u.totalTokens === "number") t.context = u.totalTokens;
-			if (typeof u.cost?.total === "number") this.rec.cost += u.cost.total;
+			t.input += finiteCount(u.input);
+			t.output += finiteCount(u.output);
+			t.cacheRead += finiteCount(u.cacheRead);
+			t.cacheWrite += finiteCount(u.cacheWrite);
+			const totalTokens = finiteNumber(u.totalTokens);
+			if (totalTokens !== undefined) t.context = totalTokens;
+			const costTotal = finiteNumber(asRecord(u.cost)?.total);
+			if (costTotal !== undefined) this.rec.cost += costTotal;
 		}
 		const text = textOf(msg.content, "\n");
 		if (text.trim()) {
@@ -339,8 +370,9 @@ class Tracker implements RunTracker {
 	private onToolStart(ev: Json): void {
 		this.rec.toolCalls++;
 		this.inFlight++;
-		const preview = collapse(`${ev.toolName} ${argPreview(ev.args)}`);
-		this.note({ kind: "tool_call", tool: ev.toolName, text: preview.slice(0, 300) });
+		const tool = cleanMeta(ev.toolName);
+		const preview = collapse(`${tool ?? String(ev.toolName ?? "")} ${argPreview(ev.args)}`);
+		this.note({ kind: "tool_call", ...(tool ? { tool } : {}), text: preview.slice(0, 300) });
 		this.setActivity(preview.slice(0, 120));
 	}
 

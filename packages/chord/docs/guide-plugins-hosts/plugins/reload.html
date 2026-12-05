@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Changing a Plugin · Hosts and Plugins: a tutorial for Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="together.html">&larr; Plugins Using Plugins</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="base.html">Base Code and Plugins &rarr;</a></nav>
+<section class="chapter" id="reload"><header class="opener"><div class="numeral">VIII</div><h2>Changing a Plugin</h2><p class="lede">Edit, build, roll out: how new code takes over while every tab stays connected.</p></header>
+<p class="dropcap">You change the notes plugin: notes now have a timestamp. The watcher sees the saved file and marks the plugin dirty.
+You (or an agent) build and roll out:</p>
+<pre><code><span class="tk-k">const</span> built = <span class="tk-k">await</span> plugins.<span class="tk-f">build</span>(plugins.state.value.dirty, ctx);
+<span class="tk-k">const</span> result = <span class="tk-k">await</span> plugins.<span class="tk-f">rollout</span>([plugins.<span class="tk-f">step</span>(<span class="tk-s">"server"</span>, server), workers.<span class="tk-f">step</span>(<span class="tk-s">"workers"</span>)], built, ctx);</code></pre>
+<p>The rollout goes host by host, server first, then every running worker. On each host Chord compares the new plugin
+set with the loaded one, runs the new factories against a recording <code>self</code> to see what each object would declare, and
+then gives every object of the changed plugin its fate:</p>
+<table>
+<thead>
+<tr>
+<th>The object</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>live</td>
+<td><strong>restarted</strong>: running calls, and the calls they make with their <code>ctx</code>, finish on the old code; new calls wait for the new code; same documents; natives close and reopen</td>
+</tr>
+<tr>
+<td>not live (failed, parked)</td>
+<td><strong>retried</strong> on the new code</td>
+</tr>
+<tr>
+<td>its type was removed</td>
+<td><strong>ended</strong>; its users wait until something serves it again</td>
+</tr>
+</tbody></table>
+<p>The tab&#39;s reference stays live while the old code drains, shows <code>loading</code> for a moment, then follows the new object
+with one frame of difference. Nothing reconnects. If the edit
+is broken (a syntax error, a factory that throws), that plugin keeps its old code on that host and the report says why;
+every other plugin of the rollout applies.</p>
+<p>A tab applies a new web script the same way, without reloading the page, and the UI keeps what lives outside the
+changed plugin. The changed plugin&#39;s own components are new functions, so React mounts them anew and their <code>useState</code>
+starts over. What must survive the update (a half-typed note, a scroll position) goes into <strong>page state</strong>, kept by the
+tab&#39;s host under a key: <code>usePageState(key, initial)</code> from <code>chord/react</code> instead of <code>useState</code>, and
+<code>scope.pageState(key, initial)</code> on a terminal&#39;s <code>TuiScope</code> (design §21, &quot;UI on client hosts&quot;).</p>
+<div class="note"><b class="tag">Versions</b><p>A change to a contract (a new field in <code>Notes</code>&#39;s state) gets a new <code>version</code>. A tab built with the old contract keeps
+working if the provider maps the old version (<code>accepts</code>); otherwise it waits with &quot;version mismatch&quot; until it reloads.</p>
+</div>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="together.html">&larr; Plugins Using Plugins</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="base.html">Base Code and Plugins &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

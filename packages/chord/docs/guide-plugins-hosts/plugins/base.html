@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Base Code and Plugins · Hosts and Plugins: a tutorial for Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="reload.html">&larr; Changing a Plugin</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="kit.html">The App Kit &rarr;</a></nav>
+<section class="chapter" id="base"><header class="opener"><div class="numeral">IX</div><h2>Base Code and Plugins</h2><p class="lede">What goes into the app itself, what goes into plugins, and how an app ships plugins of its own.</p></header>
+<p class="dropcap">Every app has two kinds of code, and the line between them decides what can change while the app runs.</p>
+<p><strong>Base code</strong> is the app&#39;s own program: <code>src/</code>, started by <code>node server.ts</code>. It shrinks to three things: the <strong>API</strong>
+(the versioned modules plugins import), the <strong>bootstrap</strong> (creating hosts, opening the store, components such as
+<code>createHttp</code> and <code>createWorkers</code>) and one small <strong>start-data facet</strong> serving process values (start data, the opened
+store) as core objects. Base code changes only with a restart: if it reloaded, the process would hold two <code>Panels</code>
+registries, and old and new plugins would no longer meet.</p>
+<p><strong>Plugins</strong> are everything else: notes, search, export, a terminal, the harness, the providers of the app&#39;s core
+registries. They reload on an edit, a broken one is left out alone, and an agent can write one while the app runs.</p>
+<h3 id="the-api-by-version-and-by-kind">The API, by version and by kind</h3>
+<p>Plugins import their host only through the API, a version in the path:</p>
+<pre><code><span class="tk-c">// src/api/v1/index.ts: "@app/api/v1", for every kind</span>
+<span class="tk-k">export</span> { defineRegistry, local, obj, remote, str } <span class="tk-k">from</span> <span class="tk-s">"@nycode/chord"</span>;   <span class="tk-c">// the Chord surface the app supports</span>
+<span class="tk-k">export</span> { defineFacet, <span class="tk-t">Project</span>, <span class="tk-t">Server</span> } <span class="tk-k">from</span> <span class="tk-s">"../../core.ts"</span>;                           <span class="tk-c">// bound to the app's principal</span>
+<span class="tk-c">// src/api/v1/web.ts: "@app/api/v1/web", for pages only</span>
+<span class="tk-k">export</span> <span class="tk-k">const</span> <span class="tk-t">Panels</span> = <span class="tk-f">defineRegistry</span>&lt;<span class="tk-t">Panel</span>, <span class="tk-k">readonly</span> <span class="tk-t">Panel</span>[]&gt;(<span class="tk-s">"app.panels"</span>, { version: <span class="tk-n">1</span> });</code></pre>
+<p>The app lists the versions it provides, newest first (<code>api: { name: &quot;@app/api&quot;, versions: [&quot;v2&quot;, &quot;v1&quot;] }</code>), and each
+kind&#39;s modules in <code>kinds.&lt;kind&gt;.hostPackages</code>. When the app changes its API in a way that breaks plugins, it adds
+<code>/v2</code> and keeps <code>/v1</code> as a thin layer over it for a while; once <code>/v1</code> goes, a plugin importing it fails to build with
+&quot;@app/api/v1 is not available: this app provides v2&quot;, the plugin alone, the message saying what to change. One facet
+uses one version. Contracts the app promises others are re-exported in the API (<code>export { Notes } from &quot;../../plugins/notes/contract.ts&quot;</code>), so a plugin built against <code>/v1</code> keeps v1&#39;s contract files.</p>
+<h3 id="plugins-the-app-ships">Plugins the app ships</h3>
+<p>An app comes with plugins of its own. They follow the same rules as anyone&#39;s, in a root inside the app, next to the
+root where users and agents add theirs:</p>
+<pre><code><span class="tk-k">const</span> plugins = <span class="tk-f">createPlugins</span>({
+	roots: [{ path: <span class="tk-s">"./plugins"</span>, required: <span class="tk-k">true</span> }, <span class="tk-f">join</span>(dataDir, <span class="tk-s">"plugins"</span>)],   <span class="tk-c">// the app's own, then the user's</span>
+	api: { name: <span class="tk-s">"@app/api"</span>, versions: [<span class="tk-s">"v1"</span>] },
+	kinds,
+	onError,
+}, ctx);</code></pre>
+<p>They are built at startup like any plugin (a quarter of a second for twenty), reload like any plugin, and are left out
+alone when broken at a reload. The app&#39;s root is <strong>required</strong>: a plugin of it failing at startup makes
+<code>plugins.load</code> reject with a <code>PluginError</code> naming it (after the load settled), so the app stops instead of running
+without its core. A failure in the user&#39;s root is reported and the app runs on. If two roots have a plugin with the
+same name, the first root wins, and the other is reported.</p>
+<h3 id="small-plugins-installed-plugins-tested-plugins">Small plugins, installed plugins, tested plugins</h3>
+<ul>
+<li><strong>A single file</strong> at a root&#39;s top is a plugin: <code>plugins/hello.server.ts</code> and <code>plugins/hello.web.tsx</code> are the plugin
+<code>hello</code> with two facets. It has no <code>package.json</code> and imports only the API; when it needs a second file or a
+package, it becomes the directory <code>hello/</code>, which a reload treats as the same plugin.</li>
+<li><strong>Installing</strong> from git or npm: <code>plugins.installPlugin({ kind: &quot;git&quot;, git: url, ref }, root, ctx)</code> clones the ref (a branch, tag
+or commit) into the root, <code>{ kind: &quot;npm&quot;, npm: name, version }</code> extracts the package; then its dependencies are installed. Removal
+is deleting the directory.</li>
+<li><strong>Testing</strong> a plugin alone: <code>testPlugin(&quot;./plugins/stats&quot;, { kind: &quot;worker&quot;, api, modules, stubs }, ctx)</code> builds it
+as production does, loads it on an in-memory host beside stub facets serving what it uses, collects what it
+contributes to registries nobody serves, and lists the contracts it waits for (<code>docs/plugin-authoring.md</code>).</li>
+</ul>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="reload.html">&larr; Changing a Plugin</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="kit.html">The App Kit &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

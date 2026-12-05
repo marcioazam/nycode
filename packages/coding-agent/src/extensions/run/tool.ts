@@ -5,7 +5,7 @@
 
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { experimentalEnabled } from "../../core/settings-nycode.ts";
+import { experimentalEnabled } from "../../core/settings/settings-nycode.ts";
 import { stringEnum } from "../_shared/model/string-enum.ts";
 import { isMainInteractive } from "../_shared/ui/main-session.ts";
 import { displayState, type RunRecord, type RunRegistry } from "./registry.ts";
@@ -81,15 +81,15 @@ export async function execute(reg: RunRegistry, params: P, cwd: string, signal?:
 				const r = startShell(reg, {
 					command: params.command,
 					cwd: params.cwd || cwd,
-					name: params.name,
-					awaited: params.await,
+					...(params.name !== undefined ? { name: params.name } : {}),
+					...(params.await !== undefined ? { awaited: params.await } : {}),
 				});
 				const hint = r.awaited
 					? "Você será avisado quando terminar (novo turno); não faça polling."
 					: "Use run wait/tail para acompanhar.";
 				return text(`iniciado ${r.id} (pid ${r.pid})\nlog: ${r.logPath}\n${hint}`);
 			} catch (e) {
-				return text((e as Error).message, true);
+				return text(e instanceof Error ? e.message : String(e), true);
 			}
 		}
 		case "list": {
@@ -99,8 +99,10 @@ export async function execute(reg: RunRegistry, params: P, cwd: string, signal?:
 		case "tail": {
 			const r = need();
 			if (typeof r === "string") return text(r, true);
-			const n = Math.max(1, Math.min(MAX_TAIL, Math.floor(params.lines ?? 20)));
+			const rawLines = params.lines !== undefined && Number.isFinite(params.lines) ? params.lines : 20;
+			const n = Math.max(1, Math.min(MAX_TAIL, Math.floor(rawLines)));
 			if (params.cursor !== undefined) {
+				if (!Number.isFinite(params.cursor)) return text("cursor inválido", true);
 				const requested = Math.max(0, Math.floor(params.cursor));
 				const total = r.totalLines ?? r.tail.length;
 				const firstRetained = Math.max(0, total - r.tail.length);
@@ -133,7 +135,9 @@ export async function execute(reg: RunRegistry, params: P, cwd: string, signal?:
 		case "wait": {
 			const r = need();
 			if (typeof r === "string") return text(r, true);
-			const s = Math.max(1, Math.min(MAX_WAIT_S, params.timeout_s ?? 300));
+			const rawTimeout =
+				params.timeout_s !== undefined && Number.isFinite(params.timeout_s) ? params.timeout_s : 300;
+			const s = Math.max(1, Math.min(MAX_WAIT_S, rawTimeout));
 			const out = (await reg.waitFor(r.id, s * 1000, signal)) ?? r;
 			if (out.state !== "running") return text(summary(out, reg.now()));
 			// The finish notice replaces the next `run wait`; an interrupted wait arms nothing, and only a shell's
@@ -161,7 +165,7 @@ export function registerRunTool(nycode: ExtensionAPI, reg: RunRegistry): void {
 			const handoff =
 				isMainInteractive(ctx.hasUI, process.env) &&
 				experimentalEnabled(nycode.getSettings(), process.env, "runWaitHandoff");
-			return execute(reg, params, (ctx as { cwd?: string } | undefined)?.cwd ?? process.cwd(), signal, handoff);
+			return execute(reg, params, ctx.cwd ?? process.cwd(), signal, handoff);
 		},
 	});
 }
@@ -181,8 +185,8 @@ export function registerTaskSurface(nycode: ExtensionAPI, reg: RunRegistry): voi
 		promptSnippet: "Stop a background bash command or monitor",
 		parameters: StopParams,
 		async execute(_id, params) {
-			const id = params.task_id ?? params.shell_id;
-			if (id === undefined) throw new Error("task_id is required");
+			const id = (params.task_id ?? params.shell_id)?.trim();
+			if (!id) throw new Error("task_id is required");
 			const rec = reg.get(id);
 			if (!rec) throw new Error(`No background command with ID ${id}`);
 			const outcome = stopRun(reg, rec);

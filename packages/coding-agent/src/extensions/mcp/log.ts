@@ -5,13 +5,14 @@
  * (this log, spilled tool output) goes through `diskSafeText` first.
  */
 
-import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { dirname } from "node:path";
-import { stripAnsi } from "../../utils/ansi.ts";
-import { redactSecretsText } from "../../utils/redact-secrets.ts";
+import { stripAnsi } from "../../text/ansi.ts";
+import { redactSecretsText } from "../../text/redact-secrets.ts";
+import { isRecord } from "../_shared/util/values.ts";
 
-// C0 controls except tab and newline, and DEL: they rewrite the terminal a log is read in.
-const CONTROL_RE = /[\u0000-\u0008\u000B-\u001F\u007F]/g;
+// C0 controls except tab and newline, DEL, and C1 controls (0x80-0x9F): they rewrite the terminal a log is read in.
+const CONTROL_RE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
 
 /**
  * Text as MCP writes it to disk: terminal escapes and control characters removed first, so a token split by an
@@ -23,9 +24,14 @@ export function diskSafeText(text: string, redact: (text: string) => string = (t
 }
 
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
+const MAX_ENTRY_CHARS = 64 * 1024;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
+function isSymlink(filePath: string): boolean {
+	try {
+		return lstatSync(filePath).isSymbolicLink();
+	} catch {
+		return false;
+	}
 }
 
 function formatData(data: unknown): string {
@@ -42,7 +48,9 @@ export function formatMcpLogMessage(server: string, params: unknown, now: Date =
 	const message = isRecord(params) ? params : { data: params };
 	const level = typeof message.level === "string" ? message.level : "info";
 	const logger = typeof message.logger === "string" && message.logger ? ` ${message.logger}:` : "";
-	const text = formatData(message.data).replace(/\r?\n/g, "\n    ");
+	const rawText = formatData(message.data);
+	const bounded = rawText.length > MAX_ENTRY_CHARS ? `${rawText.slice(0, MAX_ENTRY_CHARS)}...(truncated)` : rawText;
+	const text = bounded.replace(/\r?\n/g, "\n    ");
 	return `${now.toISOString()} [${server}] ${level}${logger} ${text}\n`;
 }
 
@@ -59,16 +67,18 @@ export class McpServerLog {
 	write(server: string, params: unknown, redact?: (text: string) => string): void {
 		const line = diskSafeText(formatMcpLogMessage(server, params), redact);
 		try {
+			if (isSymlink(this.path)) return;
 			if (this.size === undefined) {
-				mkdirSync(dirname(this.path), { recursive: true });
+				mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
 				this.size = this.currentSize();
 			}
 			if (this.size > MAX_LOG_BYTES) {
 				// Another process may have rotated it already; check before renaming.
-				if (this.currentSize() > MAX_LOG_BYTES) renameSync(this.path, `${this.path}.1`);
+				const rotated = `${this.path}.1`;
+				if (!isSymlink(rotated) && this.currentSize() > MAX_LOG_BYTES) renameSync(this.path, rotated);
 				this.size = this.currentSize();
 			}
-			appendFileSync(this.path, line);
+			appendFileSync(this.path, line, { mode: 0o600 });
 			this.size += Buffer.byteLength(line);
 		} catch {
 			// Ignore: the log is best effort.

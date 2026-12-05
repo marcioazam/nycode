@@ -3,7 +3,7 @@
 // set of one costs 184 B, and every source of every object had one (the hold-memory bench). Whatever its dependents do
 // while they are told (add, remove, clear, tell again), it tells exactly whom a set's iteration would, in its order.
 
-import type { Dependent } from "./watchable.ts";
+import type { Dependent } from "./sources/watchable.ts";
 
 /** What reads one source, in the order added: marked by its changes, each removing itself when it stops. */
 export class Dependents {

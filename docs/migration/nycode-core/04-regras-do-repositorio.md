@@ -367,7 +367,7 @@ Só o harness Nycode tem (`* @marcioazam`); vem igual. Com `require_code_owner_r
 harness Nycode: `github-actions` em `/` e `npm` em `/npm` (some, [02](02-arquitetura-alvo.md), seção 8), semanal, espera de
 7 dias, um grupo por ecossistema. Destino: `package.json:4-11` declara os workspaces `packages/*`, `apps/*`, o
 tutorial do chord e três exemplos do `coding-agent`; há um `package-lock.json` raiz e quatro outros
-(`packages/coding-agent/install-lock/`, gerado do raiz por `scripts/generate-coding-agent-install-lock.mjs`
+(`packages/coding-agent/install-lock/`, gerado do raiz por `scripts/package-artifacts/generate-coding-agent-install-lock.mjs`
 (`AGENTS.md:67`), e um por exemplo); o `.npmrc` tem `save-exact=true` e `min-release-age=2`. Alvo (proposta; o
 comportamento do Dependabot com workspaces a partir da raiz não foi verificado):
 
@@ -417,7 +417,7 @@ Os 3 do harness Nycode contra os 4 do fork. Resultado: **3 arquivos**, `bug.yml`
 ### 5.5 `release.yml` (R46), 5.6 `zizmor.yml` (R47)
 
 `release.yml` vem sem mudança: categorias por rótulo `type: security|feature|bug|benchmark|docs` e Other; depende
-dos rótulos de 4.3. O Nycode gera notas por `scripts/release-notes.mjs`; se o GitHub as gera: não verificado.
+dos rótulos de 4.3. O Nycode gera notas por `scripts/release/release-notes.mjs`; se o GitHub as gera: não verificado.
 `zizmor.yml` vem sem
 mudança (`unpinned-uses: "*": hash-pin`, zizmor 1.32.0, `--min-severity medium` em `scripts/ci/run-security.sh`,
 [07](07-ci-qualidade-seguranca.md)); o fork já fixa actions por SHA.

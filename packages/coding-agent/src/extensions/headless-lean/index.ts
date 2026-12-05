@@ -32,9 +32,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "../../config.ts";
-import { readBuiltinInstruction } from "../../core/builtin-instructions.ts";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { SettingsManager } from "../../core/settings-manager.ts";
+import { readBuiltinInstruction } from "../../core/prompts/builtin-instructions.ts";
+import { SettingsManager } from "../../core/settings/settings-manager.ts";
 import { addPromptSection } from "../_shared/commands/prompt-options.ts";
 
 type Block = { type?: string; text?: string; cache_control?: unknown };

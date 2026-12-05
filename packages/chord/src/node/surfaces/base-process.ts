@@ -8,8 +8,8 @@ import { fork } from "node:child_process";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { awaitWithContext, type Context } from "../../context/index.ts";
-import type { BaseInputs } from "../plugins/base-inputs.ts";
-import type { BaseBundle, BasePlatform } from "./bundle.ts";
+import type { BaseInputs } from "../plugins/scripts/base-inputs.ts";
+import type { BaseBundle, BasePlatform } from "./serving/bundle.ts";
 
 /** What the base child is asked: a base bundle's build (`buildBase`'s arguments, the conditions resolved), or a scan. */
 export type BaseRequest =

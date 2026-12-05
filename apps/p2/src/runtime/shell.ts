@@ -39,7 +39,7 @@ const isShellData = compile(ShellDataSchema).check;
 
 export const shellData = (data: unknown): ShellData | undefined => (isShellData(data) ? data : undefined);
 
-/** Nycode's `bashExecutionToText` (coding-agent core/messages.ts): what the model reads for an included command. */
+/** Nycode's `bashExecutionToText` (coding-agent core/session/messages.ts): what the model reads for an included command. */
 export function shellContextText(data: ShellData): string {
 	let text = `Ran \`${data.command}\`\n`;
 	text += data.output ? `\`\`\`\n${data.output}\n\`\`\`` : "(no output)";

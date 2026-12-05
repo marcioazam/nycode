@@ -19,7 +19,7 @@ note: |
 colophon: Parked Until Resolved · first edition · 2026-10-29 · Chord v2 design proposal for slice 7
 ---
 
-# Before we begin {.preface}
+## Before we begin {.preface}
 
 It is a Tuesday morning and Mario opens a session on his phone. The server starts a worker for it. The worker
 connects to the server, loads its plugins and opens the agent's harness. One of the plugins, code mode, needs the
@@ -39,7 +39,7 @@ no difference between a dependency on this host and one on another: a link going
 being unloaded, and a link coming back is like it being loaded. This book works out what that means, rule by rule,
 and plays it through the scenarios that decide whether it holds.
 
-## Eight things to know
+### Eight things to know
 
 :::findings
 1. **A request outlives its provider.** A reference stands for a request (type, params, principal, version). It ends
@@ -63,7 +63,7 @@ and plays it through the scenarios that decide whether it holds.
    waiting for a dependency has none.
 :::
 
-## Words used throughout
+### Words used throughout
 
 A **host** is one participant (the server, a session worker, a browser tab). A **provider** is what serves a type or
 a registry on a host: a facet registered it with `host.serve`. A **request** is what a reference stands for: a type
@@ -80,7 +80,7 @@ The running example is a small p3: a server **S** with the session catalog and t
 session `S1` with the harness, code mode, the notes store and the search indexer; and a browser tab **T** that shows
 the notes. The plugins are `core`, `models`, `codemode`, `notes`, `search` and `sharing`.
 
-# Five Answers to One Question {#today lede="What Chord v2 does today when a dependency is missing, and why the answers disagree."}
+## Five Answers to One Question {#today lede="What Chord v2 does today when a dependency is missing, and why the answers disagree."}
 
 Chord v2 was built slice by slice, and each slice answered "the provider is not there" for the case in front of it.
 Slice 1 made `self.get` of a type nobody serves throw, because a typo in a type name should fail loudly. Slice 3b made
@@ -101,7 +101,7 @@ notes view cannot work until someone installs it. Yet in one case the view is br
 polls the worker every minute for the rest of the session, and the reload that finally brings the plugin back cannot
 revive a reference that got `gone`.
 
-## The deadlock without a cycle
+### The deadlock without a cycle
 
 The startup barrier has a worse problem. Sol reproduced it against the current code (`/tmp/dep-graph-sol-barrier.log`).
 
@@ -125,7 +125,7 @@ host-lifetime object, `A` included. Two jobs share one promise. Holds only need 
 registered?"); the second ("has every plugin had its first try?") is for the app. Mixing them makes an acyclic chain
 across two hosts wait until a timeout fires.
 
-## Timers standing in for events
+### Timers standing in for events
 
 Both problems have the same root. Where Chord does not know when something will change, it polls or waits for a
 deadline: the identity backoff retries a dependent whose remote provider refused it; the activation deadline breaks the
@@ -138,14 +138,14 @@ missing plugin comes back through a reload, which is an event on the host that s
 an event. A link opening is an event. The model below uses those events and keeps timers only where no event can
 exist.
 
-# Requests That Wait {#requests lede="A reference is a request with a holder; it outlives every provider it meets."}
+## Requests That Wait {#requests lede="A reference is a request with a holder; it outlives every provider it meets."}
 
 The first change is a separation the code makes only halfway today: between what a reference **asks for** and what
 currently **answers** it. When the notes view on W does `self.get(NoteStore, {})`, it asks for "the NoteStore of this
 host, as the host, at contract version 3". Which object answers is a second question, and the answer can change: no
 object yet, an object activating, a live one, a failed one, none again after a reload, a new one after the next.
 
-## A request and its holder
+### A request and its holder
 
 A **request** is the asking part: type (or registry), params, principal and the consumer's contract version. Every
 request has exactly one **holder**, which made it and is the only one that ends it.
@@ -162,7 +162,7 @@ That list is the whole of how a request ends. **A request never ends because its
 does not fit.** Today it does in two places: a `self.get` of a type nobody serves throws before the request exists,
 and a reload that removes a type sends `gone`. Both go.
 
-## The address decides where
+### The address decides where
 
 A request goes to one place, and the address decides which. For a `local` type, the place is this
 host. For a `remote` type, the consumer computes the address from the params with its own contract's
@@ -171,7 +171,7 @@ address, the request goes here; otherwise over the route for that kind, or over 
 
 Until 2026-10-29 the code checked something else first: whether the type is registered here. A type placed on this host but not
 registered yet was sent over the parent link, which is wrong twice. Sol's example: the server has address `Server`,
-the catalog type is placed on `Server`, and no facet serves it yet. That code, `Placement.reference` (`host/placement.ts`, now `host/destination.ts`), sent the server's
+the catalog type is placed on `Server`, and no facet serves it yet. That code, `Placement.reference` (`host/placement.ts`, now `host/routing/destination.ts`), sent the server's
 own request over a parent link the server never had, and when the catalog plugin was installed later, nothing woke
 that request, because it was never registered as waiting here. The rename removed the first half; slice 7 builds the
 wait.
@@ -202,7 +202,7 @@ leftover of slice 3a, which built remote objects over one link before host kinds
 served, otherwise the parent", which needed its own fallback and a re-placement when a tab that loads before it
 connects gets its first parent link (Opus, Sol). Opus and Fable proposed making it required; the owner agreed.
 
-## What the check finds
+### What the check finds
 
 Once placed, the provider found there is checked: served, a fitting version (the current one or an accepted older one,
 with the fingerprint computed from the provider's own history), `authorize`, and the provider's own host-address check.
@@ -221,13 +221,13 @@ The request is then **bound** (to an object here, or to a hold over a path), or 
 
 The reasons that wait for a name (`unpublished`, `not_served`, `version`, `compose`) are kept in an index under that
 name, on the host that decided them: the consumer's host for a local request, the provider's host for a hold that
-arrived over a link. The provider already keeps such holds today as **refused** (`remote/hold.ts`), and `retry` re-runs
+arrived over a link. The provider already keeps such holds today as **refused** (`remote/provider/hold.ts`), and `retry` re-runs
 them. `installing` belongs to the provider host's own install; `no_link` lives on the path, where the next link holds
 the request again, as today. Every index drops an entry when its request ends, so a released getter, a closed tab or a
 revoked guest leaves nothing behind. A refused request (no authority, bad params) is never indexed: a later
 publication cannot grant authority.
 
-## The publication gate
+### The publication gate
 
 There is one short gate. Before a host has run its facets' setups, it does not know what it serves, so it cannot tell
 "not served" from "not registered yet". A worker connects to its parent before it loads (W6), so holds can arrive in
@@ -242,7 +242,7 @@ The gate is not the barrier. It lasts only until the setups ran, and the setups 
 `load`: they register types and registries and contribute, and wait for nothing. That is the difference that ends
 the startup deadlock (chapter VI).
 
-# Loading or Waiting {#states lede="What a reference shows while it is not live, and why a missing plugin is an answer rather than a spinner."}
+## Loading or Waiting {#states lede="What a reference shows while it is not live, and why a missing plugin is an answer rather than a spinner."}
 
 `ref.state` keeps its four kinds: `loading`, `live`, `failed`, `ended`. What changes is one new kind of failure cause.
 
@@ -259,7 +259,7 @@ type FailureCause =
   | { kind: "waiting"; error: ChordError };    // not the object's fault: woken by an event, never by a timer
 ```
 
-## The mapping
+### The mapping
 
 Whether a request that is not live shows `loading` or `failed { waiting }` follows from what it waits for:
 
@@ -277,7 +277,7 @@ way, the reference waits and calls park; when nothing is, the reference says wha
 The reviewers pointed out that "under way" is not something Chord can observe in general (a parent reconnect is the
 app's, a `resolve` may hang), so the table is the rule and the intuition only explains it.
 
-## A link drop and an unload, side by side
+### A link drop and an unload, side by side
 
 The owner's point was that a link going away is like the provider's plugin unloading. For the request they are the
 same: it stays, it keeps its last values readable, it binds again when a provider is reachable, and its holder
@@ -309,17 +309,17 @@ decides nothing else.
 
 :::review | Review: a third cause kind, or not
 Opus and Fable recommend `waiting` as above. Astra would keep two kinds and mark event-waited failures as `transient`
-with no `retryAt` (today's wire already carries a `transient` cause without `retryIn`, `remote/remote-object.ts`), so
+with no `retryAt` (today's wire already carries a `transient` cause without `retryIn`, `remote/consumer/remote-object.ts`), so
 no kind is added; the cost is that `transient` then means two things, a backoff under way or an event awaited. Sol would show `loading` with a diagnostic; that parks every call on a missing plugin for 60
 seconds and spins forever in the UI. The draft recommends `waiting`. **Owner** decision 3.
 :::
 
-# Parked {#parked lede="An object whose dependencies are not all live waits, with no timer, and goes on the moment they are."}
+## Parked {#parked lede="An object whose dependencies are not all live waits, with no timer, and goes on the moment they are."}
 
 The owner's instinct was that an object is parked until its dependencies all cleanly resolve. This chapter makes that
 exact: what a dependency is, what the parked object shows, what it keeps, and where parking ends.
 
-## What counts as a dependency
+### What counts as a dependency
 
 A **dependency** is a request an attempt makes in its factory and needs live before the object may go live:
 
@@ -332,7 +332,7 @@ and may fail like an `open`, with the object's own `transient` failure and backo
 the moment a new harness appears declares `self.retryOn` on the registry it reads the harness through). And a
 `ctx.get` in a method is not part of the object's activation at all: it is the call's request.
 
-## The dependency check
+### The dependency check
 
 An attempt runs its factory, hydrates its persisted singletons (they are the object's documents, kept across
 attempts, as today), makes its requests, and is **parked** while any dependency is not live (and hydrated). What it
@@ -371,7 +371,7 @@ cm -> cm: dependency check passes; open the sandbox
 cm -> cm: live; contribute tools
 :::
 
-## No clock while parked
+### No clock while parked
 
 A parked attempt has no dependency deadline and no backoff. Its `readyTimeout` deadline is paused while it is
 parked, as eager migrations already pause it (`attempt.ts`, `deadline.pause()`), and resumes with the budget left when
@@ -379,7 +379,7 @@ the attempt passes the check. Today a dependency that does not go live within 60
 `transient`, which then retries with backoff from 1 to 60 seconds. Both go: the dependent is woken when the dependency
 changes, and the time a dependency takes is bounded where it runs, by that dependency's own steps.
 
-## What a parked attempt keeps
+### What a parked attempt keeps
 
 It keeps its documents (the object's), its declarations and its requests (R18's holding today), and its seal token.
 It keeps no native. It ends with its object: when its last holder releases it, or, for a host-lifetime object, when
@@ -387,7 +387,7 @@ its plugin is removed or the host closes. A parked object
 with params that nobody holds any more ends and releases its requests, so a whole parked chain goes when its top is
 released.
 
-## `broken` is the object's own fault
+### `broken` is the object's own fault
 
 After the model, `broken` means exactly three things: the object's own code failed (a throwing factory, a derive that
 throws at activation, a hydration or `migrate` that fails, a document fingerprint mismatch, an `open` that throws
@@ -395,7 +395,7 @@ throws at activation, a hydration or `migrate` that fails, a document fingerprin
 broken, makes it `waiting`. The difference matters for recovery: a broken object needs `ref.retry()` or a reload of its
 own plugin; a waiting one recovers by itself when what it waits for recovers.
 
-## Retry passes on
+### Retry passes on
 
 A Retry button on a waiting object should do something. Opus's trace: the tab's `Panel` waits for the server's `Dash`,
 which waits for `Catalog`, which is broken by a factory bug that a configuration fix would heal at the next attempt.
@@ -409,7 +409,7 @@ dependencies retries a shared leaf once. Retry of a `broken` or `transient` obje
 `retryOn` value call still retries a failed object as slice 8 decided; while the object is parked `waiting`, it does
 nothing: its dependencies decide.
 
-## A reload of the parked object itself
+### A reload of the parked object itself
 
 The parked attempt's factory never runs again while it is parked, with one exception: a reload of the object's own
 plugin replaces the parked attempt with the new factory's attempt, as one handover: the new requests are made and
@@ -417,14 +417,14 @@ bound first, then the old ones released (Astra: a dependency held only by this o
 not end in between; today's `#activate` already binds before `#releasePrevious`). If the new code no longer declares
 the missing dependency, the object can go live at once.
 
-## After live, nothing changes
+### After live, nothing changes
 
 R18's second half stays: once an object is live, a dependency that leaves `live` (a link drop, a removal) leaves the
 object live. Its calls that use the dependency get the dependency's state: they park while it is `loading` and reject
 while it is `failed`. Reactivating every live consumer on every dependency loss would turn one worker disconnect into
 closed natives, withdrawn contributions and aborted jobs on the server; the reviewers agreed it should not.
 
-# What Wakes Whom {#wakes lede="Two kinds of event replace every poll and every dependency deadline."}
+## What Wakes Whom {#wakes lede="Two kinds of event replace every poll and every dependency deadline."}
 
 A model without timers lives or dies by its wakes: a wake that is lost leaves an object parked forever. So the wakes
 are kept to two kinds of event, each with one owner, and every unbound request and every parked attempt is
@@ -435,7 +435,7 @@ subscribed to exactly the events that can change it.
 | **a target changes state**: an object goes live, loading or failed, or gets a new cause; a hold receives `bound`, `loading` or `failed`, also after a re-hold on a new link | the requests bound to it, and the attempts that depend on those requests | partly: `dependencyLive` covers only "goes live" |
 | **a name becomes usable on a host**: a publication (`load`'s setups, a reload's commit, an install's commit) serves a type, a registry or a version; a registry composes or maps a value at a version | the unbound requests indexed under that name on that host; a refused hold re-runs its start and sends `loading`, then `bound` or `failed` | partly: refused holds and `retry` exist; the re-run at publication is new; a registry wakes only at its first value |
 
-## Every change, not only "live"
+### Every change, not only "live"
 
 Draft 1 woke a parked attempt only when a dependency went live. Astra, Fable and Sol found the same hole: a dependency
 that moves from `loading` to `failed`, or from one cause to another, leaves its dependent showing a stale state, and a
@@ -453,7 +453,7 @@ Three details keep this correct and cheap:
 - **Indexed by name.** A publication touches only the unbound requests waiting for the names it serves. A reload of
   `notes` never looks at requests waiting for `search`.
 
-## Across a link: no new message
+### Across a link: no new message
 
 The wake across hosts needs no new message kind. Today a provider keeps a hold it could not serve as refused, and a
 `retry` from the consumer re-runs its start. The model adds one thing: the provider re-runs its refused holds itself,
@@ -476,21 +476,21 @@ Two existing messages change: `failed` carries the new cause kind `waiting`, and
 carry the provider's attempt id for the cycle probe (chapter VIII). The pinned list of causes and its test change with
 them, and `PROTOCOL_VERSION` stays 1 until p3 ships.
 
-## Registries
+### Registries
 
 A registry reader is woken at every transition of the registry's value at its version to usable: when the registry
 is served, when it composes for the first time, when an older reader's mapping succeeds again after it failed. Today
 `RegistryValueSource` wakes only at the very first good value (`#valued`), which a registry whose provider is removed
 and added again would never pass a second time.
 
-# Starting Up {#startup lede="The barrier did two jobs with one promise; separated, the deadlock disappears."}
+## Starting Up {#startup lede="The barrier did two jobs with one promise; separated, the deadlock disappears."}
 
 `load` does three things today: it runs every facet's setup, it publishes them (types served, registries composed
 once, contributions in their tables), and it waits until every host-lifetime object has had its first outcome. The
 promise of the whole thing, `pendingLoad`, is also what incoming holds and `host.hold` wait for. That is the startup
 deadlock of chapter I.
 
-## Publication first
+### Publication first
 
 The model splits `load` at the publication:
 
@@ -518,7 +518,7 @@ w --> s: bound B
 s -> s: A live; S's first pass done
 :::
 
-## The barrier: (a) or (b)
+### The barrier: (a) or (b)
 
 What is left of the barrier is the app's question "has every plugin had its first try?". R17 needs it: p3's base code
 resumes the harness after `load`, so the first turn sees the tools of every plugin that loaded. Two shapes are on the
@@ -549,7 +549,7 @@ Three of the four reviewers recommend (a): the activation graph is Chord's, and 
 would otherwise build the same cohort tracker. Fable recommends (b): the policy belongs to the app, and p2 already has
 three different ones. **Owner** decision 1.
 
-## What the barrier does not promise
+### What the barrier does not promise
 
 Neither shape can promise that every tool is there for the first turn, and the model does not pretend it can. Sol
 reproduced it against today's code (`/tmp/barrier-sol-first-outcome.log`): object A's `open` fails on its first
@@ -566,14 +566,14 @@ the worker's link only after `control.ready()`. A barrier before that point woul
 (Astra and Sol, independently).
 :::
 
-# Plugins Coming and Going {#reload lede="Removals, versions and rollouts across hosts, as events the requests wait for."}
+## Plugins Coming and Going {#reload lede="Removals, versions and rollouts across hosts, as events the requests wait for."}
 
 Slice 7 brings reload and rollout, and with them the cases where a provider disappears on purpose. Today's design
 handles them with their own mechanisms: `gone` when a type is removed, a final `contract_mismatch` when a version is
 dropped, `updating` with a deadline during a rollout. Under the model all of them are one thing: a request becomes
 unbound with a reason, and the event that fixes the reason wakes it.
 
-## A type removed, and served again
+### A type removed, and served again
 
 A reload that removes a type ends its objects as today: natives close with reason `end`, callers of running calls are
 rejected at once, handlers drain. What changes is what happens to the requests that pointed at those objects.
@@ -591,21 +591,21 @@ rejected at once, handlers drain. What changes is what happens to the requests t
 When a later commit serves the name again, the publication wakes every request indexed under it, on every host that
 holds one, and they bind as if nothing had happened.
 
-## A version no longer accepted
+### A version no longer accepted
 
 A reload can also keep the type and stop accepting an old version (it drops `accepts[1]`). Draft 1 ended the provider
 object then; Sol and Astra caught it: the object, its documents, its jobs and its holders on the current version are
 fine. Only the requests on version 1 become unbound `version`. The object's own plugin reload still restarts it if it
 has natives (§21), as for any reload.
 
-## A type that moved
+### A type that moved
 
 A plugin can move a type from the worker to the server by changing its `hostAddress`. A consumer's request carries the
 address its own code computed, so the provider appearing on the server cannot wake it: the request is not waiting
 there. The old host answers `not_served`; the consumer's own reload, which brings the new `hostAddress`, makes a new
 request. The model adds no redirect: moving state between hosts is a deliberate migration, not something Chord guesses.
 
-## Rollouts across hosts
+### Rollouts across hosts
 
 A rollout installs a revision on the server first, then on the workers, then on the tabs (design §21). Between those
 installs, hosts run different code. The model needs only one rule for that: **each host knows its own install, and
@@ -637,13 +637,13 @@ W's new code bundles `Sharing` v2. Its own reload's handover makes the new reque
 new hold binds; `ShareStatus` is fully back. T's `ShareBadge` never noticed anything but one stale value.
 :::
 
-## Old calls
+### Old calls
 
 Calls that were running when the reload came follow §21 unchanged: a pure swap lets them finish on their old handles;
 a native restart drains them first; a removal rejects their callers at once and drains their handlers. Chord never
 resends a call.
 
-# Finding Cycles {#cycles lede="Without the deadline, the one gap left in cycle detection needs an answer: a narrowed deadline, or a probe."}
+## Finding Cycles {#cycles lede="Without the deadline, the one gap left in cycle detection needs an answer: a narrowed deadline, or a probe."}
 
 A provider that never appears keeps its dependents parked, and that is visible: they say what they wait for. A cycle is
 different: A waits for B, B for A, every provider exists, and still neither can go live first. Today Chord has two detectors and a deadline. On one host, `self.get` follows the waiting edges of
@@ -652,7 +652,7 @@ whose chain contains the object being activated. The gap is documented (design �
 worker start at the same moment, the holds carry `[A]` and `[B]`, neither finds the other, and both fail at the 60-second
 deadline. The model removes the deadline, so the gap must close.
 
-## Two answers
+### Two answers
 
 The owner decided this gap once already. On 2026-10-24, after the slice 4b reviews, he made simultaneous starts across
 hosts "a documented limitation: they time out transient and retry; no probe message." That decision assumed the
@@ -679,7 +679,7 @@ continuations, and this one is his (**Owner** decision 6):
 The rest of the chapter describes (B): it is the answer that keeps one rule on both sides of a link, and its review
 history shows what a complete answer takes.
 
-## Why a growing chain is not enough
+### Why a growing chain is not enough
 
 Draft 1 proposed letting chains grow: an activating object that receives a hold with a chain sends the grown chain on
 to its own dependencies. Astra and Sol showed two flaws. Chains are cut at 32 entries today, so a ring of 33 objects
@@ -687,7 +687,7 @@ started at once is never found: the chain that reaches each object is always mis
 chain records ancestry, not the current wait graph: once A stops waiting for B, B's chain still names A, and a later
 wait of B on A looks like a cycle that is not there.
 
-## (B) The probe
+### (B) The probe
 
 The model uses an edge-chasing probe (the idea of Chandy, Misra and Haas), for the rings that cross a link; on one host the `self.get`
 walk stays, synchronous and exact, as today (Opus).
@@ -770,7 +770,7 @@ b => a: check passes on
 a -> a: check came back: broken invalid/cycle "A → B → A"
 :::
 
-## Why a reported ring existed
+### Why a reported ring existed
 
 Draft 4 confirmed a cycle with a second, independent round. Sol showed a schedule in which two rounds pass through two
 different stale paths, each of them half replaced by reloads, and together report a ring that never existed at any
@@ -782,7 +782,7 @@ search crossed it until the moment the check crossed it; the search crossed all 
 when the check began, every edge of the ring existed at once. In Sol's schedule the check dies at `B`, whose edge now
 points at another attempt.
 
-## Why every ring is found
+### Why every ring is found
 
 Under an eventually stable wait graph and fair delivery (endless edge churn can keep invalidating searches), and with
 rule 5's (B1) or (B2) for a search suppressed behind a path that broke, a ring of parked attempts is closed by its last
@@ -791,7 +791,7 @@ ring exists at that moment, and every attempt on the ring waits, directly or not
 go live before the search and its check come back. Rings of any length are found, through local and remote edges
 alike. On a graph without cycles, searches die at the leaves; on a diamond, the seen map drops the second arrival.
 
-## What it does not promise
+### What it does not promise
 
 - **A ring broken up just after.** A ring that existed when the check began may be broken up by a reload, a retry, an
   unbinding or a revocation a moment later; it is still reported, because it did exist. The objects it breaks recover
@@ -815,12 +815,12 @@ diamonds, a ring closed after a reconnect with unchanged attempts, Sol's phantom
 Sol's eviction schedule, 300 concurrent initiators, edges added and removed, reloads, relays, forged probes.
 :::
 
-# Callers {#callers lede="Getters, holds and calls get one rule: wait while something is under way, answer when nothing is."}
+## Callers {#callers lede="Getters, holds and calls get one rule: wait while something is under way, answer when nothing is."}
 
 Objects park; callers do not. A caller is code that wants an answer: a method that needs a reference now, a tool that
 runs inside a turn, a tab that wants to render. The model keeps their deadlines and gives them one rule.
 
-## `host.hold`
+### `host.hold`
 
 `host.hold` returns a reference at once and never rejects; only invalid params throw, also before `load`. That was
 already the design; the model removes today's inconsistency: a missing local type throws after `load` but fails the
@@ -828,7 +828,7 @@ reference before it. Now a missing local type gives `loading` before the publica
 it, and the reference binds when a provider appears. A UI that wants to wait for something that may never come
 holds it and shows its state.
 
-## `host.get`, `ctx.get`, `host.registry`
+### `host.get`, `ctx.get`, `host.registry`
 
 The getters resolve when the reference is live. While it is `loading`, or `failed { transient }` (its object's own
 retry is under way), they wait, bounded by their `readyTimeout`. On `failed { waiting }` or `failed { broken }` they
@@ -849,14 +849,14 @@ Recommended: reject at once (Opus; Fable agreed in round 2). The alternative wai
 deadline.
 :::
 
-## Calls
+### Calls
 
 Calls on a `loading` reference park in order, each bounded by the reference's `readyTimeout` from the moment it was
 made (never renewed by a reconnect or a reload). Calls on a `failed` reference reject at once with the cause. A call
 already sent when its link drops, or when its object ends, fails and is never resent; its outcome is unknown, and
 idempotency is the app's (a `requestId`, as p2's chat does).
 
-## The rule in one table
+### The rule in one table
 
 | The reference | `host.hold` | getters | calls |
 | --- | --- | --- | --- |
@@ -866,12 +866,12 @@ idempotency is the app's (a `requestId`, as p2's chat does).
 | `failed { broken }` | returns it | reject at once | reject |
 | `live` | returns it | resolve | run |
 
-# Registries {#registries lede="The same resolver on one host, with versions that can differ inside one revision."}
+## Registries {#registries lede="The same resolver on one host, with versions that can differ inside one revision."}
 
 A registry is host-local: its contributions are in-process values, often natives. Slice 8 made `self.registry(R)` a
 dependency that waits for a value. The model keeps that and folds it into the one resolver.
 
-## A reader's request
+### A reader's request
 
 A reader asks for `R` at the version its own bundle was built against. The request is bound while `R` is served and
 has a usable value at that version: composed, and for an older reader mapped back by the provider's
@@ -884,7 +884,7 @@ readers only at the very first good value.
 A registry waits for a value, never for a particular contribution: an empty table composes. "Wait until model X is
 there" is the app's admission check, not a registry rule; Durable's own "model unavailable" wait covers the harness.
 
-## Versions inside one host
+### Versions inside one host
 
 Draft 1 claimed that a registry's provider and its contributors always run the same version, because a host installs
 a revision atomically. Astra corrected it: a revision is a set of plugin bundles, and a reload of the plugin that owns
@@ -893,7 +893,7 @@ provider's adapters do real work inside one host: `accepts[old].contribution` ma
 value` maps the composition back for an older reader. A contribution without an adapter is left out and reported; a
 reader without one is `waiting` with `version`.
 
-## The last good value, and natives
+### The last good value, and natives
 
 Slice 8 decided that a throwing `compose` keeps the last good composition, so an extension point stays available while
 its owner fixes a bug. Astra found the case where that hands out something dead: the harness contributes its native
@@ -912,12 +912,12 @@ native whose contributor ended" without asking every contributor to wrap its nat
 so it is the owner's: **Owner** decision 5.
 :::
 
-# Keep-alive, Presence, Revocation {#housekeeping lede="What a waiting request costs, who counts it, and who may end it."}
+## Keep-alive, Presence, Revocation {#housekeeping lede="What a waiting request costs, who counts it, and who may end it."}
 
 A parked object and an unbound request are resources: they hold memory, they may keep a worker process alive, and
 they act for a principal. The model says how each of those works while nothing is bound.
 
-## Keep-alive and presence
+### Keep-alive and presence
 
 A worker stays alive while `host.activity` shows work: references held over links, calls, jobs, lingering objects. A
 request that arrived over a link counts once in `host.activity.references` from its arrival to its end, bound or
@@ -926,27 +926,27 @@ idle period (five minutes in p2) and restarted by the next re-hold, forever (Opu
 `host.references` lists only bound references, so "who is looking at these notes" counts viewers, not waiting
 requests.
 
-## Revocation
+### Revocation
 
 Revocation ends the requests of a revoked principal, bound and unbound, at every hop. A guest whose grant is revoked
 while their tab waits for a missing plugin does not get a reference later when the plugin comes back: the request is
 gone, and nothing revives an ended request (no publication, no Retry, no new grant). A refused request (no authority)
 is never indexed in the first place.
 
-## `gone`
+### `gone`
 
 `gone` remains for one thing: revocation. A provider host that closes closes its links and sends nothing (today's
 `#close`); its consumers see a link drop, `loading`, and hold again when the host comes back. A reload that removes a
 type sends `failed { waiting }` instead of `gone` (chapter VII).
 
-## Parked objects and their jobs
+### Parked objects and their jobs
 
 A parked object with params lives while it is referenced, like any object; when its last holder releases it, it ends
 and releases its requests, so a parked chain goes from the top down. A host-lifetime object parks until its plugin is
 removed or the host closes. Persisted job runs of a parked host-lifetime object are loaded with its documents, before
 it parks; `run` and `finish` start only once it is live, and the run count keeps the object as today.
 
-# The Clock {#clock lede="Which timers stay, and why each of them has no event to replace it."}
+## The Clock {#clock lede="Which timers stay, and why each of them has no event to replace it."}
 
 The owner expected the model to remove almost every timeout, "except maybe `readyTimeout`". That is what it does for
 dependencies. Every remaining timer bounds something no event can end: a caller's patience, an object's own code, a
@@ -971,7 +971,7 @@ silent transport, a process that may start this time.
 So `readyTimeout` stays, but its meaning narrows to two things: how long a caller waits, and how long an object's own
 activation steps may take. Waiting for someone else never counts against it.
 
-# A Morning, Step by Step {#morning lede="The preface's Tuesday morning, played through under the model from the first click to the afternoon's rollout."}
+## A Morning, Step by Step {#morning lede="The preface's Tuesday morning, played through under the model from the first click to the afternoon's rollout."}
 
 The rules of the earlier chapters meet in one story. Mario opens session `S1` on his phone; the server S has the catalog
 and the search feed; the worker W for `S1` has not started. W's plugin set has `core`, `models`, `codemode`, `notes`
@@ -1030,7 +1030,7 @@ What did not happen is the point. Nothing waited for a deadline; nothing retried
 because a plugin was missing; no host waited for another host's activations; and every waiting object said what it
 was waiting for.
 
-# Scenarios: Starting Up {#sc-startup lede="Twenty startups on p2's real hosts, under the model, with the barrier as (a) and as (b)."}
+## Scenarios: Starting Up {#sc-startup lede="Twenty startups on p2's real hosts, under the model, with the barrier as (a) and as (b)."}
 
 These scenarios, from Astra, follow p2's real hosts: the server alone, workers started by a tab or by another worker,
 web tabs, the TUI, restarts in the middle. Each row says what the model does, with the barrier in both shapes where
@@ -1043,13 +1043,13 @@ The Rule column cites sections of the working document, reproduced in appendix C
 | # | Scenario | Under the model | Today | Rule |
 | --- | --- | --- | --- | --- |
 | 1 | The server starts alone. Catalog, ModelConfig, LoginService and ForwardStore initialize before any session worker exists. | Their local references are `loading` during initialization, then `live` or `failed` with an own cause. Under (a), `load` waits for these first outcomes; under (b), it returns after publication. Public admission still needs explicit security prerequisites; a completed first pass is not proof that every service works. | p2 starts its HTTP listener but gates requests and upgrades behind plugin startup (`apps/p2/src/hosts/server.ts`). Current next waits for eager objects' first live/failed outcomes (`host/host.ts:load`). | §§1–3, 6 |
-| 2 | A tab's request reaches the server before its first facet publication. Catalog is declared by a later setup in that same load. | The request stays `loading` behind the publication gate. The complete declaration batch places it; Catalog activation then produces `bound` and the reference becomes `live`. Neither (a) nor (b) delays that hold until unrelated eager objects finish. | Current next's `Hold.start` waits for `pendingLoad`, which includes every eager object's first outcome (`remote/hold.ts`). It waits longer than declaration safety requires. | §§1, 4, 6 |
+| 2 | A tab's request reaches the server before its first facet publication. Catalog is declared by a later setup in that same load. | The request stays `loading` behind the publication gate. The complete declaration batch places it; Catalog activation then produces `bound` and the reference becomes `live`. Neither (a) nor (b) delays that hold until unrelated eager objects finish. | Current next's `Hold.start` waits for `pendingLoad`, which includes every eager object's first outcome (`remote/provider/hold.ts`). It waits longer than declaration safety requires. | §§1, 4, 6 |
 | 3 | Several server facets set up successfully, but the last setup throws. A tab is already waiting for Catalog. | No partial declaration batch may activate objects. Load fails and the host closes; local held references become `ended`, while the tab sees a link drop and remains `loading`. A replacement server's successful publication can satisfy the tab's retained request. | Current next closes the host on a throwing setup and activates no objects (`host/host.ts:load`). Setup failure rejects load directly. | §§1, 6, 10 |
 | 4 | A session worker's Harness opens slowly. Its CodemodeRuntime startup object declares Harness and contributes tools only after its own sandbox opens. | Harness and CodemodeRuntime start `loading`; CodemodeRuntime waits without a dependency timer. Harness becoming `live` wakes CodemodeRuntime, which opens its sandbox and becomes `live`. Under (a), this local chain finishes before load returns and resume; under (b), the application must await the same startup outcomes or risk a first turn without those tools. | p2 resumes after Harness is ready, before `host.ready()` (`apps/p2/src/hosts/worker.ts`); CodemodeRuntime depends on Harness (`plugins/codemode/worker.ts`). Current next's load barrier waits for both first outcomes. | §§3, 6, 11 |
-| 5 | A tab opens Chat for a stopped session. The server starts that session worker, whose Search Indexer needs server SearchFeed. | Chat remains `loading` while the route starts the worker. The worker connects and publishes before its application barrier; SearchFeed can bind immediately on the already-published server. Indexer becomes `live` when its prerequisites are ready, and Chat receives `bound` once its own prerequisites are ready. Under (a), a still-remote startup blocker can already count as a parked first outcome; neither option guarantees that every remote-backed feature precedes resume. | p2 connects IPC first but the parent admits it only after `control.ready()`; Harness resumes before the later `host.ready()` (`src/hosts/worker.ts`). Current next gates incoming holds on whole-host load (`remote/hold.ts`). | §§1, 3–4, 6 |
+| 5 | A tab opens Chat for a stopped session. The server starts that session worker, whose Search Indexer needs server SearchFeed. | Chat remains `loading` while the route starts the worker. The worker connects and publishes before its application barrier; SearchFeed can bind immediately on the already-published server. Indexer becomes `live` when its prerequisites are ready, and Chat receives `bound` once its own prerequisites are ready. Under (a), a still-remote startup blocker can already count as a parked first outcome; neither option guarantees that every remote-backed feature precedes resume. | p2 connects IPC first but the parent admits it only after `control.ready()`; Harness resumes before the later `host.ready()` (`src/hosts/worker.ts`). Current next gates incoming holds on whole-host load (`remote/provider/hold.ts`). | §§1, 3–4, 6 |
 | 6 | A running worker calls ConversationBroker on the server. The broker sends to another session whose worker is stopped. | Only the second worker starts a new publication and first-pass sequence. Its PeerConversation reference is `loading` until that view binds; the first worker and broker remain `live`. Under (a), the new worker's scheduler waits for its first-pass report; under (b), its application must supply that admission rule. This call does not reopen the first worker's startup barrier. | p2 gets PeerConversation inside the broker's call and starts its worker through the session route (`plugins/conversations/server.ts`, `src/runtime/server.ts`). The spawned worker uses p2's Harness-before-host-ready ordering. | §§3, 6, 8 |
-| 7 | Many tabs open the same stopped session while other tabs open several different sessions. | Requests to one worker share route resolution and provider identities where their principals match. Each tab's reference starts `loading` and becomes `live` on its own binding. Both barrier options remain per host; a slow worker cannot hold back every other worker's first turn. The application shows per-session startup status, not one global ready flag. | Current next shares resolution per route address (`host/route.ts`). p2's SessionHosts also serializes starts per session (`apps/p2/src/runtime/server.ts`). | §§1, 6 |
-| 8 | During server startup, an eager Bootstrap object needs a worker's Agent. That worker's eager FeedOwner needs the server's independent Catalog. | Server and worker publication happen independently of their first-pass reports. Catalog binds while Bootstrap is still `loading`; that wakes FeedOwner, then Agent and Bootstrap can become `live`. Both (a) and (b) avoid a host-ready gate on this dependency traffic. The acyclic object graph needs no timeout to make progress. | Current next can deadlock its whole-host load gates until activation deadlines fail attempts: the Agent hold waits for worker load, while the Catalog hold waits for server load (`host/host.ts`, `remote/hold.ts`). This is an architectural example using p2-style server/worker dependencies, not a claim that p2 has a Bootstrap plugin. | §§1, 4, 6 |
+| 7 | Many tabs open the same stopped session while other tabs open several different sessions. | Requests to one worker share route resolution and provider identities where their principals match. Each tab's reference starts `loading` and becomes `live` on its own binding. Both barrier options remain per host; a slow worker cannot hold back every other worker's first turn. The application shows per-session startup status, not one global ready flag. | Current next shares resolution per route address (`host/routing/route.ts`). p2's SessionHosts also serializes starts per session (`apps/p2/src/runtime/server.ts`). | §§1, 6 |
+| 8 | During server startup, an eager Bootstrap object needs a worker's Agent. That worker's eager FeedOwner needs the server's independent Catalog. | Server and worker publication happen independently of their first-pass reports. Catalog binds while Bootstrap is still `loading`; that wakes FeedOwner, then Agent and Bootstrap can become `live`. Both (a) and (b) avoid a host-ready gate on this dependency traffic. The acyclic object graph needs no timeout to make progress. | Current next can deadlock its whole-host load gates until activation deadlines fail attempts: the Agent hold waits for worker load, while the Catalog hold waits for server load (`host/host.ts`, `remote/provider/hold.ts`). This is an architectural example using p2-style server/worker dependencies, not a claim that p2 has a Bootstrap plugin. | §§1, 4, 6 |
 | 9 | The worker has a healthy Harness, but its `p2.subagent-tools` startup object still waits for server Subagents. The first generation is ready to run locally. | `p2.subagent-tools` remains `loading` while its remote reference binds, or `failed` with `waiting` if that provider is unavailable. Under (a), the remote wait can settle its first outcome without its contribution; under (b), publication returns even earlier. Server `bound` later wakes `p2.subagent-tools` and publishes its tools for future phases. If the first turn requires those tools, application admission must wait explicitly. | p2 `p2.subagent-tools` declares both Harness and server Subagents (`plugins/subagents/worker.ts`). Its worker resumes Harness before admitting the upstream-dependent host objects (`src/hosts/worker.ts`). | §§2–4, 6 |
 | 10 | In a p3 port, the core serves a Models registry whose empty composition is valid. The optional models contributor is absent when the worker starts. | The registry is usable, so this absence alone does not park Harness; Harness can become `live`. Neither (a) nor (b) waits for an uninstalled contributor. The generation's model selection or application admission must report model unavailable and wait for a contribution. Registry publication later wakes that domain-level wait; it is not a missing-provider activation failure. | p2 instead awaits the `HarnessConfig` default entry inside Harness's Durable opener (`src/runtime/worker.ts:serveHarness`). Without the models contribution, that opener does not finish normally. | §§3, 6, 9 |
 | 11 | A session is configured for SSH. Harness's execution opener finds that the environment is invalid or cannot open. | Harness becomes `failed` with its own `transient` cause, or `broken` if the opener marks the error permanent. Dependents still before their readiness check become `failed` with `waiting`. Under (a), this is a first outcome, not a healthy Harness; under (b), load already returned but resume still requires a usable Harness. Effect retry or a configuration-triggered retry can later make it `live`; no local-execution fallback is implied. | p2 opens the session machine during Harness activation and fails rather than silently using the local machine (`src/runtime/worker.ts`). Worker startup failures are surfaced and can require explicit retry (`src/runtime/server.ts`). | §§2–3, 6, 11 |
@@ -1059,11 +1059,11 @@ The Rule column cites sections of the working document, reproduced in appendix C
 | 15 | A worker restores durable work that can resume immediately. No new Chat.send call occurs, so there is no incoming-input gate to intercept it. | Harness opens with scheduling paused and can become `live` before all startup contributors. Under (a), base code resumes after the first-pass report and required application checks; under (b), base code must await equivalent outcomes itself. Input gates on new messages do not guard this replay. Each phase pins the contributions present when that phase begins. | p2 explicitly calls Harness.resume before `host.ready()` (`src/hosts/worker.ts`). Its Durable registry adapter snapshots the extension table per phase/version (`src/runtime/durable.ts`). | §§6, 9 |
 | 16 | A previously loaded web tab starts while the server is offline. Its local UI facets can render an offline shell. | Publication of the tab's local facets does not require the server. Remote references stay `loading` on the absent path. Under (a), remote blockers can count as parked first outcomes; under (b), declaration publication returns directly. The shell renders, and later connection plus `bound` messages make the affected views `live`. | p2 starts reconnection before facet installation and renders React without awaiting a whole-host ready promise (`src/hosts/web/main.tsx`). It already supports an offline shell after the page has been loaded. | §§1–2, 6 |
 | 17 | A TUI candidate loads before its launcher activates BridgeLink. A startup UI object declares a server reference, whose outgoing frames are buffered. | The reference remains `loading` on a remote dependency. Under (a), that remote wait is a parked first outcome, so candidate preparation can finish; under (b), publication alone finishes. Launcher activation flushes the frames, and `bound` wakes the UI object. Do not replace this dependency declaration with an own native opener that waits indefinitely for launcher activation. | p2's setupTui awaits facet load while BridgeLink buffers frames until `activate` (`src/hosts/tui-worker-runtime.ts`). Adding an eager remote-dependent host object under the old full-ready load rule could stall candidate preparation until a deadline. | §§1, 3, 6, 11 |
-| 18 | A tab starts a worker, but the process crashes while Harness is still opening. The server launches a replacement. | The tab's Chat reference remains `loading` across the lost path and replacement startup. The replacement has its own publication and first-pass cohort; successful binding makes Chat `live`. Both (a) and (b) must keep transport/start failure distinct from a healthy startup report. A process manager may surface a startup error and require user retry rather than retrying forever. | p2 records worker startup failures and has an explicit retry path; it does not treat every failed boot as an automatically healing object (`src/runtime/server.ts:SessionHosts`). Current next's route layer independently retries failed resolution (`host/route.ts`). | §§1–2, 6, 11 |
+| 18 | A tab starts a worker, but the process crashes while Harness is still opening. The server launches a replacement. | The tab's Chat reference remains `loading` across the lost path and replacement startup. The replacement has its own publication and first-pass cohort; successful binding makes Chat `live`. Both (a) and (b) must keep transport/start failure distinct from a healthy startup report. A process manager may surface a startup error and require user retry rather than retrying forever. | p2 records worker startup failures and has an explicit retry path; it does not treat every failed boot as an automatically healing object (`src/runtime/server.ts:SessionHosts`). Current next's route layer independently retries failed resolution (`host/routing/route.ts`). | §§1–2, 6, 11 |
 | 19 | The server restarts while a worker is still starting. A detached terminal host already owns running PTYs. | Tabs see their server and worker references become `loading`; new hosts publish and bind them again. The application may stop old workers on parent loss, while the detached PTY owner survives. The old server's unfinished first-pass wait settles on close (its entries end). New startup reports must not wait for the detached PTYs to restart. | p2 workers stop on IPC disconnect, while the terminal driver detaches its socket without killing the detached PTYs (`src/hosts/worker.ts`, `plugins/terminals/detached.ts`). Current next settles ended objects through its existing load settlement path. | §§1, 6, 10 |
-| 20 | A startup contributor in a v2 port reads a keyed configuration document from a local store. The store is live, but the first requested key still needs hydration. | The contributor remains `loading` until that pin is ready; store-live alone does not make the dependency usable. Under (a), this local key-loading work remains part of the first pass, then the contributor can become `live` and publish before resume. Under (b), publication returns earlier, so the application must await that readiness if the first turn needs the contribution. | Current next loads dependency pins before opening the consumer's natives and before its settled promise completes (`host/attempt.ts:pinKeys`). Its activation deadline currently also bounds this wait. This is a v2-port example, not an existing p2 keyed API. | §§3, 6, 11 |
+| 20 | A startup contributor in a v2 port reads a keyed configuration document from a local store. The store is live, but the first requested key still needs hydration. | The contributor remains `loading` until that pin is ready; store-live alone does not make the dependency usable. Under (a), this local key-loading work remains part of the first pass, then the contributor can become `live` and publish before resume. Under (b), publication returns earlier, so the application must await that readiness if the first turn needs the contribution. | Current next loads dependency pins before opening the consumer's natives and before its settled promise completes (`host/object/attempt.ts:pinKeys`). Its activation deadline currently also bounds this wait. This is a v2-port example, not an existing p2 keyed API. | §§3, 6, 11 |
 
-# Scenarios: References, Holds and Calls {#sc-refs lede="Getters, holds, calls, link drops, relays, release and revocation, played through."}
+## Scenarios: References, Holds and Calls {#sc-refs lede="Getters, holds, calls, link drops, relays, release and revocation, played through."}
 
 Fable's scenarios use p2's names: `Catalog` and `Hosts` (the sessions plugin, on the server), `Sessions` (on the
 server, called from worker tools), `SessionTransfer` (a worker type the server calls for a fork), `Notes { session }`
@@ -1078,7 +1078,7 @@ The Rule column cites sections of the working document, reproduced in appendix C
 | --- | --- | --- | --- | --- |
 | 1 | `self.get(NoteStore)` in `Notes { S1 }`'s factory on W1; `NoteStore` is served and activating. | `Notes` makes its request, it binds to the `NoteStore` object, `Notes` parks `loading`. `NoteStore` goes live: a target state change wakes `Notes`, which opens its natives and goes live. No timer ran. | The same wait, bounded by `readyTimeout`; past it `Notes` fails `transient` and backs off (`attempt.ts` `waitFor`). | §3.1, §3.4, §4 |
 | 2 | `self.get(Catalog)` from W1's `ForwardStore`; the parent link is up, S has published, `Catalog` is served there. | The request goes over the parent (`hostAddress: () => Server()`); S binds the hold; `bound` arrives; `ForwardStore` was `loading`, now goes on and live. | The same, after S's whole barrier (`Hold.start` awaits `pendingLoad`). | §1, §2 |
-| 3 | The same, but `Catalog`'s plugin is not installed on S. | S indexes the hold `not_served` under "p2.catalog" and answers `failed { waiting, not_served }`; `ForwardStore`'s reference shows `failed { waiting }`, the object parks `failed { waiting, "waiting for p2.catalog: not served" }`. A reload on S serving `Catalog` re-runs the hold: `loading`, `bound`; the reference goes live, the dependent wakes. No backoff, no new hold. | The hold is refused `broken`; `ForwardStore` fails `transient` and re-holds every 1-60 s, refused each time (`remote/hold.ts` `#refuse`, `object.ts` backoff). | §1, §3.1, §4, §5 |
+| 3 | The same, but `Catalog`'s plugin is not installed on S. | S indexes the hold `not_served` under "p2.catalog" and answers `failed { waiting, not_served }`; `ForwardStore`'s reference shows `failed { waiting }`, the object parks `failed { waiting, "waiting for p2.catalog: not served" }`. A reload on S serving `Catalog` re-runs the hold: `loading`, `bound`; the reference goes live, the dependent wakes. No backoff, no new hold. | The hold is refused `broken`; `ForwardStore` fails `transient` and re-holds every 1-60 s, refused each time (`remote/provider/hold.ts` `#refuse`, `object.ts` backoff). | §1, §3.1, §4, §5 |
 | 4 | `self.get(SessionInfo)` on W1 when the core facet is missing (same host, not served). | The request is unbound `not_served` on W1 itself; the dependent parks `failed { waiting }`; a reload serving the type binds it and wakes the dependent. | `#assertRoute` throws in the factory: the object is `broken` until `retry()` or a reload (`host.ts` `reference`). | §1, §3.1, §4 |
 | 5 | A tab's `NotesView` declares `Notes { S1 }`; S routes `Session`, `resolve` forks W1, W1 connects and publishes. | The hold waits at T on its path (`no_link` while S resolves: `loading`), is relayed to W1, waits there `unpublished` until W1's setups, then binds; `bound` comes back through the relay. `NotesView` was `loading` the whole time and goes live. | The same chain of waits, each bounded by `readyTimeout`; a slow worker start past it fails the tab object `transient` and polls. | §1, §6.2 |
 | 6 | `host.get(Notes, { session }, ctx)` from a tab's page code while W1 is starting. | The getter waits while the reference is `loading`, up to its `readyTimeout`, then rejects with the cause and releases its request. It resolves as soon as `bound` arrives. | The same. | §8 |
@@ -1087,7 +1087,7 @@ The Rule column cites sections of the working document, reproduced in appendix C
 | 9 | `host.hold(Missing, {}, ctx)` for a local type nobody serves here. | `loading` before the publication, `failed { waiting, not_served }` after it; a reload serving it binds the same reference. | Throws `unavailable` at once after `load`; before `load`, fails the reference broken once it resolved. | §8 |
 | 10 | `await host.registry(HarnessModels, ctx)` by base code when the models plugin is missing. | Rejects at once with `unavailable/undeclared` (`waiting`); code that wants to wait declares the registry in an object or holds. A served registry whose first `compose` threw rejects the same way (`compose`). | Rejects at once (slice 8 build). | §8, §9 |
 | 11 | `ctx.get(Sessions, {})` inside a worker tool through `host.root` (`plugins/sessions/worker.ts`) while the parent link is down. | The request waits on the path (`no_link`, `loading`); the getter waits up to `readyTimeout`; the link comes back, the path re-holds, `bound`, the getter resolves. The request ends when the tool call settles. | The same (`ctx.ts` `CallContext.get`, `path.ts` re-hold). | §1, §8 |
-| 12 | A call `notes.add(args, ctx)` on a reference whose object is `loading` (W1 restarting). | The call parks in the reference's queue with its own `readyTimeout`; `bound` flushes the queue in order; past the deadline it rejects `unavailable/park_timeout`. | The same (`host/parked.ts`). | §8 |
+| 12 | A call `notes.add(args, ctx)` on a reference whose object is `loading` (W1 restarting). | The call parks in the reference's queue with its own `readyTimeout`; `bound` flushes the queue in order; past the deadline it rejects `unavailable/park_timeout`. | The same (`host/reference/parked.ts`). | §8 |
 | 13 | A call on a reference that is `failed { waiting }` (the plugin is not there). | Rejects at once with the cause, no parking: nothing is under way. | Rejects at once (the reference is failed). | §2, §8 |
 | 14 | A call already sent to W1 when the IPC link drops. | The call fails `unavailable` and is never resent (its outcome is unknown); the reference goes `loading`; calls made after the drop park until the re-hold's `bound`. | The same (`consumer.ts` link close). | §2, §5 |
 | 15 | The parent link drops while `ForwardStore` is parked `loading` on `Catalog` (S restarting). | The request stays on the path (`no_link`), `ForwardStore` stays `loading`; the reconnect holds it again, S answers `loading { attempt }` or `bound`; the dependent wakes on the state change. No deadline on the wait. | The dependent stays `loading` until `readyTimeout`, then `transient` with backoff (the audit's choice 6). | §1, §3.3, §4 |
@@ -1100,7 +1100,7 @@ The Rule column cites sections of the working document, reproduced in appendix C
 | 22 | `ref.retry()` from a tab's Retry button on a `failed { waiting }` reference whose blocker on W1 is `broken` (a throwing factory). | The retry passes over the link (`retry { hold }`) to the parked object, which passes it to its `broken` blocker: a new attempt; `waiting` blockers are passed through, `not_served` ones untouched. If the blocker goes live, the chain wakes. | `retry` reaches only the object the hold is on; a refused hold is started again. | §3.7 |
 | 23 | Keyed pin: `Notes` pins `store.drafts.at(key)` on `NoteStore`; the key's load fails at the provider. | The pin is a dependency: `Notes` parks `failed { waiting on p2.note-store.drafts[key] }`; the provider's re-bind of that member (a retry) wakes it. | `dependency_failed` transient with backoff (`attempt.ts` `pinKeys`). | §3, §4 |
 
-# Scenarios: Providers, Versions, Registries {#sc-providers lede="Plugins missing, added, removed and broken; versions that do not fit; registries and the harness."}
+## Scenarios: Providers, Versions, Registries {#sc-providers lede="Plugins missing, added, removed and broken; versions that do not fit; registries and the harness."}
 
 Opus's scenarios cover the provider side: plugins that are missing, arrive by a reload, are removed or break; versions
 that fit through `accepts` or do not; registries with missing providers, skewed versions and last good values;
@@ -1114,7 +1114,7 @@ The Rule column cites sections of the working document, reproduced in appendix C
 | --- | --- | --- | --- | --- |
 | 1 | Worker W1 has no drafts plugin. Chat (chat plugin, on W1) declares `self.get(DraftStore)`. | Chat's request is unbound `not_served` and indexed under `DraftStore`. Chat is `failed { waiting, "waiting for DraftStore: not served" }`, with no timer. A tab's Panel holding Chat shows the same cause, and its calls reject at once. | `#assertRoute` throws in the factory, so Chat is `broken`. Only `ref.retry()` or a reload recovers it (`host.ts`). | §1, §2, §3.1 |
 | 2 | A reload adds the drafts plugin to W1 while Chat waits (1). | The reload's commit publishes `DraftStore`. The index wakes Chat's request, which binds; DraftStore activates and goes live. Chat leaves parking, opens its natives and goes live; Panel goes `live`. | Chat stays `broken` unless the reload retries broken objects. | §4, §5 |
-| 3 | Server S has no models plugin. On W1, the models plugin's host-lifetime ModelRuntime declares `self.get(ModelConfig)` (placed on S). | S keeps W1's hold as refused, `not_served`. ModelRuntime is `failed { waiting }`. W1's `load` counts it as a first outcome (parked on another host). The harness runs, and its generations report "model unavailable". | S refuses `broken` (`remote/hold.ts #refuse`). ModelRuntime is `transient` and polls: each backoff tick (1-60 s) makes a new hold across the link and reports again, for the host's life. | §1, §3, §6.3 |
+| 3 | Server S has no models plugin. On W1, the models plugin's host-lifetime ModelRuntime declares `self.get(ModelConfig)` (placed on S). | S keeps W1's hold as refused, `not_served`. ModelRuntime is `failed { waiting }`. W1's `load` counts it as a first outcome (parked on another host). The harness runs, and its generations report "model unavailable". | S refuses `broken` (`remote/provider/hold.ts #refuse`). ModelRuntime is `transient` and polls: each backoff tick (1-60 s) makes a new hold across the link and reports again, for the host's life. | §1, §3, §6.3 |
 | 4 | S gets the models plugin by a reload (3, continued). | S's commit re-runs its refused hold and sends `loading { hold, attempt }`, then `bound`. ModelRuntime wakes, opens its native and contributes to `HarnessModels`. The harness's next generation finds a model. | The next backoff tick re-holds; recovery waits up to 60 s. | §4 |
 | 5 | A reload removes the ports plugin from S. Tabs hold `PortsView`; Radius (live) reads the `radius.forwards` registry that Ports contributed to. | PortsView's objects end, and their holds become unbound `not_served`: the provider sends `failed` on the bound hold, and the tabs show `failed { waiting }`. Radius gets a table without Ports, composes the empty value and keeps working. A later re-add re-runs the kept holds, which bind again. | The holds get `gone` and the references end for good (design §21). A re-add cannot revive them. | §5, §9 |
 | 6 | A reload removes W1's file-index plugin. The live Files object (files plugin) holds `self.get(FileIndex)` locally. | Files' `Binding` becomes unbound `not_served`. Files stays live (R18). Its member sources keep their last values, and calls through that reference reject with the cause. When file-index is re-added, the binding binds again and the members re-bind by name (one frame). | The reference ends `released`; Files can never use FileIndex again without a restart. | §5 (locally), §3.10 |
@@ -1137,7 +1137,7 @@ The Rule column cites sections of the working document, reproduced in appendix C
 | 23 | Chat is parked on DraftStore (1). A chat reload ships code that no longer needs DraftStore. | One handover: the new attempt's requests bind first, then the old ones are released. Chat activates on the new code and goes live; the old `not_served` index entry goes. | Not built; today a broken Chat is retried by the reload (slice 7 plan). | §3.9 |
 | 24 | A reload removes the models plugin from W1 while ModelRuntime is parked on S's ModelConfig (3). | ModelRuntime (host-lifetime) ends with its plugin. Its requests end, and W1's refused hold at S is released (a `release`). Nothing stays waiting. | The type's objects end (§21), and its backoff polling stops with it. | §3.5, §1 |
 
-# Scenarios: Rollouts and Cycles {#sc-rollout lede="Delayed facets across hosts, rollout windows, chains over three hosts, and the probe at work."}
+## Scenarios: Rollouts and Cycles {#sc-rollout lede="Delayed facets across hosts, rollout windows, chains over three hosts, and the probe at work."}
 
 Sol's scenarios cover the windows in which hosts run different code: a server facet ahead of its worker facet and the
 reverse, tabs older or newer than the server, installs that are queued, staged or rejected, a type moved between host
@@ -1151,11 +1151,11 @@ The Rule column cites sections of the working document, reproduced in appendix C
 | # | Scenario | Under the model | Today | Rule |
 | --- | --- | --- | --- | --- |
 | 1 | The models plugin's server facet upgrades first. Browser and TUI model pickers still use its older Models contract, which the new provider accepts. | Their references remain usable through the old-version adapters. If an owning native restarts, affected references show `loading` until its fresh binding is ready. A caller that later installs the new contract releases its old request and makes a new one. | `host/host.ts:#assertMatch` accepts only exact versions and fingerprints. Accepted-version serving across reload is not built in next; p2 uses its older cluster reload runtime. | §1, §5 |
-| 2 | A worker's new search facet makes SearchIndexer depend on SearchFeed v2. The server still serves v1; its search facet installs later. | SearchFeed's request is `failed { waiting }` for the version mismatch. SearchIndexer is also `failed { waiting }`, without a dependency retry timer. The server's later publication rechecks the request; SearchFeed becomes `live` and wakes the indexer. | A remote mismatch is refused as broken; its dependent fails transient and retries with backoff. See `host/attempt.ts` and `remote/hold.ts`; p2's real indexer declares this server dependency in `plugins/search/worker.ts`. | §2–5 |
+| 2 | A worker's new search facet makes SearchIndexer depend on SearchFeed v2. The server still serves v1; its search facet installs later. | SearchFeed's request is `failed { waiting }` for the version mismatch. SearchIndexer is also `failed { waiting }`, without a dependency retry timer. The server's later publication rechecks the request; SearchFeed becomes `live` and wakes the indexer. | A remote mismatch is refused as broken; its dependent fails transient and retries with backoff. See `host/object/attempt.ts` and `remote/provider/hold.ts`; p2's real indexer declares this server dependency in `plugins/search/worker.ts`. | §2–5 |
 | 3 | A new web workspace facet arrives before the selected worker's matching Workspace contract. The user opens the workspace panel during this window. | The panel's held Workspace reference becomes `failed { waiting }`; an awaited getter rejects under the recommended getter rule. The old worker object and compatible readers are unaffected. Installing the worker facet wakes the held request and supplies a fresh binding. | Exact-match refusal reaches the client; a dependent object can enter R18 backoff. Next has no install-aware wake protocol yet; p2's workspace UI and worker facets live in `plugins/workspace/`. | §2, §5, §8 |
 | 4 | A tab sleeps while the worker upgrades Workspace and accepts its old version. The tab reconnects without updating its code. | The retained request shows `loading` while its path is down. Re-holding asks for the tab's original version, and `bound` supplies the mapped snapshot, returning it to `live`. No old method index is interpreted as a new one. | Path re-holding already exists in `remote/path.ts`, but unequal versions still fail in `host/host.ts`. Reload-time adapters are slice 7 work. | §1, §5 |
 | 5 | The server publishes a new Models contract without accepting the old TUI version. The TUI launcher downloads its replacement bundle later. | The old TUI request stays held but shows `failed { waiting }`. The old runtime releases it when the launcher swaps workers. The replacement runtime makes a new-version request and can become `live`; the old request is not silently relabeled. | p2 polls for TUI bundles and swaps sandbox workers in `hosts/tui-client.ts`. Next does not yet implement reload-time version recovery. | §1, §5, §8 |
-| 6 | The server and tabs already use revision R5 when a route starts a worker from an older plugin set. The worker connects before loading its current facets. | Business requests stay `loading` until publication or show `failed { waiting }` against published incompatible code. The loader installs the desired code set without awaiting activation. Publication then rechecks waiting requests and the actual objects activate; a route must not wait for the worker's activation barrier before admitting its link. | p2 sends selected worker facets through WorkerInit and uses a separate control-ready sequence. Next has the publication/activation admission deadlock described in `host/host.ts:load` and `remote/hold.ts:start`. | §1, §5–6 |
+| 6 | The server and tabs already use revision R5 when a route starts a worker from an older plugin set. The worker connects before loading its current facets. | Business requests stay `loading` until publication or show `failed { waiting }` against published incompatible code. The loader installs the desired code set without awaiting activation. Publication then rechecks waiting requests and the actual objects activate; a route must not wait for the worker's activation barrier before admitting its link. | p2 sends selected worker facets through WorkerInit and uses a separate control-ready sequence. Next has the publication/activation admission deadlock described in `host/host.ts:load` and `remote/provider/hold.ts:start`. | §1, §5–6 |
 | 7 | A tab installs new workspace code while the worker's matching install is queued but has not started. | The old worker answers `failed { waiting }`, not `loading` merely because another host knows an upgrade is planned. A held reference survives; a getter rejects. The worker's own install and its completion re-evaluate the request, so it can later become `live`. | Next has no revision/install status handling; it returns an exact-match failure. The model deliberately accepts this rollout-window blip instead of adding revision fields to mismatch messages. | §2, §5, §8 |
 | 8 | The worker's search facet stages a new contract, so an incompatible request is held as installing. Staging fails and the old search code remains published. | The request was `loading` during the install. Rejection is an install-end event even without publication, so the request is checked against the old provider and becomes `failed { waiting }` for the remaining mismatch. Its getter rejects rather than waiting forever for a commit that will not occur. | Next has no installer. p2's `hosts/server.ts:performReload` retains published code and bundles when preparation fails, through a different reload protocol. | §4–5, §8 |
 | 9 | A worker's own envs facet install is rejected while it needs a capability from the new code set. A provider elsewhere becoming ready cannot repair that rejected local install. | Requests blocked by the worker's own rejected install fail promptly with its reason. Published old code is not replaced by half-installed new code. A later successful local install or explicit retry is needed; waiting for a remote activation is not an install strategy. | Next has no own-install state. Design §21 specifies the prompt own-rejection rule; p2 reports reload refusal while retaining its previous selection. | §5 |
@@ -1164,21 +1164,21 @@ The Rule column cites sections of the working document, reproduced in appendix C
 | 12 | Notes(session=7) moves from a server facet to a worker facet. An old tab still computes the server address; a new tab computes worker 7. | The old request stays at the old address and shows `failed { waiting }`; publishing Notes on the worker cannot wake it there. The new tab routes to worker 7 and can become `live`. Updating the old consumer computes a new address and creates a new request; the model adds no redirect. | Placement is already computed by the caller and checked by the provider in `host/placement.ts`. Next has no relocation reload implementation. | §1, §5 |
 | 13 | Worker 1 still serves Notes v1 for its own session. Its new code requests Notes v2 placed on worker 2, which already serves v2. | Resolution chooses worker 2 before checking its version. The request can become `live` without waiting for worker 1's unrelated registration to upgrade. Worker 2's `bound` wakes any dependent waiting on that request. | `host/host.ts:#assertRoute` checks a same-name local registration before `Placement.reference`, so worker 1's v1 can wrongly reject this v2 request. | §1 |
 | 14 | The models plugin's server facet updates now, but the worker facet updates hours later. Each host has its own native model registry and compatible local contributors. | Each host composes its own table and its local consumers can stay `live`. A worker does not wait for the server's registry revision: native registries are host-local. Only an actual remote object contract used between those facets creates a cross-host version wait. | p2 also has independent server ModelConfig and WorkerModels resources (`plugins/models/server.ts`, `worker.ts`). Next's registry adapters already handle local reader/contributor versions; atomic registry replacement is not built. | §5, §9 |
-| 15 | A tab Panel depends on a worker SessionView, which depends on a server Catalog view. Catalog's new facet arrives last. | Catalog's missing request is `failed { waiting }`; SessionView and Panel show waiting with the nearest blocker and root cause. The server publication binds Catalog and makes it `live`. Its state change wakes SessionView; that provider's `bound` then wakes Panel, with no dependent backoff loops. | R18 retains dependency references but fails dependents transient and uses identity backoff. `host/object.ts:dependencyLive` already skips that backoff on a live event; registration-based recovery is missing. | §1–4 |
-| 16 | A server Summary waits for views on two workers. Both views reach a shared local CatalogStore on the server, whose own required provider is absent: a diamond, not a cycle. | CatalogStore is `failed { waiting }`, and waiting propagates through the views to Summary. Probes reach the common store, but its unavailable request has no target attempt and no edge back to Summary. It must not report `invalid/cycle`; adding the missing provider later wakes the chain. | Current local waiting-edge traversal and trusted activation chains distinguish cycles from shared dependencies. Dependency failures still use R18's transient/backoff path (`host/object.ts`, `host/attempt.ts`). | §3–4, §7 |
-| 17 | Thirty-three object attempts on trusted server/worker links form a ring and start together. Each reference resolves to the next attempt in that ring. | All participants stay pre-activation, showing `loading` or waiting according to their blockers. With answer (A), the attempts waiting across links time out after `readyTimeout`, retry with backoff, and the activation chains of the later attempts find the ring. With answer (B): the attempt whose edge closed the ring last starts a search; it returns, a check along its recorded path returns, and the initiator fails `broken invalid/cycle`; propagation breaks the others and the dependents off the ring. The probe carries its trail of 33 hops; no cap cuts it. | Concurrent cross-host cycles can escape fixed activation chains and rely on readyTimeout/backoff. `host/object.ts:assertNoCycle` and design §6 document that limitation; next has no probe. | §3.1, §7 |
-| 18 | A ring is being confirmed when one worker reloads its facet and removes its outgoing dependency, repairing the ring. Some probe returns are already in flight. | With answer (B): New attempts have new ids, and obsolete target ids are discarded. If the check passed before the repair, the ring is reported (it existed when the check began); if the repair came first, the check dies at the replaced attempt and nothing is reported. Unchanged attempts can therefore become `broken invalid/cycle` and need `ref.retry()` or their own plugin reload; provider readiness alone does not retry broken objects. | Next has no probe or reload implementation. Broken cycle failures already require retry, and `host/object.ts:retry` starts another attempt. | §3.6–9, §7 |
-| 19 | A malicious tab learns a worker attempt id and sends a forged probe naming that same attempt as its initiator through the server relay. | With answer (B): The server drops the probe because it arrives on a child link, before any forwarding. The worker object and legitimate references keep their states. A child link never carries cycle evidence. | There is no probe message today. `remote/provider.ts` already strips activation chains from untrusted holds rather than trusting a child to declare ancestry. | §7.2 |
-| 20 | A→B→C wait while C's return path to A is disconnected. Sixty-five unrelated initiating rounds pass through C before reconnect makes C→A a known edge. | With answer (B): Found in round 3 against draft 3 (C could have evicted every round from the ring). Under the model the re-hold gives C a new edge token, so C starts its own search; it crosses A and B and returns to C, the check along its path confirms, and C fails `broken invalid/cycle`. Foreign rounds and evictions play no part. | Current re-hold carries an activation chain (`remote/remote-object.ts:attach`), which can detect a small newly reachable ring; otherwise the dependency deadline remains its fallback. No probe-round cache exists today. | §7.2–3 |
+| 15 | A tab Panel depends on a worker SessionView, which depends on a server Catalog view. Catalog's new facet arrives last. | Catalog's missing request is `failed { waiting }`; SessionView and Panel show waiting with the nearest blocker and root cause. The server publication binds Catalog and makes it `live`. Its state change wakes SessionView; that provider's `bound` then wakes Panel, with no dependent backoff loops. | R18 retains dependency references but fails dependents transient and uses identity backoff. `host/object/object.ts:dependencyLive` already skips that backoff on a live event; registration-based recovery is missing. | §1–4 |
+| 16 | A server Summary waits for views on two workers. Both views reach a shared local CatalogStore on the server, whose own required provider is absent: a diamond, not a cycle. | CatalogStore is `failed { waiting }`, and waiting propagates through the views to Summary. Probes reach the common store, but its unavailable request has no target attempt and no edge back to Summary. It must not report `invalid/cycle`; adding the missing provider later wakes the chain. | Current local waiting-edge traversal and trusted activation chains distinguish cycles from shared dependencies. Dependency failures still use R18's transient/backoff path (`host/object/object.ts`, `host/object/attempt.ts`). | §3–4, §7 |
+| 17 | Thirty-three object attempts on trusted server/worker links form a ring and start together. Each reference resolves to the next attempt in that ring. | All participants stay pre-activation, showing `loading` or waiting according to their blockers. With answer (A), the attempts waiting across links time out after `readyTimeout`, retry with backoff, and the activation chains of the later attempts find the ring. With answer (B): the attempt whose edge closed the ring last starts a search; it returns, a check along its recorded path returns, and the initiator fails `broken invalid/cycle`; propagation breaks the others and the dependents off the ring. The probe carries its trail of 33 hops; no cap cuts it. | Concurrent cross-host cycles can escape fixed activation chains and rely on readyTimeout/backoff. `host/object/object.ts:assertNoCycle` and design §6 document that limitation; next has no probe. | §3.1, §7 |
+| 18 | A ring is being confirmed when one worker reloads its facet and removes its outgoing dependency, repairing the ring. Some probe returns are already in flight. | With answer (B): New attempts have new ids, and obsolete target ids are discarded. If the check passed before the repair, the ring is reported (it existed when the check began); if the repair came first, the check dies at the replaced attempt and nothing is reported. Unchanged attempts can therefore become `broken invalid/cycle` and need `ref.retry()` or their own plugin reload; provider readiness alone does not retry broken objects. | Next has no probe or reload implementation. Broken cycle failures already require retry, and `host/object/object.ts:retry` starts another attempt. | §3.6–9, §7 |
+| 19 | A malicious tab learns a worker attempt id and sends a forged probe naming that same attempt as its initiator through the server relay. | With answer (B): The server drops the probe because it arrives on a child link, before any forwarding. The worker object and legitimate references keep their states. A child link never carries cycle evidence. | There is no probe message today. `remote/provider/provider.ts` already strips activation chains from untrusted holds rather than trusting a child to declare ancestry. | §7.2 |
+| 20 | A→B→C wait while C's return path to A is disconnected. Sixty-five unrelated initiating rounds pass through C before reconnect makes C→A a known edge. | With answer (B): Found in round 3 against draft 3 (C could have evicted every round from the ring). Under the model the re-hold gives C a new edge token, so C starts its own search; it crosses A and B and returns to C, the check along its path confirms, and C fails `broken invalid/cycle`. Foreign rounds and evictions play no part. | Current re-hold carries an activation chain (`remote/consumer/remote-object.ts:attach`), which can detect a small newly reachable ring; otherwise the dependency deadline remains its fallback. No probe-round cache exists today. | §7.2–3 |
 
-# Open Questions {.epilogue lede="What the owner decides, and what slice 7's spec must still pin down."}
+## Open Questions {.epilogue lede="What the owner decides, and what slice 7's spec must still pin down."}
 
 The model replaces five answers to "the provider is not there" with one: the request stays, the dependent parks, an
 event wakes it. It ends the startup deadlock with a gate that lasts only for the synchronous setups, finds cycles with a probe
 instead of a deadline (or, if the owner prefers, one narrowed deadline), and keeps timers only where no event can exist. Four reviewers played more than 300
 scenarios against five drafts; the catalog in the chapters before this one is a selection.
 
-## Decisions for the owner
+### Decisions for the owner
 
 1. **The barrier** (chapter VI): (a) Chord's `load` waits for the first outcomes of this host's host-lifetime objects,
    with the local-blocker rule; or (b) `load` resolves after the publication and the app reads `host.startup`.
@@ -1197,7 +1197,7 @@ scenarios against five drafts; the catalog in the chapters before this one is a 
    deadline, which polls chains across hosts again, misses a ring of waiting attempts, and retries in lockstep without
    finding the cycle it is for.
 
-## For slice 7's spec
+### For slice 7's spec
 
 - The test list: the startup deadlock resolving without `readyTimeout`; an early hold placed here, not through the
   parent; remove-then-serve with a live dependent's calls recovering; a 1,000-hold publication wave under the window;
@@ -1210,7 +1210,7 @@ scenarios against five drafts; the catalog in the chapters before this one is a 
 - The design changes listed in appendix A, folded into `design.md` and the decision log in the same commit as the
   owner's decisions.
 
-# What Changes {.appendix}
+## What Changes {.appendix}
 
 | Where | Today | Under the model |
 | --- | --- | --- |
@@ -1233,7 +1233,7 @@ scenarios against five drafts; the catalog in the chapters before this one is a 
 | the wire | | `failed` cause `waiting`; the attempt id on `loading` and `failed`; with (B), one new message, `probe` (`search`, `check`, `dead`) |
 | unchanged | | an object's own code reload (§21); R18 after live; `retryOn` outside parking; `self.follow`'s R4; the call window and flow control; revocation's semantics; no client providers |
 
-# Glossary {.appendix}
+## Glossary {.appendix}
 
 **Attempt:** one try at activating an object: its factory, requests, natives; its own id since the model. **Bound:** a
 request pointing at an object here or a hold over a path. **Dependency:** a request an attempt needs live before it
@@ -1250,7 +1250,7 @@ attempt has forwarded, per initiator (up to 256). **Unbound:** a request with no
 an event. **Wait edge:** a parked attempt waiting for another attempt. **Wake:** an event that makes the resolver look
 at a request again.
 
-# The Working Document {.appendix}
+## The Working Document {.appendix}
 
 The proposal as the reviewers checked it, `/tmp/model/model.md`, draft 4. Its section numbers are the ones the
 scenario catalogs cite.
@@ -1294,7 +1294,7 @@ operation; `installing` re-evaluated at every install end (commit or rejection);
 when one of its contributors leaves; the probe with round ids, bounded seen sets, edge-generation triggers, attempt
 ids on every non-live answer and relays dropping probes from untrusted links; one cycle mechanism, local and remote.
 
-## 0. The problem
+### 0. The problem
 
 The same situation, "what I need is not there", has five outcomes today, depending only on how it is declared:
 
@@ -1309,7 +1309,7 @@ The same situation, "what I need is not there", has five outcomes today, dependi
 And the startup barrier deadlocks an acyclic graph across two hosts (Sol, `/tmp/dep-graph-sol-barrier.log`): S's eager
 A needs W's B, B needs S's C; W's hold for C waits for S's whole `load`, which waits for A. Only `readyTimeout` ends it.
 
-## 1. Requests and one resolver
+### 1. Requests and one resolver
 
 - **A request** is what a reference stands for: type (or registry), params, principal, the consumer's contract version.
   Its holder makes it and owns it: an attempt (`self.get`, `self.registry`, keyed pins), a call (`ctx.get`), outside
@@ -1342,11 +1342,11 @@ A needs W's B, B needs S's C; W's hold for C waits for S's whole `load`, which w
 
   The unbound reasons that wait for a name (`unpublished`, `not_served`, `version`, `compose`) are indexed under it on
   the host that decided them: the consumer's host for a local request; the provider's host for a hold that arrived
-  over a link (it already keeps such holds as refused: `remote/hold.ts`). `installing` is the provider host's own,
+  over a link (it already keeps such holds as refused: `remote/provider/hold.ts`). `installing` is the provider host's own,
   re-evaluated at its install's end; `no_link` lives on the path, where the next link holds it again. Indexes drop an
   entry when its request ends; GC-tested.
 
-## 2. States
+### 2. States
 
 `ref.state` keeps its four kinds; `FailureCause` gains one kind, `waiting`:
 
@@ -1378,7 +1378,7 @@ you" and a UI can say what is missing) or no new kind: `transient` with no `retr
 carries a `transient` cause without `retryIn`, `remote-object.ts`), or `loading` with a diagnostic (Sol; parks every
 call on a missing plugin for its full `readyTimeout`).
 
-## 3. Dependents: parked until their dependencies resolve
+### 3. Dependents: parked until their dependencies resolve
 
 A **dependency** is what an attempt declares and needs before it goes live: `self.get` (local or remote),
 `self.registry`, keyed pins (`at(key)` on another object's keyed member). `self.follow` is the attempt's own step (its
@@ -1425,7 +1425,7 @@ through, or recovers by its own backoff.
    `#releasePrevious`).
 10. **After live, R18 unchanged:** a dependency leaving `live` leaves its dependent live.
 
-## 4. Wakes: two events
+### 4. Wakes: two events
 
 | Event | Re-evaluates |
 | --- | --- |
@@ -1435,7 +1435,7 @@ through, or recovers by its own backoff.
 No new message kind for wakes: `loading`, `bound`, `failed` and `retry` exist. The wire's `failed` carries the new cause
 kind `waiting`; `loading` and a `waiting` `failed` carry the provider's attempt id for the probe (§7).
 
-## 5. Removal, versions, rollout
+### 5. Removal, versions, rollout
 
 - **A reload that removes a type:** its objects end as today (natives close, reason `end`; callers rejected at once;
   handlers drain). Their requests are not ended: each becomes unbound `not_served` and binds again if a later commit
@@ -1462,7 +1462,7 @@ kind `waiting`; `loading` and a `waiting` `failed` carry the provider's attempt 
 - **Old calls across a reload** follow §21 unchanged: a pure swap lets them finish on old handles; a native restart
   drains them first; a removal rejects their callers at once and drains the handlers. Calls are never resent.
 
-## 6. Startup: publication, then first outcomes
+### 6. Startup: publication, then first outcomes
 
 1. **Publication:** `load` runs every facet's setup, then publishes all at once in one batch (types served,
    registries served and composed once, contributions in their tables), then wakes (§4) after that batch. Nothing
@@ -1486,7 +1486,7 @@ kind `waiting`; `loading` and a `waiting` `failed` carry the provider's attempt 
    - p2 today resumes its harness without waiting for all host objects (`apps/p2/src/hosts/worker.ts`), because its
      worker objects that need server types are reachable only after `control.ready()`.
 
-## 7. Cycles
+### 7. Cycles
 
 On one host, cycles are found exactly as today: at `self.get`, following the waiting edges of activating and parked
 attempts. Across hosts, a hold carries the activation chain it was made in (today), which finds every cycle whose
@@ -1511,7 +1511,7 @@ longer exists, so the gap needs one of two answers (**Owner**):
   review rounds found a counterexample in each of the first four drafts; draft 6's version answers all of them, but it
   has not been reviewed again, and slice 7 would have to prove it with tests before the deadline could go.
 
-### (B) The probe
+#### (B) The probe
 
 Replaces the activation chain in holds. On one host the `self.get` walk stays (it is synchronous and exact: a ring
 with no remote edge is found there, where (B1)'s timer does not run; Opus, round 7); the probe serves the rings that
@@ -1592,7 +1592,7 @@ ring that never existed, `/tmp/model/sol-probe4.log`).
   in slice 7 (long rings, diamonds, a ring closed after a reconnect with unchanged attempt ids, Sol's phantom schedule,
   300 concurrent initiators, edges added and removed, reloads, relays, forged probes); then it goes in the same slice.
 
-## 8. Getters, holds, calls: one rule
+### 8. Getters, holds, calls: one rule
 
 - **`host.hold`** returns a reference at once; only invalid params throw (also before `load`). A missing local type
   gives `failed { waiting }` after the publication, `loading` before it.
@@ -1604,7 +1604,7 @@ ring that never existed, `/tmp/model/sol-probe4.log`).
 - **Calls** on a `loading` reference park, each bounded by the reference's `readyTimeout` from when it was made; on a
   `failed` one they reject at once with the cause; sent calls are never resent.
 
-## 9. Registries
+### 9. Registries
 
 - The same resolver on one host: a reader's request for R at its version is bound while R is served and has a usable
   value at that version (composed; mapped by `accepts[old].value` for an older reader), otherwise unbound
@@ -1620,7 +1620,7 @@ ring that never existed, `/tmp/model/sol-probe4.log`).
   it never hands out a native whose contributor ended. `compose` represents a missing contributor as a value.
 - Registries stay host-local (contributions are in-process values).
 
-## 10. Keep-alive, presence, revocation, jobs
+### 10. Keep-alive, presence, revocation, jobs
 
 - A request over a link counts once in `host.activity.references` from its arrival to its end, bound or unbound;
   presence (`host.references`) lists only bound references.
@@ -1630,7 +1630,7 @@ ring that never existed, `/tmp/model/sol-probe4.log`).
 - Persisted job runs of a parked host-lifetime object are loaded with its documents; `run` and `finish` start only
   once it is live; the run count keeps the object as today.
 
-## 11. Timeouts after the model
+### 11. Timeouts after the model
 
 | Timeout or backoff | After | Why |
 | --- | --- | --- |
@@ -1644,7 +1644,7 @@ ring that never existed, `/tmp/model/sol-probe4.log`).
 | route backoff, heartbeat, `closeTimeout`, routine and `finish` backoffs, `linger` | kept | not dependency waits |
 | rollout install timeout (not built) | a watchdog on the install only | never a deadline for dependencies |
 
-## 12. What changes in the design
+### 12. What changes in the design
 
 R18 (dependency failures `waiting`, no backoff, the deadline paused while parked, the dependency check as boundary,
 wakes on every change, an ended dependency breaks), S2 and S3 (`waiting`, woken at every usable value), slice 8's
@@ -1655,7 +1655,7 @@ fields; the reload handover), the start barrier (R17, W6), `FailureCause` (+ `wa
 attempt id, one message kind (`probe`, tagged `search` or `check`). Unchanged: what an object's own code reload does (§21), R18 after live,
 `retryOn` outside parking, `self.follow`'s R4, the call window and flow control, revocation, no client providers.
 
-## 13. Open for the owner
+### 13. Open for the owner
 
 1. The barrier: (a) or (b) (§6.3).
 2. Getters on `waiting`: reject at once (recommended) or wait up to `readyTimeout` (§8).
@@ -1668,4 +1668,3 @@ attempt id, one message kind (`probe`, tagged `search` or `check`). Unchanged: w
 6. **Cycles across hosts** (§7): (B) the probe, with (B1) a re-search backoff for probes only (recommended) or (B2) a
    full search lifecycle without any timer; or (A) the slice 4b decision narrowed to one deadline, which polls chains
    across hosts again, misses a ring of `waiting` attempts, and retries in lockstep without finding the cycle it is for.
-

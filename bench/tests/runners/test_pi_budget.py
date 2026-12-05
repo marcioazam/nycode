@@ -1,29 +1,12 @@
 """Regression tests for S09-S2: harness-side budget enforcement for pi/nycode arms."""
 
-import os
-import signal
-import time
 from pathlib import Path
 
 import pytest
 
 from bench import runners as rn
 from bench.tests.helpers import make_case, script
-
-
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
-def _reap_if_alive(pid: int) -> None:
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+from bench.tests.runners.test_timeout_cleanup import _pid_alive, _reap_if_alive
 
 
 def test_pi_run_case_enforces_budget_and_kills_descendants(tmp_path: Path) -> None:
@@ -48,10 +31,6 @@ echo '{{"type":"message_end","message":{{"role":"assistant","stopReason":"stop",
     assert not rn.is_infra(r)
     child_pid = int(pid_file.read_text().strip())
     try:
-        for _ in range(20):
-            if not _pid_alive(child_pid):
-                break
-            time.sleep(0.01)
         assert not _pid_alive(child_pid), (
             f"descendant pid {child_pid} survived budget stop"
         )

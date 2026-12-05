@@ -88,7 +88,13 @@ export function httpFetch(url: URL, opts: TransportOptions): Promise<Response> {
 					// off the Promise executor, so without this guard it escapes as an
 					// uncaughtException and Nycode exits. Null-body statuses get a null body; anything
 					// else that throws rejects.
-					const body = NULL_BODY_STATUSES.has(status) ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>);
+					let body: ReadableStream<Uint8Array> | null;
+					if (NULL_BODY_STATUSES.has(status)) {
+						res.resume(); // drain so the underlying socket can be reused or closed
+						body = null;
+					} else {
+						body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
+					}
 					resolve(new Response(body, { status, headers: responseHeaders }));
 				} catch (err) {
 					res.resume(); // drain so the socket can close

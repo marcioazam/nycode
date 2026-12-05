@@ -1,0 +1,12 @@
+packages/coding-agent/src/extensions/comandos/atalhos.ts	packages/coding-agent/src/extensions/command-palette/keybindings-editor.ts
+packages/coding-agent/src/extensions/comandos/catalog.ts	packages/coding-agent/src/extensions/command-palette/catalog.ts
+packages/coding-agent/src/extensions/comandos/index.ts	packages/coding-agent/src/extensions/command-palette/index.ts
+packages/coding-agent/src/extensions/comandos/painel.ts	packages/coding-agent/src/extensions/command-palette/key-help-panel.ts
+packages/coding-agent/src/extensions/comandos/paleta.ts	packages/coding-agent/src/extensions/command-palette/palette-provider.ts
+packages/coding-agent/src/extensions/comandos/teclas.ts	packages/coding-agent/src/extensions/command-palette/keybindings.ts
+packages/coding-agent/test/harness/extensions/comandos/atalhos.test.ts	packages/coding-agent/test/harness/extensions/command-palette/keybindings-editor.test.ts
+packages/coding-agent/test/harness/extensions/comandos/base.ts	packages/coding-agent/test/harness/extensions/command-palette/base.ts
+packages/coding-agent/test/harness/extensions/comandos/catalog.test.ts	packages/coding-agent/test/harness/extensions/command-palette/catalog.test.ts
+packages/coding-agent/test/harness/extensions/comandos/index.test.ts	packages/coding-agent/test/harness/extensions/command-palette/index.test.ts
+packages/coding-agent/test/harness/extensions/comandos/painel.test.ts	packages/coding-agent/test/harness/extensions/command-palette/key-help-panel.test.ts
+packages/coding-agent/test/harness/extensions/comandos/paleta.test.ts	packages/coding-agent/test/harness/extensions/command-palette/palette-provider.test.ts

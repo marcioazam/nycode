@@ -1,18 +1,21 @@
 /**
- * Acessibilidade: NO_COLOR (no-color.org) → tema mono; `movimento()` é o único critério de animação (Onda 10, P01):
- * normal, reduzido (sem varredura; só troca de cor curta) ou desligado (texto fixo). O cabeçalho embutido sem cor e sem o
- * clique do logo sob NO_COLOR é do próprio core (K10, interactive-mode.ts), não desta extensão.
+ * Accessibility: NO_COLOR (no-color.org) selects the mono theme; `movimento()` is the single
+ * animation policy (Wave 10, P01): normal, reduced (no sweeps; short color swap only), or off
+ * (static text). The built-in colorless header and disabled logo click under NO_COLOR live in
+ * core (K10, interactive-mode.ts), not this extension.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getAgentDir } from "../../../config.ts";
 import type { ExtensionAPI } from "../../../core/extensions/types.ts";
-import { resolveNycodeSettings } from "../../../core/settings-nycode.ts";
-import { escapeBidiControls } from "../../../utils/ansi.ts";
-import { stripHiddenHtmlComments } from "../../../utils/sanitize-invisible.ts";
+import { resolveNycodeSettings } from "../../../core/settings/settings-nycode.ts";
+import { escapeBidiControls } from "../../../text/ansi.ts";
+import { stripHiddenHtmlComments } from "../../../text/sanitize-invisible.ts";
+import { atomicWriteFileSync } from "../util/atomic-write.ts";
+import { errorMessage, isRecord } from "../util/values.ts";
 
-/** Único spinner (cli-spinners 'dots', 80 ms), usado por working.ts; o título do terminal não anima. */
+/** Single spinner (cli-spinners 'dots', 80 ms), used by working.ts; terminal title does not animate. */
 export const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 type Env = Record<string, string | undefined>;
@@ -21,7 +24,8 @@ export const noColor = (env: Env = process.env): boolean => (env.NO_COLOR ?? "")
 
 const SEQ_TERMINAL =
 	/\u001b(?:\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[P^_][^\u001b]*\u001b\\|\[[0-9:;<=>?]*[ -/]*[@-~])/g;
-/** Texto de fora da tela: tira OSC, DCS e C0/C1 e escapa controles bidi. SGR (`\\x1b[…m`) fica, porque o realce de código já é nosso. */
+/** Display text from untrusted sources: strip OSC, DCS, and C0/C1 and escape bidi controls.
+ * SGR (`\x1b[...m`) is kept because code highlighting is our own. */
 export const sanitizarExibicao = (texto: string): string =>
 	escapeBidiControls(
 		String(texto)
@@ -30,28 +34,32 @@ export const sanitizarExibicao = (texto: string): string =>
 			.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001a\u001c-\u001f\u007f-\u009f]/g, ""),
 	);
 
-/** Remove comentários HTML ocultos fora de blocos de código e aplica sanitização de exibição. */
+/** Strip hidden HTML comments outside code blocks and apply display sanitization. */
 export const sanitizarTextoMarkdown = (texto: string): string => sanitizarExibicao(stripHiddenHtmlComments(texto));
 
 const SEQ_TERMINAL_TODAS =
 	/\u001b(?:\][^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)|[P^_X][^\u001b\u009c]*(?:\u001b\\|\u009c)|\[[0-9:;<=>?]*[ -/]*[@-~])|\u009b[0-9:;<=>?]*[ -/]*[@-~]|\u009d[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)/g;
-/** Texto plano de fora da tela: tira todas as sequências de terminal (incl. SGR, OSC, DCS e C1) e C0/C1/DEL, mantendo só `\t` e `\n`. */
+/** Plain text from untrusted sources: strip all terminal escape sequences (incl. SGR, OSC, DCS, C1)
+ * and C0/C1/DEL, escape bidi controls, keeping only `\t` and `\n`. */
 export const sanitizarTextoPlano = (texto: string): string =>
-	String(texto)
-		.replace(SEQ_TERMINAL_TODAS, "")
-		.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+	escapeBidiControls(
+		String(texto)
+			.replace(SEQ_TERMINAL_TODAS, "")
+			.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, ""),
+	);
 
 export const MOVIMENTOS = ["normal", "reduzido", "desligado"] as const;
 export type Movimento = (typeof MOVIMENTOS)[number];
-// Cada extensão tem a própria cópia deste módulo (jiti sem cache): a escolha do usuário mora em globalThis.
+// Each extension has its own module copy (uncached jiti): user choice lives on globalThis.
 const CHAVE = Symbol.for("nycode:movimento");
-const nivel = (v: unknown): number => Math.max(0, MOVIMENTOS.indexOf(v as Movimento));
-/** Chave `movimento` (ui-state.json pelo /movimento, ou settings.json); valor inválido volta a `normal`. */
+const nivel = (v: unknown): number => (v === "desligado" ? 2 : v === "reduzido" ? 1 : 0);
+/** Saved `movimento` key (ui-state.json via /movimento, or settings.json); invalid values fall back to `normal`. */
 export const definirMovimento = (v: unknown): void => {
-	(globalThis as Record<symbol, unknown>)[CHAVE] = MOVIMENTOS[nivel(v)];
+	(globalThis as Record<symbol, unknown>)[CHAVE] = MOVIMENTOS[nivel(v)] ?? "normal";
 };
 const ligada = (v: string | undefined): boolean => v !== undefined && v !== "" && v !== "0" && v !== "false";
-/** Nível em vigor: o mais restritivo entre o ambiente (TERM=dumb e NO_PROGRESS desligam; NYCODE_REDUCED_MOTION e TERM=linux reduzem) e a chave. */
+/** Effective motion level: the strictest of environment (TERM=dumb and NO_PROGRESS disable;
+ * NYCODE_REDUCED_MOTION and TERM=linux reduce) and the saved setting. */
 export const movimento = (
 	env: Env = process.env,
 	chave: unknown = (globalThis as Record<symbol, unknown>)[CHAVE],
@@ -62,33 +70,39 @@ export const movimento = (
 			: ligada(env.NYCODE_REDUCED_MOTION) || env.TERM === "linux"
 				? 1
 				: 0;
-	return MOVIMENTOS[Math.max(amb, nivel(chave))]!;
+	return MOVIMENTOS[Math.max(amb, nivel(chave))] ?? "normal";
 };
-/** Movimento reduzido ou desligado, ou terminal.reducedMotion (env NYCODE_REDUCED_MOTION > settings.json). */
+/** Reduced or disabled motion, or terminal.reducedMotion (env NYCODE_REDUCED_MOTION > settings.json). */
 export const reducedMotion = (nycode: ExtensionAPI, env: Env = process.env): boolean =>
 	resolveNycodeSettings(nycode.getSettings(), env).terminal.reducedMotion || movimento(env) !== "normal";
 
 const agentDir = () => getAgentDir();
-const uiState = () => process.env.NYCODE_UI_STATE || join(agentDir(), "ui-state.json"); // mesmo arquivo do STATE_PATH de ui/editor.ts
+const uiState = () => process.env.NYCODE_UI_STATE || join(agentDir(), "ui-state.json"); // same file as STATE_PATH in ui/editor.ts
 const lerJson = (p: string): Record<string, unknown> => {
 	try {
 		const v: unknown = JSON.parse(readFileSync(p, "utf8"));
-		return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+		return isRecord(v) ? v : {};
 	} catch {
 		return {};
 	}
 };
-/** Estado de interface do usuário (ui-state.json): ler e mesclar sem perder as outras chaves. */
+/** User interface state (ui-state.json): read and merge without dropping sibling keys. */
 export const lerEstado = (): Record<string, unknown> => lerJson(uiState());
 export const gravarEstado = (patch: Record<string, unknown>): void => {
-	mkdirSync(dirname(uiState()), { recursive: true });
-	writeFileSync(uiState(), `${JSON.stringify({ ...lerJson(uiState()), ...patch }, null, 2)}\n`);
+	const target = uiState();
+	mkdirSync(dirname(target), { recursive: true });
+	atomicWriteFileSync(target, `${JSON.stringify({ ...lerJson(target), ...patch }, null, 2)}\n`);
 };
-/** Chave salva: a do /movimento (ui-state.json) vence a de settings.json; nenhuma = normal. */
+/** Saved key: /movimento (ui-state.json) overrides settings.json; missing defaults to normal. */
 export const movimentoSalvo = (): unknown =>
 	lerJson(uiState()).movimento ?? lerJson(join(agentDir(), "settings.json")).movimento;
 
-const indicador = (ui: any): void => {
+interface WorkingIndicatorUi {
+	theme?: { fg?: (color: "accent", text: string) => string };
+	setWorkingIndicator: (options: { frames: string[]; intervalMs?: number }) => void;
+}
+
+const indicador = (ui: WorkingIndicatorUi): void => {
 	ui.setWorkingIndicator(
 		movimento() === "normal"
 			? { frames: FRAMES.map((f) => ui.theme?.fg?.("accent", f) ?? f), intervalMs: 80 }
@@ -111,7 +125,7 @@ export default function (nycode: ExtensionAPI) {
 			try {
 				gravarEstado({ movimento: pedido });
 			} catch (e) {
-				ctx.ui.notify(`ui-state.json não gravado: ${e instanceof Error ? e.message : e}`, "warning");
+				ctx.ui.notify(`ui-state.json não gravado: ${errorMessage(e)}`, "warning");
 			}
 			indicador(ctx.ui);
 			const ef = movimento();
@@ -125,7 +139,7 @@ export default function (nycode: ExtensionAPI) {
 		definirMovimento(movimentoSalvo());
 		if (!ctx.hasUI) return;
 		if (noColor()) {
-			// Objeto, não nome: setTheme(nome) grava `theme` em settings.json e tira a cor de todas as sessões seguintes.
+			// Pass the theme object, not its name: setTheme(name) persists `theme` in settings.json and strips color from future sessions.
 			const mono = ctx.ui.getTheme("mono");
 			const r = mono ? ctx.ui.setTheme(mono) : { success: false, error: "tema não encontrado" };
 			if (!r.success) ctx.ui.notify(`NO_COLOR: tema mono indisponível (${r.error ?? "erro"})`, "warning");

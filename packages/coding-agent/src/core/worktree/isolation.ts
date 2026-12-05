@@ -21,8 +21,10 @@ function isInsideWorktree(candidate: string, baseCwd: string, worktreeReal: stri
 
 function extractOptionValue(words: readonly string[], index: number, flag: string): { value?: string; next: number } {
 	const token = words[index];
+	if (token === undefined) return { next: index };
 	if (token === flag) {
-		return { value: words[index + 1], next: index + 1 };
+		const nextVal = words[index + 1];
+		return nextVal === undefined ? { next: index + 1 } : { value: nextVal, next: index + 1 };
 	}
 	if (token.startsWith(`${flag}=`)) {
 		return { value: token.slice(flag.length + 1), next: index };
@@ -50,13 +52,14 @@ export function checkWorktreeIsolation(command: string, worktreeDir: string, cwd
 
 		// Check leading environment variable assignments (e.g. GIT_DIR=/repo/.git git status)
 		let cmdIndex = 0;
-		while (cmdIndex < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[cmdIndex])) {
+		while (cmdIndex < words.length) {
 			const assignment = words[cmdIndex];
+			if (assignment === undefined || !/^[A-Za-z_][A-Za-z0-9_]*=/.test(assignment)) break;
 			const eq = assignment.indexOf("=");
 			const key = assignment.slice(0, eq);
 			const value = assignment.slice(eq + 1);
 			if (
-				(key === "GIT_DIR" || key === "GIT_WORK_TREE") &&
+				(key === "GIT_DIR" || key === "GIT_WORK_TREE" || key === "GIT_COMMON_DIR" || key === "GIT_INDEX_FILE") &&
 				value &&
 				!isInsideWorktree(value, effectiveCwd, worktreeReal)
 			) {
@@ -72,16 +75,33 @@ export function checkWorktreeIsolation(command: string, worktreeDir: string, cwd
 		if (!head) continue;
 
 		if (head === "cd") {
-			const target = words[cmdIndex + 1];
-			if (target && target !== "-") {
-				if (!isInsideWorktree(target, effectiveCwd, worktreeReal)) {
-					return {
-						kind: "deny",
-						reason: `Worktree isolation: cd target "${target}" escapes active worktree ${worktreeDir}`,
-					};
+			let targetIdx = cmdIndex + 1;
+			while (targetIdx < words.length) {
+				const tok = words[targetIdx];
+				if (tok === "--") {
+					targetIdx++;
+					break;
 				}
-				effectiveCwd = canonical(path.resolve(effectiveCwd, target));
+				if (tok !== undefined && /^-[LPe@]+$/.test(tok)) {
+					targetIdx++;
+					continue;
+				}
+				break;
 			}
+			const target = words[targetIdx];
+			if (!target || target === "-" || target.startsWith("~")) {
+				return {
+					kind: "deny",
+					reason: `Worktree isolation: cd target "${target ?? "$HOME"}" escapes active worktree ${worktreeDir}`,
+				};
+			}
+			if (!isInsideWorktree(target, effectiveCwd, worktreeReal)) {
+				return {
+					kind: "deny",
+					reason: `Worktree isolation: cd target "${target}" escapes active worktree ${worktreeDir}`,
+				};
+			}
+			effectiveCwd = canonical(path.resolve(effectiveCwd, target));
 			continue;
 		}
 
@@ -89,7 +109,17 @@ export function checkWorktreeIsolation(command: string, worktreeDir: string, cwd
 		if (baseHead === "git") {
 			for (let i = cmdIndex + 1; i < words.length; i++) {
 				const token = words[i];
-				if (token === "--") break;
+				if (token === undefined || token === "--") break;
+				if (token.startsWith("-C") && token.length > 2 && !token.startsWith("-C=")) {
+					const attached = token.slice(2);
+					if (!isInsideWorktree(attached, effectiveCwd, worktreeReal)) {
+						return {
+							kind: "deny",
+							reason: `Worktree isolation: git -C "${attached}" escapes active worktree ${worktreeDir}`,
+						};
+					}
+					continue;
+				}
 				for (const flag of ["-C", "--git-dir", "--work-tree"]) {
 					if (token === flag || token.startsWith(`${flag}=`)) {
 						const { value, next } = extractOptionValue(words, i, flag);
@@ -107,7 +137,7 @@ export function checkWorktreeIsolation(command: string, worktreeDir: string, cwd
 
 		for (let i = cmdIndex + 1; i < words.length; i++) {
 			const arg = words[i];
-			if (arg.startsWith("-")) continue;
+			if (arg === undefined || arg.startsWith("-")) continue;
 			if ((arg === ".git" || arg.endsWith("/.git") || arg.includes("/.git/")) && arg.includes("..")) {
 				if (!isInsideWorktree(arg, effectiveCwd, worktreeReal)) {
 					return {

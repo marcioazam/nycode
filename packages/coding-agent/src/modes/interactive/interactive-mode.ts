@@ -19,9 +19,9 @@ import {
 	type TuiMainScreen,
 } from "@nycode/tui";
 import { APP_NAME, APP_TITLE, getAgentDir, VERSION } from "../../config.ts";
-import type { AgentSession } from "../../core/agent-session.ts";
-import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
-import { takeUnnotifiedCrash } from "../../core/crash-log.ts";
+import type { AgentSession } from "../../core/agent-session/agent-session.ts";
+import type { AgentSessionRuntime } from "../../core/agent-session/agent-session-runtime.ts";
+import { takeUnnotifiedCrash } from "../../core/bug-report/crash-log.ts";
 import type {
 	AutocompleteProviderFactory,
 	EditorFactory,
@@ -29,43 +29,36 @@ import type {
 	WorkingIndicatorOptions,
 } from "../../core/extensions/index.ts";
 import { FooterDataProvider } from "../../core/footer-data-provider.ts";
-import { type AppKeybinding, KeybindingsManager } from "../../core/keybindings.ts";
-import { allHighlightLanguagesLoaded } from "../../utils/syntax-highlight.ts";
-import { ensureTool } from "../../utils/tools-manager.ts";
-import { checkForNewNycodeVersion } from "../../utils/version-check.ts";
+import { type AppKeybinding, KeybindingsManager } from "../../core/keybindings/keybindings.ts";
+import { isOfflineModeEnabled } from "../../management-http/offline-mode.ts";
+import { ensureTool } from "../../management-http/tools-manager.ts";
+import { checkForNewNycodeVersion } from "../../management-http/version-check.ts";
+import { allHighlightLanguagesLoaded } from "../../syntax-highlight/syntax-highlight.ts";
 import { createChatViewport } from "./chat-viewport.ts";
-import type { AssistantMessageComponent } from "./components/assistant-message.ts";
-import type { BashExecutionComponent } from "./components/bash-execution.ts";
-import { CustomEditor } from "./components/custom-editor.ts";
-import { FooterComponent } from "./components/footer.ts";
-import { keyHint, keyText, rawKeyHint } from "./components/keybinding-hints.ts";
-import { createMermaidMarkdownTransformer } from "./components/mermaid.ts";
-import { IdleStatus, type StatusIndicator } from "./components/status-indicator.ts";
-import type { ThemedText } from "./components/themed-text.ts";
-import type { ToolExecutionComponent } from "./components/tool-execution.ts";
-import {
-	type ActiveEditor,
-	BuiltInHeader,
-	type CompactionQueuedMessage,
-	type ExtensionChangelogUpdate,
-	type ExtensionDialogComponent,
-	getProgramResumeCommand,
-	HeldContainer,
-	type InteractiveModeOptions,
-} from "./mode/helpers.ts";
+import { CustomEditor } from "./components/input-area/custom-editor.ts";
+import { FooterComponent } from "./components/input-area/footer.ts";
+import { IdleStatus, type StatusIndicator } from "./components/input-area/status-indicator.ts";
+import { createMermaidMarkdownTransformer } from "./components/markdown/mermaid.ts";
+import type { AssistantMessageComponent } from "./components/messages/assistant-message.ts";
+import type { BashExecutionComponent } from "./components/tool-output/bash-execution.ts";
+import type { ToolExecutionComponent } from "./components/tool-output/tool-execution.ts";
+import { keyHint, keyText, rawKeyHint } from "./components/widgets/keybinding-hints.ts";
+import type { ThemedText } from "./components/widgets/themed-text.ts";
+import { BuiltInHeader } from "./mode-ui/chrome-components/built-in-header.ts";
+import type { ActiveEditor } from "./mode-ui/chrome-components/editor-capabilities.ts";
+import { HeldContainer } from "./mode-ui/chrome-components/held-container.ts";
+import { getProgramResumeCommand } from "./mode-ui/command-text/resume-command.ts";
+import type { InteractiveModeOptions } from "./mode-ui/interactive-mode-options.ts";
+import type { CompactionQueuedMessage } from "./mode-ui/transcript-items/compaction-types.ts";
 import { refreshModelCatalogs } from "./model-catalog-refresh.ts";
-import { ProgramResumeReporter } from "./program-resume-reporter.ts";
-import { type BlockedStatus, ProgramStatusReporter } from "./program-status-reporter.ts";
+import { ProgramResumeReporter } from "./terminal-reporters/program-resume-reporter.ts";
+import { type BlockedStatus, ProgramStatusReporter } from "./terminal-reporters/program-status-reporter.ts";
+import { theme } from "./theme/instance/theme-instance.ts";
 import { initialThemeSetting } from "./theme/nycode-themes.ts";
-import { getEditorTheme, onThemeChange, setRegisteredThemes, theme } from "./theme/theme.ts";
+import { getEditorTheme, onThemeChange, setRegisteredThemes } from "./theme/theme.ts";
 import { InteractiveThemeController } from "./theme/theme-controller.ts";
 import { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
-import "./mode/method-types.ts";
-import { extensionChromeMethods } from "./mode/extension-chrome.ts";
-import { extensionDialogMethods } from "./mode/extension-dialogs.ts";
-import { autocompleteMethods, inputMethods } from "./mode/input.ts";
-import { resourcesMethods } from "./mode/resources.ts";
-import { startupInfoMethods } from "./mode/startup-info.ts";
+import "./mode-ui/method-types.ts";
 import { authMethods } from "./mode-actions/auth.ts";
 import { chatMethods } from "./mode-actions/chat.ts";
 import { commandMethods } from "./mode-actions/commands.ts";
@@ -73,15 +66,17 @@ import { collectWhenIdle, eventMethods, STARTUP_IDLE_GC_DELAY_MS } from "./mode-
 import { lifecycleMethods } from "./mode-actions/lifecycle.ts";
 import { selectorMethods } from "./mode-actions/selectors.ts";
 import { sessionSelectorMethods } from "./mode-actions/session-selectors.ts";
+import { extensionChromeMethods } from "./mode-ui/extension-chrome.ts";
+import { type ExtensionDialogComponent, extensionDialogMethods } from "./mode-ui/extension-dialogs.ts";
+import { autocompleteMethods, inputMethods } from "./mode-ui/input.ts";
+import { resourcesMethods } from "./mode-ui/resources.ts";
+import { type ExtensionChangelogUpdate, startupInfoMethods } from "./mode-ui/startup-info.ts";
 
-export {
-	BuiltInHeader,
-	formatCrashExtensionHint,
-	formatResumeCommand,
-	getProgramResumeCommand,
-	HeldContainer,
-	type InteractiveModeOptions,
-} from "./mode/helpers.ts";
+export { BuiltInHeader } from "./mode-ui/chrome-components/built-in-header.ts";
+export { HeldContainer } from "./mode-ui/chrome-components/held-container.ts";
+export { formatResumeCommand, getProgramResumeCommand } from "./mode-ui/command-text/resume-command.ts";
+export { formatCrashExtensionHint } from "./mode-ui/crash/crash-diagnostics.ts";
+export type { InteractiveModeOptions } from "./mode-ui/interactive-mode-options.ts";
 export { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
 
 export class InteractiveMode {
@@ -103,8 +98,8 @@ export class InteractiveMode {
 	autocompleteProviderWrappers: AutocompleteProviderFactory[] = [];
 	fdPath: string | undefined;
 	editorContainer: Container;
-	activeSelectorToken?: object;
-	activeSelectorDispose?: () => void;
+	activeSelectorToken?: object | undefined;
+	activeSelectorDispose?: (() => void) | undefined;
 	footer: FooterComponent;
 	footerContainer: Container;
 	footerDataProvider: FooterDataProvider;
@@ -112,7 +107,7 @@ export class InteractiveMode {
 	keybindings: KeybindingsManager;
 	version: string;
 	isInitialized = false;
-	onInputCallback?: (text: string) => void;
+	onInputCallback?: ((text: string) => void) | undefined;
 	pendingUserInputs: string[] = [];
 	activeStatusIndicator: StatusIndicator | undefined = undefined;
 	activeWorkingIndicatorEmbedded = false;
@@ -162,7 +157,7 @@ export class InteractiveMode {
 	skillCommands = new Map<string, string>();
 
 	// Agent subscription unsubscribe function
-	unsubscribe?: () => void;
+	unsubscribe?: (() => void) | undefined;
 	signalCleanupHandlers: Array<() => void> = [];
 
 	// Track if editor is in bash mode (text starts with !)
@@ -175,10 +170,10 @@ export class InteractiveMode {
 	pendingBashComponents: BashExecutionComponent[] = [];
 
 	// Auto-compaction state
-	autoCompactionEscapeHandler?: () => void;
+	autoCompactionEscapeHandler?: (() => void) | undefined;
 
 	// Auto-retry state
-	retryEscapeHandler?: () => void;
+	retryEscapeHandler?: (() => void) | undefined;
 
 	// Messages queued while compaction is running
 	compactionQueuedMessages: CompactionQueuedMessage[] = [];
@@ -550,11 +545,12 @@ export class InteractiveMode {
 	async run(): Promise<void> {
 		await this.init();
 
-		if (!process.env.NYCODE_OFFLINE) {
+		if (!isOfflineModeEnabled()) {
 			const controller = new AbortController();
 			const timeout = setTimeout(() => controller.abort(), 15_000);
 			void refreshModelCatalogs(this.session.modelRuntime, controller.signal)
 				.then(() => this.updateAvailableProviderCount())
+				// Best effort: a failed or timed-out background refresh keeps the catalogs already loaded.
 				.catch(() => {})
 				.finally(() => clearTimeout(timeout));
 		}
@@ -623,7 +619,7 @@ export class InteractiveMode {
 		// Process initial messages
 		if (initialMessage) {
 			try {
-				await this.session.prompt(initialMessage, { images: initialImages });
+				await this.session.prompt(initialMessage, initialImages === undefined ? {} : { images: initialImages });
 			} catch (error: unknown) {
 				const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
 				this.showError(errorMessage);
@@ -653,12 +649,13 @@ export class InteractiveMode {
 		}
 	}
 
+	isShuttingDown = false;
+
 	/**
 	 * Gracefully shutdown the agent.
 	 * Stops the TUI before emitting shutdown events so extension UI cleanup cannot
 	 * repaint the final frame while the process is exiting.
 	 */
-	isShuttingDown = false;
 	terminalLost = false;
 
 	stop(fullscreenExitOutput = this.settingsManager.getFullscreenExitOutput()): void {
@@ -682,7 +679,7 @@ export class InteractiveMode {
 	}
 }
 
-// The methods live in mode/ and mode-actions/ by domain (an 800-line file limit); they are applied to the prototype here.
+// The methods live in mode-ui/ and mode-actions/ by domain (an 800-line file limit); they are applied to the prototype here.
 Object.assign(
 	InteractiveMode.prototype,
 	autocompleteMethods,

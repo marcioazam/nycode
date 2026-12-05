@@ -105,6 +105,26 @@ afterEach(() => {
 
 for (const [backend, create] of Object.entries(BACKENDS)) {
 	describe(`deterministic runs (${backend})`, () => {
+		it("calls the handlers the run started with, whatever the caller does to its options object afterwards", async () => {
+			const answered: string[] = [];
+			const options: CodemodeRunOptions = {
+				startedAt: STARTED_AT,
+				seed: 1,
+				tools: [{ name: "echo" }],
+				timeoutMs: 20_000,
+				onCall: (call) => {
+					answered.push(call.name);
+					queueMicrotask(() => run.deliver(1, STARTED_AT + 1000, call.id, { ok: true, value: call.args }));
+				},
+			};
+			const run = create().start("return await tools.echo(7)", options);
+			options.onCall = () => {
+				throw new Error("the replaced handler was called");
+			};
+			expect(await run.result).toMatchObject({ ok: true, value: 7 });
+			expect(answered).toEqual(["echo"]);
+		});
+
 		it("makes the same calls and output for the same start, seed, and results", async () => {
 			const code = `
 				const values = [Date.now(), performance.now(), Math.random(), Math.random(), new Date().toISOString()];

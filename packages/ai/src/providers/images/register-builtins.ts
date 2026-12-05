@@ -1,14 +1,9 @@
-import type { generateImages as generateChatImagesOpenRouterFunction } from "../../api/openrouter-chat-images.ts";
-import type { generateImages as generateImagesOpenRouterFunction } from "../../api/openrouter-images.ts";
-import { registerImagesApiProvider } from "../../images-api-registry.ts";
-import type {
-	AssistantImages,
-	ImageApi,
-	ImageModel,
-	ImagesContext,
-	ImagesFunction,
-	ImagesOptions,
-} from "../../types.ts";
+import type { generateImages as generateChatImagesOpenRouterFunction } from "../../api/images/openrouter-chat-images.ts";
+import type { generateImages as generateImagesOpenRouterFunction } from "../../api/images/openrouter-images.ts";
+import { registerImagesApiProvider } from "../../images/images-api-registry.ts";
+import type { AssistantImages, ImagesContext } from "../../types/images-and-classifiers.ts";
+import type { ImageApi, ImageModel } from "../../types/model-types.ts";
+import type { ImagesFunction, ImagesOptions } from "../../types/request-options.ts";
 
 interface OpenRouterChatImagesProviderModule {
 	generateImages: typeof generateChatImagesOpenRouterFunction;
@@ -34,14 +29,14 @@ function createLazyLoadErrorImages(model: ImageModel<ImageApi>, error: unknown):
 }
 
 function loadOpenRouterChatImagesProviderModule(): Promise<OpenRouterChatImagesProviderModule> {
-	openRouterChatImagesProviderModulePromise ||= import("../../api/openrouter-chat-images.ts").then(
+	openRouterChatImagesProviderModulePromise ||= import("../../api/images/openrouter-chat-images.ts").then(
 		(module) => module as OpenRouterChatImagesProviderModule,
 	);
 	return openRouterChatImagesProviderModulePromise;
 }
 
 function loadOpenRouterImagesProviderModule(): Promise<OpenRouterImagesProviderModule> {
-	openRouterImagesProviderModulePromise ||= import("../../api/openrouter-images.ts").then(
+	openRouterImagesProviderModulePromise ||= import("../../api/images/openrouter-images.ts").then(
 		(module) => module as OpenRouterImagesProviderModule,
 	);
 	return openRouterImagesProviderModulePromise;

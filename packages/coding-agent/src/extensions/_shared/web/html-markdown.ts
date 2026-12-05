@@ -100,19 +100,25 @@ function replaceTagSpans(
 		const openStart = open.index ?? 0;
 		if (openStart < cursor) continue; // inside a span an earlier open of this pass already consumed
 		const source = closeSource(open);
-		if (!closeSpans.has(source)) {
+		let spans = closeSpans.get(source);
+		if (spans === undefined) {
 			// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- closeSource is a fixed closing-tag pattern or a tag name captured by a literal opening pattern (strong|b, em|i, ...)
-			closeSpans.set(source, matchSpans(html, new RegExp(source, "gi")));
+			spans = matchSpans(html, new RegExp(source, "gi"));
+			closeSpans.set(source, spans);
 			closeCursor.set(source, 0);
 		}
-		const spans = closeSpans.get(source) as Array<{ start: number; end: number }>;
 		const openEnd = openStart + open[0].length;
-		let idx = closeCursor.get(source) as number;
-		while (idx < spans.length && spans[idx].start < openEnd) idx++;
+		let idx = closeCursor.get(source) ?? 0;
+		while (idx < spans.length) {
+			const candidate = spans[idx];
+			if (candidate === undefined || candidate.start >= openEnd) break;
+			idx++;
+		}
 		closeCursor.set(source, idx);
-		if (idx >= spans.length) continue; // no close anywhere after this open: leave it as text
-		out += html.slice(cursor, openStart) + transform(open, html.slice(openEnd, spans[idx].start));
-		cursor = spans[idx].end;
+		const close = spans[idx];
+		if (close === undefined) continue; // no close anywhere after this open: leave it as text
+		out += html.slice(cursor, openStart) + transform(open, html.slice(openEnd, close.start));
+		cursor = close.end;
 	}
 	return out + html.slice(cursor);
 }
@@ -120,6 +126,8 @@ function replaceTagSpans(
 export function htmlToMarkdown(html: string): string {
 	// Pre blocks are lifted out first so no later transform touches their content.
 	const preBodies: string[] = [];
+	let preSentinel = "\uE000PRE";
+	while (html.includes(preSentinel)) preSentinel += "_";
 	// Each of these bodies can legitimately hold anything up to and including another `<`, so
 	// the body itself cannot be bounded like an open tag's attrs; replaceTagSpans keeps the
 	// pass linear instead by pairing opens and closes in one pass rather than rescanning the
@@ -143,7 +151,7 @@ export function htmlToMarkdown(html: string): string {
 		() => "</pre[^<>]*>",
 		(_open, body) => {
 			preBodies.push(trimNewlines(decodeAllEntities(removeTags(body))));
-			return `\n\n\uE000PRE${preBodies.length - 1}\uE000\n\n`;
+			return `\n\n${preSentinel}${preBodies.length - 1}\uE000\n\n`;
 		},
 	);
 
@@ -205,8 +213,10 @@ export function htmlToMarkdown(html: string): string {
 		.replace(/\n{3,}/g, "\n\n")
 		.trim();
 
-	return text.replace(
-		/\uE000PRE(\d+)\uE000/g,
-		(_whole, index: string) => `\`\`\`\n${preBodies[Number(index)]}\n\`\`\``,
-	);
+	// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- preSentinel is composed solely of literal \uE000, PRE, and underscores
+	const preRe = new RegExp(`${preSentinel}(\\d+)\\uE000`, "g");
+	return text.replace(preRe, (whole, index: string) => {
+		const body = preBodies[Number(index)];
+		return body === undefined ? whole : `\`\`\`\n${body}\n\`\`\``;
+	});
 }

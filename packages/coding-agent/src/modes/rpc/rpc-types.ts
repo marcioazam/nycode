@@ -7,11 +7,15 @@
 
 import type { AgentMessage, ThinkingLevel } from "@nycode/agent-core";
 import type { Api, ImageContent, Model } from "@nycode/ai";
-import type { PromptDisposition, QueuedInputDisposition, SessionStats } from "../../core/agent-session.ts";
-import type { BashResult } from "../../core/bash-executor.ts";
+import type {
+	PromptDisposition,
+	QueuedInputDisposition,
+	SessionStats,
+} from "../../core/agent-session/agent-session-types.ts";
 import type { CompactionResult } from "../../core/compaction/index.ts";
-import type { SessionEntry, SessionTreeNode } from "../../core/session-manager.ts";
-import type { SourceInfo } from "../../core/source-info.ts";
+import type { BashResult } from "../../core/exec/bash-executor.ts";
+import type { SourceInfo } from "../../core/resources/source-info.ts";
+import type { SessionEntry, SessionTreeNode } from "../../core/session/session-manager.ts";
 import type { RewindFilesResult } from "../../extensions/_shared/seams/rewind-files.ts";
 
 // ============================================================================

@@ -27,10 +27,10 @@ step() { # name cmd...
 # Every `uses:` must be a local action or owner/repo[/path]@<40 hex>; docker:// needs @sha256:.
 check_pins() { # dir
   local bad
-  bad=$(grep -rnE '^[[:space:]-]*uses:[[:space:]]*' "$1" --include='*.yml' --include='*.yaml' 2>/dev/null |
+  bad=$(grep -rnE '(^|[^A-Za-z0-9_-])uses:[[:space:]]*' "$1" --include='*.yml' --include='*.yaml' 2>/dev/null |
     grep -vE 'uses:[[:space:]]*"?\./' |
-    grep -vE 'uses:[[:space:]]*"?[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+@[0-9a-f]{40}"?([[:space:]]|$)' |
-    grep -vE 'uses:[[:space:]]*"?docker://[^[:space:]]+@sha256:[0-9a-f]{64}"?([[:space:]]|$)' || true)
+    grep -vE 'uses:[[:space:]]*"?[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+@[0-9a-f]{40}"?([[:space:]},]|$)' |
+    grep -vE 'uses:[[:space:]]*"?docker://[^[:space:]]+@sha256:[0-9a-f]{64}"?([[:space:]},]|$)' || true)
   if [ -n "$bad" ]; then
     echo "actions not pinned to a full commit SHA:"
     echo "$bad"
@@ -38,7 +38,7 @@ check_pins() { # dir
   fi
 }
 
-# Workflows must declare top-level `permissions: {}` and never use pull_request_target.
+# Workflows must declare top-level `permissions: {}` and never use pull_request_target/workflow_run.
 check_workflow_policy() { # dir
   local f rc=0
   for f in "$1"/workflows/*.yml "$1"/workflows/*.yaml; do
@@ -47,7 +47,7 @@ check_workflow_policy() { # dir
       echo "$f: missing top-level 'permissions: {}'"
       rc=1
     }
-    if grep -qE '^[[:space:]]*(pull_request_target|workflow_run)[[:space:]]*:' "$f"; then
+    if grep -qE '(^|[^A-Za-z0-9_-])(pull_request_target|workflow_run)([^A-Za-z0-9_-]|$)' "$f"; then
       echo "$f: pull_request_target/workflow_run are forbidden"
       rc=1
     fi
@@ -65,9 +65,19 @@ selftest() {
     echo "selftest: unpinned action not detected"
     rc=1
   }
+  printf 'permissions: {}\njobs:\n  a:\n    steps:\n      - { uses: actions/checkout@v4 }\n' >"$d/workflows/bad.yml"
+  check_pins "$d" >/dev/null && {
+    echo "selftest: flow-mapping unpinned action not detected"
+    rc=1
+  }
   printf 'permissions: {}\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - uses: ./local\n' >"$d/workflows/bad.yml"
   check_pins "$d" >/dev/null || {
     echo "selftest: pinned action rejected"
+    rc=1
+  }
+  printf 'permissions: {}\njobs:\n  a:\n    steps:\n      - { uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1}\n' >"$d/workflows/bad.yml"
+  check_pins "$d" >/dev/null || {
+    echo "selftest: flow-mapping pinned action rejected"
     rc=1
   }
   printf 'jobs: {}\n' >"$d/workflows/bad.yml"
@@ -78,6 +88,16 @@ selftest() {
   printf 'permissions: {}\non:\n  pull_request_target:\n' >"$d/workflows/bad.yml"
   check_workflow_policy "$d" >/dev/null && {
     echo "selftest: pull_request_target not detected"
+    rc=1
+  }
+  printf 'permissions: {}\non: [pull_request_target]\n' >"$d/workflows/bad.yml"
+  check_workflow_policy "$d" >/dev/null && {
+    echo "selftest: flow-list pull_request_target not detected"
+    rc=1
+  }
+  printf 'permissions: {}\non: workflow_run\n' >"$d/workflows/bad.yml"
+  check_workflow_policy "$d" >/dev/null && {
+    echo "selftest: scalar workflow_run not detected"
     rc=1
   }
   rm -r "$d"

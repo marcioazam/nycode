@@ -1,6 +1,7 @@
 import type { Context } from "@nycode/chord/context";
 import { SessionFailed } from "../errors.ts";
-import type { ConversationId, Cursor, EntryQuery, Page } from "../types.ts";
+import type { Cursor, EntryQuery, Page } from "../storage/types.ts";
+import type { ConversationId } from "../types.ts";
 
 /** Pending waits by key. Each settles once: through `resolve`, `rejectAll`, or cancellation of its context. */
 export class Waiters<K, T> {

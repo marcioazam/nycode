@@ -21,22 +21,32 @@ export function readSqlite(file: string, table: string | undefined, offset = 1, 
 	try {
 		const tables = db
 			.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
-			.all() as Array<{ name: string; sql: string }>;
+			.all() as Array<{ name: string; sql: string | null }>;
 		if (table === undefined) {
-			const lines = tables.map((t) => `${t.name} (${count(db, t.name)} rows)\n  ${t.sql.replace(/\s+/g, " ")}`);
+			const lines = tables.map(
+				(t) => `${t.name} (${count(db, t.name)} rows)\n  ${(t.sql ?? "").replace(/\s+/g, " ")}`,
+			);
 			return `SQLite database ${file}: ${tables.length} table(s)\n${lines.join("\n")}\n\nRead <file>:<table> for rows.`;
 		}
 		if (!tables.some((t) => t.name === table)) {
 			throw new Error(`No table "${table}" in ${file}. Tables: ${tables.map((t) => t.name).join(", ") || "none"}`);
 		}
 		const total = count(db, table);
-		const rows = db.prepare(`SELECT * FROM ${quote(table)} LIMIT ? OFFSET ?`).all(limit, Math.max(0, offset - 1));
-		const header = `${table}: rows ${offset}-${offset + rows.length - 1} of ${total}`;
+		const startRow = Math.max(1, Math.trunc(offset));
+		const pageLimit = Math.max(0, Math.trunc(limit));
+		const rows = db.prepare(`SELECT * FROM ${quote(table)} LIMIT ? OFFSET ?`).all(pageLimit, startRow - 1);
+		const header =
+			rows.length === 0
+				? `${table}: 0 rows (of ${total})`
+				: `${table}: rows ${startRow}-${startRow + rows.length - 1} of ${total}`;
 		const body = rows.map((row) =>
 			JSON.stringify(Object.fromEntries(Object.entries(row).map(([k, v]) => [k, cell(v)]))),
 		);
-		const more = offset - 1 + rows.length < total ? `\n[Use offset=${offset + rows.length} to continue.]` : "";
-		return `${header}\n${body.join("\n")}${more}`;
+		const more =
+			rows.length > 0 && startRow - 1 + rows.length < total
+				? `\n[Use offset=${startRow + rows.length} to continue.]`
+				: "";
+		return body.length > 0 ? `${header}\n${body.join("\n")}${more}` : `${header}${more}`;
 	} finally {
 		db.close();
 	}

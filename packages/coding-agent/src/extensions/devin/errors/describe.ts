@@ -1,14 +1,33 @@
 // User-facing text for each failure class. The wording is load-bearing: @nycode/ai's retry classifier reads it, so
 // quota text must match its non-retryable patterns, transient text its retryable ones, and nothing else may match.
 import { type AssistantMessage, isRetryableAssistantError } from "@nycode/ai";
+import { DEVIN_API_NAME, DEVIN_PROVIDER_ID } from "../constants.ts";
 import type { DevinFailure } from "./failure.ts";
 
 /** Where the user can see the plan usage behind a quota failure. */
 export const USAGE_URL = "https://app.devin.ai/settings/usage";
 
+const EMPTY_USAGE: AssistantMessage["usage"] = {
+	input: 0,
+	output: 0,
+	cacheRead: 0,
+	cacheWrite: 0,
+	totalTokens: 0,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
 function retryable(message: string): boolean {
-	// Only the two fields the classifier reads are set; the rest of an AssistantMessage is irrelevant to it.
-	return isRetryableAssistantError({ stopReason: "error", errorMessage: message } as AssistantMessage);
+	return isRetryableAssistantError({
+		role: "assistant",
+		content: [],
+		api: DEVIN_API_NAME,
+		provider: DEVIN_PROVIDER_ID,
+		model: DEVIN_PROVIDER_ID,
+		usage: EMPTY_USAGE,
+		stopReason: "error",
+		errorMessage: message,
+		timestamp: 0,
+	});
 }
 
 function trace(failure: DevinFailure): string {

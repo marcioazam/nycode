@@ -1,5 +1,7 @@
-import type { Api, AssistantMessage, AssistantMessageEvent, Model, ProviderStreams } from "../types.ts";
-import { AssistantMessageEventStream } from "../utils/event-stream.ts";
+import type { AssistantMessage, AssistantMessageEvent } from "../types/messages.ts";
+import type { Api, Model } from "../types/model-types.ts";
+import type { ProviderStreams } from "../types/request-options.ts";
+import { AssistantMessageEventStream } from "../utils/stream/event-stream.ts";
 
 function createSetupErrorMessage(
 	model: Model<Api>,
@@ -68,7 +70,9 @@ async function forwardStream(
 		else if (event.type === "error") result = event.error;
 	}
 	if (hasResult(source)) result = await source.result();
-	if (finishedStream && result) {
+	// Without a final message `result()` would never settle: the caller's catch ends the stream with an error instead.
+	if (result === undefined) throw new Error("The provider stream ended without a final message");
+	if (finishedStream) {
 		result.usage.streamMs ??= Math.round(performance.now() - startedAt);
 		if (firstTokenMs !== undefined) result.usage.firstTokenMs ??= firstTokenMs;
 	}

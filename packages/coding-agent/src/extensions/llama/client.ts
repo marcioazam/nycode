@@ -111,7 +111,7 @@ function parseLoadProgress(data: unknown): LlamaProgress | undefined {
 	}
 	return {
 		message: stage ? `Loading ${stage.replaceAll("_", " ")}` : "Loading model",
-		ratio,
+		...(ratio !== undefined ? { ratio } : {}),
 	};
 }
 
@@ -138,12 +138,12 @@ function parseDownloadProgress(data: unknown): LlamaProgress | undefined {
 
 export function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
-	const units = ["KiB", "MiB", "GiB", "TiB"];
+	const units = ["KiB", "MiB", "GiB", "TiB"] as const;
 	let value = bytes / 1024;
-	let unit = units[0]!;
+	let unit: string = units[0];
 	for (let index = 1; index < units.length && value >= 1024; index++) {
 		value /= 1024;
-		unit = units[index]!;
+		unit = units[index] ?? unit;
 	}
 	return `${value >= 10 ? value.toFixed(1) : value.toFixed(2)} ${unit}`;
 }
@@ -209,7 +209,10 @@ export class LlamaClient {
 	}
 
 	async list(options: { reload?: boolean; signal?: AbortSignal } = {}): Promise<LlamaModelInfo[]> {
-		const payload = await this.request(`/models${options.reload ? "?reload=1" : ""}`, { signal: options.signal });
+		const payload = await this.request(
+			`/models${options.reload ? "?reload=1" : ""}`,
+			options.signal !== undefined ? { signal: options.signal } : {},
+		);
 		if (typeof payload !== "object" || payload === null || !Array.isArray((payload as { data?: unknown }).data)) {
 			throw new Error("llama.cpp returned an invalid model catalog");
 		}
@@ -220,7 +223,10 @@ export class LlamaClient {
 
 	async props(options: { model?: string; signal?: AbortSignal } = {}): Promise<LlamaServerProps> {
 		const query = options.model ? `?${new URLSearchParams({ model: options.model, autoload: "false" })}` : "";
-		const payload = await this.request(`/props${query}`, { signal: options.signal });
+		const payload = await this.request(
+			`/props${query}`,
+			options.signal !== undefined ? { signal: options.signal } : {},
+		);
 		if (typeof payload !== "object" || payload === null) return {};
 		const { models_autoload: modelsAutoload, chat_template: chatTemplate } = payload as Record<string, unknown>;
 		return {
@@ -230,46 +236,68 @@ export class LlamaClient {
 	}
 
 	async load(model: string, signal?: AbortSignal): Promise<void> {
-		await this.request("/models/load", { method: "POST", body: JSON.stringify({ model }), signal });
+		await this.request("/models/load", {
+			method: "POST",
+			body: JSON.stringify({ model }),
+			...(signal !== undefined ? { signal } : {}),
+		});
 	}
 
 	async unload(model: string, signal?: AbortSignal): Promise<void> {
-		await this.request("/models/unload", { method: "POST", body: JSON.stringify({ model }), signal });
+		await this.request("/models/unload", {
+			method: "POST",
+			body: JSON.stringify({ model }),
+			...(signal !== undefined ? { signal } : {}),
+		});
 	}
 
 	async unloadAndWait(model: string, signal?: AbortSignal): Promise<void> {
 		await this.unload(model, signal);
 		while (true) {
-			const entry = (await this.list({ signal })).find((candidate) => candidate.id === model);
+			const entry = (await this.list(signal !== undefined ? { signal } : {})).find(
+				(candidate) => candidate.id === model,
+			);
 			if (!entry || entry.status.value === "unloaded") return;
 			await sleep(100, signal);
 		}
 	}
 
 	async download(model: string, signal?: AbortSignal): Promise<void> {
-		await this.request("/models", { method: "POST", body: JSON.stringify({ model }), signal });
+		await this.request("/models", {
+			method: "POST",
+			body: JSON.stringify({ model }),
+			...(signal !== undefined ? { signal } : {}),
+		});
 	}
 
 	async watch(onEvent: (event: LlamaModelEvent) => void, signal?: AbortSignal): Promise<void> {
 		const headers = new Headers();
 		if (this.apiKey) headers.set("Authorization", `Bearer ${this.apiKey}`);
-		const response = await this.fetchServer("/models/sse", { headers, signal });
+		const response = await this.fetchServer("/models/sse", {
+			headers,
+			...(signal !== undefined ? { signal } : {}),
+		});
 		if (!response.ok || !response.body) throw new Error(`llama.cpp SSE returned HTTP ${response.status}`);
 		const reader = response.body.getReader();
 		const sse = new SseDecoder();
-		while (true) {
-			const chunk = await reader.read();
-			if (chunk.done) break;
-			for (const { data } of sse.push(chunk.value)) {
-				if (data) {
-					try {
-						const event = JSON.parse(data) as LlamaModelEvent;
-						if (event && typeof event.model === "string" && typeof event.event === "string") onEvent(event);
-					} catch {
-						// Ignore malformed events; catalog polling remains authoritative.
+		try {
+			while (true) {
+				const chunk = await reader.read();
+				if (chunk.done) break;
+				for (const { data } of sse.push(chunk.value)) {
+					if (data) {
+						try {
+							const event = JSON.parse(data) as LlamaModelEvent;
+							if (event && typeof event.model === "string" && typeof event.event === "string") onEvent(event);
+						} catch {
+							// Ignore malformed events; catalog polling remains authoritative.
+						}
 					}
 				}
 			}
+		} finally {
+			await reader.cancel().catch(() => {});
+			reader.releaseLock();
 		}
 	}
 
@@ -296,7 +324,9 @@ export class LlamaClient {
 			onProgress({ message: "Loading model" });
 			while (true) {
 				if (signal?.aborted) throw signal.reason ?? new Error("Cancelled");
-				const entry = (await this.list({ signal })).find((candidate) => candidate.id === model);
+				const entry = (await this.list(signal !== undefined ? { signal } : {})).find(
+					(candidate) => candidate.id === model,
+				);
 				if (entry?.status.value === "loaded") return entry;
 				if (eventLoaded && !entry) return { id: model, status: { value: "loaded" } };
 				if (entry?.status.failed || eventError) {
@@ -341,7 +371,7 @@ export class LlamaClient {
 			while (true) {
 				if (signal?.aborted) throw signal.reason ?? new Error("Cancelled");
 				if (failure) throw new Error(failure);
-				const models = await this.list({ signal });
+				const models = await this.list(signal !== undefined ? { signal } : {});
 				polls++;
 				const entry = models.find((candidate) => candidate.id === model);
 				if (entry?.status.value === "downloading") {
@@ -349,7 +379,7 @@ export class LlamaClient {
 					const progress = parseDownloadProgress(entry.status.progress);
 					if (progress) onProgress(progress);
 				} else if (finished || (entry && (sawDownloading || polls >= 2))) {
-					return this.list({ reload: true, signal });
+					return this.list({ reload: true, ...(signal !== undefined ? { signal } : {}) });
 				}
 				await sleep(500, signal);
 			}

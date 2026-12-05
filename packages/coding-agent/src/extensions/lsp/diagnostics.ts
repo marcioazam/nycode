@@ -22,11 +22,24 @@ export class DiagnosticsStore {
 
 	/** Record a publish; an empty list clears the file. Wakes every waiter of that file. */
 	set(serverId: string, root: string, uri: string, diagnostics: Diagnostic[], version?: number): void {
-		const file = uriToFilePath(uri);
+		let file: string;
+		try {
+			file = uriToFilePath(uri);
+		} catch {
+			return;
+		}
 		const key = this.key(serverId, root, file);
 		this.published.set(key, { at: Date.now(), version });
 		if (diagnostics.length === 0) this.diagnostics.delete(key);
-		else this.diagnostics.set(key, { serverId, root, file, version, diagnostics, updatedAt: Date.now() });
+		else
+			this.diagnostics.set(key, {
+				serverId,
+				root,
+				file,
+				...(version !== undefined ? { version } : {}),
+				diagnostics,
+				updatedAt: Date.now(),
+			});
 		for (const waiter of this.waiters.get(key) ?? []) if (fresh(version, waiter.version)) waiter.notify();
 	}
 
@@ -69,7 +82,9 @@ export class DiagnosticsStore {
 			const finish = (error?: Error) => {
 				clearTimeout(ceiling);
 				clearTimeout(quiet);
-				this.waiters.get(key)?.delete(waiter);
+				const waiterSet = this.waiters.get(key);
+				waiterSet?.delete(waiter);
+				if (waiterSet && waiterSet.size === 0) this.waiters.delete(key);
 				signal?.removeEventListener("abort", abort);
 				if (error) reject(error);
 				else resolve();

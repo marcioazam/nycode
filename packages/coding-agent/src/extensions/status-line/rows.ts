@@ -14,7 +14,8 @@ export function statusRows(stdout: string, padding: number): { footer: string | 
 		.split("\n")
 		.map((line) => line.trim())
 		.filter(Boolean);
-	const pad = " ".repeat(padding);
+	const safePad = Number.isFinite(padding) ? Math.max(0, Math.min(64, Math.floor(padding))) : 0;
+	const pad = " ".repeat(safePad);
 	if (rows.length === 0) return { footer: undefined, rows: [] };
 	if (rows.length === 1) return { footer: `${pad}${rows[0]}${pad}`, rows: [] };
 	return { footer: undefined, rows: rows.map((row) => pad + row) };
@@ -55,8 +56,10 @@ export function hudFooterBridge() {
 			bridge = b;
 			apply();
 		},
-		trailers: (): Array<string | undefined> =>
-			bridge ? ABSORBED.map((k) => bridge!.footerData.getExtensionStatuses().get(k)) : [],
+		trailers: (): Array<string | undefined> => {
+			const active = bridge;
+			return active ? ABSORBED.map((k) => active.footerData.getExtensionStatuses().get(k)) : [];
+		},
 		claim(shown: boolean): void {
 			claimed = shown;
 			if (!shown) this.fold(false);

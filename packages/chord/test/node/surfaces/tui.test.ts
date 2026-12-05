@@ -7,10 +7,10 @@ import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../../src/context/index.ts";
 import { TuiScripts } from "../../../src/index.ts";
 import type { TuiStart } from "../../../src/node/surfaces/index.ts";
-import { waitFor } from "../../wait-for.ts";
+import { waitFor } from "../../waiting/wait-for.ts";
 import { send } from "../http/support.ts";
 import { writePlugin } from "../plugins/support.ts";
-import { tuiApp } from "../tui/support.ts";
+import { tuiApp } from "../tui/harness/support.ts";
 
 describe("the terminal surface", () => {
 	it("serves a signed-in launcher its start, the base bundle and the scripts; the base hash to anyone", async () => {

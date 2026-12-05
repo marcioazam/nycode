@@ -6,9 +6,10 @@
 
 import type { Component, TuiMouseEvent, TuiMouseEventResult } from "@nycode/tui";
 import { decodeKittyPrintable, isKeyRelease, matchesKey, truncateToWidth, visibleWidth } from "@nycode/tui";
-import type { Theme, ThemeColor } from "../../../modes/interactive/theme/theme.ts";
-import { NASCE_MS, nasce } from "../../ui-visual/moldura/nasce.ts";
-import { anima, assinarQuadro } from "../../ui-visual/motion/motion.ts";
+import type { Theme } from "../../../modes/interactive/theme/theme.ts";
+import type { ThemeColor } from "../../../modes/interactive/theme/theme-tokens.ts";
+import { NASCE_MS, nasce } from "../../transcript-rendering/frame/rise-in.ts";
+import { anima, assinarQuadro } from "../../transcript-rendering/motion/motion.ts";
 import { EFFORTS, type Effort, type RoutingPolicy } from "./policy.ts";
 
 export interface SetupModel {
@@ -146,24 +147,30 @@ export class SetupComponent implements Component {
 		const sel = this.selectable();
 		if (sel.length === 0) return;
 		const at = Math.max(0, sel.indexOf(this.cursor));
-		this.cursor = sel[Math.max(0, Math.min(sel.length - 1, at + delta))]!;
+		const next = sel[Math.max(0, Math.min(sel.length - 1, at + delta))];
+		if (next !== undefined) this.cursor = next;
 	}
 
 	private toggle(): void {
 		const row = this.rows()[this.cursor];
 		if (!row || row.kind === "group") return;
 		this.error = "";
-		const [set, item, key] =
-			row.kind === "model"
-				? [this.marked as Set<string>, row.model.key, row.model.key]
-				: [
-						this.effortsOf(this.queue[this.page]!) as Set<string>,
-						row.effort,
-						`${this.queue[this.page]!.key}:${row.effort}`,
-					];
-		const on = !set.has(item);
-		if (on) set.add(item);
-		else set.delete(item);
+		let key: string;
+		let on: boolean;
+		if (row.kind === "model") {
+			key = row.model.key;
+			on = !this.marked.has(key);
+			if (on) this.marked.add(key);
+			else this.marked.delete(key);
+		} else {
+			const current = this.queue[this.page];
+			if (!current) return;
+			const set = this.effortsOf(current);
+			key = `${current.key}:${row.effort}`;
+			on = !set.has(row.effort);
+			if (on) set.add(row.effort);
+			else set.delete(row.effort);
+		}
 		this.toggled = { key, at: performance.now(), on };
 		this.animate(TOGGLE_MS);
 	}
@@ -185,7 +192,8 @@ export class SetupComponent implements Component {
 			this.showPage("efforts", 0);
 			return;
 		}
-		if (this.effortsOf(this.queue[this.page]!).size === 0) {
+		const current = this.queue[this.page];
+		if (!current || this.effortsOf(current).size === 0) {
 			this.error = "Marque ao menos um nível.";
 			return;
 		}
@@ -350,9 +358,10 @@ export class SetupComponent implements Component {
 
 	private top(width: number, fg: (c: ThemeColor, s: string) => string, bold: (s: string) => string): string {
 		const named = this.opts.title ?? SUBAGENTS_TITLE;
+		const currentModel = this.queue[this.page];
 		const title =
-			this.step === "efforts"
-				? `${fg("muted", "Níveis de ")}${bold(fg("text", this.queue[this.page]!.key))}`
+			this.step === "efforts" && currentModel
+				? `${fg("muted", "Níveis de ")}${bold(fg("text", currentModel.key))}`
 				: `${bold(fg("text", named.name))}${fg("muted", ` · ${named.hint}`)}`;
 		const side =
 			this.step === "efforts"
@@ -383,8 +392,10 @@ export class SetupComponent implements Component {
 		}
 		const lead = focused ? fg("accent", "▌") : " ";
 		if (row.kind === "effort") {
-			const key = `${this.queue[this.page]!.key}:${row.effort}`;
-			const on = this.effortsOf(this.queue[this.page]!).has(row.effort);
+			const current = this.queue[this.page];
+			if (!current) return "";
+			const key = `${current.key}:${row.effort}`;
+			const on = this.effortsOf(current).has(row.effort);
 			const name = fg(EFFORT_COLOR[row.effort], row.effort);
 			return `${lead} ${this.mark(key, on, fg)}  ${focused ? bold(name) : name}`;
 		}
@@ -423,7 +434,8 @@ export class SetupComponent implements Component {
 		const age = this.toggled?.key === key ? performance.now() - this.toggled.at : Infinity;
 		if (this.animated && age < TOGGLE_MS) {
 			const f = age / TOGGLE_MS;
-			return fg(on ? "syntaxType" : "borderMuted", RING[Math.round((on ? f : 1 - f) * 4)]!);
+			const glyph = RING[Math.round((on ? f : 1 - f) * 4)] ?? (on ? "●" : "○");
+			return fg(on ? "syntaxType" : "borderMuted", glyph);
 		}
 		return on ? fg("success", "●") : fg("borderMuted", "○");
 	}

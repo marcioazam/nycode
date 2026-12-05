@@ -1,4 +1,4 @@
-import type { ModelCost } from "../../src/types.ts";
+import type { ModelCost } from "../../src/providers/models/model-schema.ts";
 
 // models.dev v2 catalog. The schema is published as experimental, so everything
 // the catalog reads goes through `normalizeModelsDevModel()` below.
@@ -70,10 +70,10 @@ export type ModelsDevV2Catalog = Record<string, { models?: Record<string, Models
 
 /** Prices as models.dev lists them. Missing prices stay undefined. */
 export interface ModelsDevCost {
-	input?: number;
-	output?: number;
-	cacheRead?: number;
-	cacheWrite?: number;
+	input?: number | undefined;
+	output?: number | undefined;
+	cacheRead?: number | undefined;
+	cacheWrite?: number | undefined;
 	/** Context-size tiers. Unlisted rates fall back to the base rates. */
 	tiers?: Array<{ above: number; input?: number; output?: number; cacheRead?: number; cacheWrite?: number }>;
 }
@@ -82,27 +82,27 @@ export interface ModelsDevCost {
 export interface ModelsDevApi {
 	protocol: string;
 	baseUrl: string;
-	aisdk?: string;
+	aisdk?: string | undefined;
 }
 
 /** A models.dev model normalized for the catalog. */
 export interface ModelsDevModel {
 	id: string;
 	/** The model's id on its lab's own models.dev provider, e.g. `anthropic/claude-sonnet-5-5`. */
-	canonicalId?: string;
+	canonicalId?: string | undefined;
 	name: string;
 	type: string;
-	status?: string;
+	status?: string | undefined;
 	toolCall: boolean;
 	structuredOutput: boolean;
 	reasoning: boolean;
 	/** Undefined when the model does not reason. */
-	reasoningOptions?: ModelsDevReasoningOption[];
+	reasoningOptions?: ModelsDevReasoningOption[] | undefined;
 	imageInput: boolean;
 	textInput: boolean;
 	textOutput: boolean;
-	contextWindow?: number;
-	maxTokens?: number;
+	contextWindow?: number | undefined;
+	maxTokens?: number | undefined;
 	cost: ModelsDevCost;
 	apis: ModelsDevApi[];
 	/** The full v2 entry, for fields not normalized above. */
@@ -126,12 +126,16 @@ function cacheWritePrice(cache: V2CachePrices | undefined): number | undefined {
 	return firstPrice(cache?.write) ?? firstPrice(cache?.explicit?.write);
 }
 
+/** The `above` of a context-size override: nycode tiers apply to prompts strictly above it. */
 function contextThreshold(when: Record<string, unknown>): number | undefined {
 	const keys = Object.keys(when);
 	if (keys.length !== 1 || keys[0] !== "context") return undefined;
-	const context = when.context as { gt?: unknown; gte?: unknown };
-	const size = context.gt ?? context.gte;
-	return typeof size === "number" ? size : undefined;
+	const context = when.context;
+	if (typeof context !== "object" || context === null) return undefined;
+	const { gt, gte } = context as { gt?: unknown; gte?: unknown };
+	if (typeof gt === "number") return gt;
+	// An inclusive bound starts one token earlier than an exclusive one.
+	return typeof gte === "number" ? gte - 1 : undefined;
 }
 
 function normalizeCost(cost: ModelsDevV2Model["cost"]): ModelsDevCost {

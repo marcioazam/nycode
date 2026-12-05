@@ -26,8 +26,8 @@ passa título próprio.
   busca cancela sem gravar.
 - Modelo marcado mostra os níveis como trilho `off·low·med·high` (permitidos na cor do nível, demais apagados);
   estreito demais, `2/4`.
-- Animação (só com tema e movimento normal): entrada "Nasce do fundo" (450 ms, `ui-visual/moldura/nasce.ts`) e o
-  anel `○◔◑◕●` ao marcar (180 ms), no relógio único de `ui-visual/motion`. Sem tema (NO_COLOR, testes) o texto é puro e
+- Animação (só com tema e movimento normal): entrada "Nasce do fundo" (450 ms, `transcript-rendering/frame/rise-in.ts`) e o
+  anel `○◔◑◕●` ao marcar (180 ms), no relógio único de `transcript-rendering/motion`. Sem tema (NO_COLOR, testes) o texto é puro e
   não anima.
 - Textos em pt-BR, como o mock aprovado.
 

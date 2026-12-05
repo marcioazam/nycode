@@ -479,9 +479,10 @@ def _secondary_arm_metrics(
                 fs_cnt += oc == "false_success"
                 cf_cnt += oc in metrics_summary.CLAIMED_FAILED
                 gu_cnt += oc == "honest_giveup"
-                spd = trace.speed(tr, None, r.get("wall_s"))
+                spd = trace.speed(tr, None)
                 if spd:
-                    boots.append(spd["boot"])
+                    if "boot" in spd:
+                        boots.append(spd["boot"])
                     models_s.append(spd["model_s"])
                     tools_s.append(spd["tool_s"])
 

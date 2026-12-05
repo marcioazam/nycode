@@ -65,7 +65,7 @@ function escapeXml(text: string): string {
 }
 
 /**
- * Nycode's discovery (coding-agent core/skills.ts `loadSkillsFromDir`): a directory holding `SKILL.md` is one skill and is
+ * Nycode's discovery (coding-agent core/prompts/skills.ts `loadSkillsFromDir`): a directory holding `SKILL.md` is one skill and is
  * not searched further; otherwise `.md` files directly in the skills root are skills, and subdirectories are searched
  * for `SKILL.md`. Hidden entries and `node_modules` are skipped. Unlike Nycode, symbolic links are not followed (the watch
  * does not follow them either, and there is no cycle to guard against) and `.gitignore`-style files are not read.

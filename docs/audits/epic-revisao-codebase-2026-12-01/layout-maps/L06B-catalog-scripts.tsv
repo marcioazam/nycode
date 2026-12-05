@@ -1,0 +1,9 @@
+packages/ai/test/reasoning-options.test.ts	packages/ai/test/catalog/reasoning-options.test.ts
+packages/ai/test/image-model-data.test.ts	packages/ai/test/catalog/sources/image-model-data.test.ts
+packages/ai/test/model-cost-tiers.test.ts	packages/ai/test/catalog/sources/model-cost-tiers.test.ts
+packages/ai/test/openrouter-reasoning-options.test.ts	packages/ai/test/catalog/sources/openrouter-reasoning-options.test.ts
+packages/ai/test/fireworks-model-generation.test.ts	packages/ai/test/catalog/sources/fireworks-model-generation.test.ts
+packages/ai/test/together-model-generation.test.ts	packages/ai/test/catalog/sources/together-model-generation.test.ts
+packages/ai/test/opencode-model-generation.test.ts	packages/ai/test/catalog/sources/opencode-model-generation.test.ts
+packages/ai/test/azure-models.test.ts	packages/ai/test/catalog/providers/openai/azure-models.test.ts
+packages/ai/test/model-data-validation.test.ts	packages/ai/test/scripts/model-data-validation.test.ts

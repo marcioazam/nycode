@@ -14,11 +14,12 @@ import {
 	visibleWidth,
 	wrapTextWithAnsi,
 } from "@nycode/tui";
+import { copyToClipboard } from "../../clipboard/clipboard.ts";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { renderMermaid } from "../../core/render/mermaid.ts";
-import type { Theme, ThemeColor } from "../../modes/interactive/theme/theme.ts";
-import { copyToClipboard } from "../../utils/clipboard.ts";
-import { highlightJs as hljs, supportsLanguage } from "../../utils/syntax-highlight.ts";
+import { renderMermaid } from "../../core/mermaid/mermaid.ts";
+import type { Theme } from "../../modes/interactive/theme/theme.ts";
+import type { ThemeColor } from "../../modes/interactive/theme/theme-tokens.ts";
+import { highlightJs as hljs, supportsLanguage } from "../../syntax-highlight/syntax-highlight.ts";
 import {
 	blockId,
 	codeBlockInnerWidth,
@@ -72,7 +73,10 @@ export function remember(code: string, owner: object = state, open = false): str
 	if (open) pending.set(owner, id);
 	state.codes.delete(id);
 	state.codes.set(id, code);
-	if (state.codes.size > MAX_BLOCKS) state.codes.delete(state.codes.keys().next().value!);
+	if (state.codes.size > MAX_BLOCKS) {
+		const oldest = state.codes.keys().next();
+		if (!oldest.done) state.codes.delete(oldest.value);
+	}
 	return id;
 }
 export const recall = (id: string): string | undefined => state.codes.get(id);
@@ -82,7 +86,8 @@ export const rememberedCount = (): number => state.codes.size;
 const isOpenFence = (raw: unknown): boolean => {
 	if (typeof raw !== "string" || !/^ {0,3}(`{3,}|~{3,})/.test(raw)) return false;
 	const rows = raw.trimEnd().split("\n");
-	return rows.length < 2 || !/^ {0,3}(`{3,}|~{3,})\s*$/.test(rows[rows.length - 1]);
+	const lastRow = rows[rows.length - 1];
+	return rows.length < 2 || lastRow === undefined || !/^ {0,3}(`{3,}|~{3,})\s*$/.test(lastRow);
 };
 
 const palettes = new WeakMap<object, Map<string, Palette>>();
@@ -128,7 +133,8 @@ export function syntaxPalette(): { key: string; p: SyntaxPalette } | undefined {
 /** Primeira gramática do highlight.js entre a etiqueta e os candidatos do Linguist (nome, aliases, modos, extensões). */
 function grammarFor(lang: Lang): string | undefined {
 	// Same instance as the eager core set; an unregistered first candidate loads the full set and the view redraws.
-	if (lang.grammars.length > 0) supportsLanguage(lang.grammars[0]);
+	const firstGrammar = lang.grammars[0];
+	if (firstGrammar !== undefined) supportsLanguage(firstGrammar);
 	return lang.grammars.find((c) => hljs.getLanguage(c));
 }
 
@@ -180,7 +186,9 @@ export function memoHighlight(
 		hlCache.set(key, { lines, bytes });
 		hlBytes += bytes;
 		while (hlCache.size > HL_MAX_ENTRIES || hlBytes > HL_MAX_BYTES) {
-			const [k, v] = hlCache.entries().next().value!;
+			const first = hlCache.entries().next();
+			if (first.done) break;
+			const [k, v] = first.value;
 			hlCache.delete(k);
 			hlBytes -= v.bytes;
 		}
@@ -215,7 +223,9 @@ function highlighted(md: { theme: MarkdownTheme }, text: string, lang: Lang): st
 						: hljsToAnsi(text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"), sp.p),
 				(t) => t.split("\n"),
 			);
-		} catch {}
+		} catch {
+			// Fall back to the Markdown theme native highlighter.
+		}
 	}
 	const th = md.theme;
 	const nativeHighlight = th.highlightCode;
@@ -256,7 +266,8 @@ function install(clickable: () => boolean): void {
 			const id = remember(token.text, this, open);
 			const button = clickable() && getCapabilities().hyperlinks ? osc8(SCHEME + id, "⧉ copiar") : "/copy-code";
 			// A closed mermaid flowchart that fits is drawn; the copy button still copies its source.
-			const diagram = tag === "mermaid" ? renderMermaid(token.text, codeBlockInnerWidth(width), open) : undefined;
+			const diagram =
+				lang.name === "mermaid" ? renderMermaid(token.text, codeBlockInnerWidth(width), open) : undefined;
 			const lines = renderCodeBlock(
 				{
 					lines: diagram?.kind === "rendered" ? [...diagram.lines] : highlighted(this, token.text, lang),
@@ -279,9 +290,22 @@ function install(clickable: () => boolean): void {
 function wlCopy(text: string): Promise<boolean> {
 	if (process.platform !== "linux" || !process.env.WAYLAND_DISPLAY) return Promise.resolve(false);
 	return new Promise((resolve) => {
+		let settled = false;
+		const finish = (ok: boolean) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			resolve(ok);
+		};
 		const p = spawn("wl-copy", ["--type", "text/plain;charset=utf-8"], { stdio: ["pipe", "ignore", "ignore"] });
-		p.on("error", () => resolve(false));
-		p.on("close", (code) => resolve(code === 0));
+		const timer = setTimeout(() => {
+			p.kill();
+			finish(false);
+		}, 3_000);
+		timer.unref?.();
+		p.on("error", () => finish(false));
+		p.on("close", (code) => finish(code === 0));
+		p.stdin.on("error", () => finish(false));
 		p.stdin.end(text);
 	});
 }

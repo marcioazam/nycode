@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { contentHash } from "../../../src/node/plugins/base-inputs.ts";
+import { contentHash } from "../../../src/node/plugins/scripts/base-inputs.ts";
 import { buildWorkerBase, type WorkerBase } from "../../../src/node/workers/base.ts";
 
 const made: string[] = [];

@@ -40,14 +40,17 @@ function decodeModelInfo(body: Buffer): { contextWindow?: number; maxOutputToken
 	return info;
 }
 
-function decodePrice(body: Buffer): { type: string; price: number } {
+function decodePrice(body: Buffer): { type: string; price?: number } {
 	let type = "";
-	let price = 0;
+	let price: number | undefined;
 	for (const field of iterFields(body)) {
 		if (field.num === 1 && field.wire === 2) type = text(field.value).trim().toLowerCase();
-		else if (field.num === 2 && field.wire === 5 && Buffer.isBuffer(field.value)) price = field.value.readFloatLE(0);
+		else if (field.num === 2 && field.wire === 5 && Buffer.isBuffer(field.value)) {
+			const raw = field.value.readFloatLE(0);
+			if (Number.isFinite(raw) && raw >= 0) price = raw;
+		}
 	}
-	return { type, price };
+	return { type, ...(price !== undefined ? { price } : {}) };
 }
 
 function decodeModel(body: Buffer): RpcModel | null {
@@ -60,8 +63,10 @@ function decodeModel(body: Buffer): RpcModel | null {
 			else if (field.num === 23 && Buffer.isBuffer(field.value)) Object.assign(model, decodeModelInfo(field.value));
 			else if (field.num === 32 && Buffer.isBuffer(field.value)) {
 				const { type, price } = decodePrice(field.value);
-				if (type === "input") model.inputPrice = price;
-				else if (type === "output") model.outputPrice = price;
+				if (price !== undefined) {
+					if (type === "input") model.inputPrice = price;
+					else if (type === "output") model.outputPrice = price;
+				}
 			}
 		} else if (field.wire === 0) {
 			if (field.num === 4) model.disabled = field.value !== 0n;
@@ -69,7 +74,7 @@ function decodeModel(body: Buffer): RpcModel | null {
 			else if (field.num === 18) topLevelContext = Number(field.value);
 		}
 	}
-	model.contextWindow ??= topLevelContext;
+	if (topLevelContext !== undefined) model.contextWindow ??= topLevelContext;
 	return model.uid ? model : null;
 }
 
@@ -85,15 +90,19 @@ export function decodeModelConfigs(body: Buffer): RpcModel[] {
 }
 
 function toVariant(model: RpcModel): DevinVariant {
-	const price = (value?: number) => (value === undefined ? undefined : `$${Number(value.toFixed(4))} / 1M`);
+	const price = (value?: number) =>
+		value !== undefined && Number.isFinite(value) && value >= 0 ? `$${Number(value.toFixed(4))} / 1M` : undefined;
 	const input = price(model.inputPrice);
 	const output = price(model.outputPrice);
+	const maxContextTokens = model.contextWindow || undefined;
+	const maxOutputTokens = model.maxOutputTokens || undefined;
+	const costSummary = input && output ? `${input} Input · ${output} Output` : undefined;
 	return {
 		model_uid: model.uid,
 		label: model.label || model.uid,
-		max_context_tokens: model.contextWindow || undefined,
-		max_output_tokens: model.maxOutputTokens || undefined,
-		cost_summary: input && output ? `${input} Input · ${output} Output` : undefined,
+		...(maxContextTokens !== undefined ? { max_context_tokens: maxContextTokens } : {}),
+		...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}),
+		...(costSummary !== undefined ? { cost_summary: costSummary } : {}),
 		supports_images: model.supportsImages,
 	};
 }
@@ -102,7 +111,7 @@ function toFamily(baseUid: string, members: Array<{ model: RpcModel; effort?: st
 	// A bare uid next to effort-suffixed siblings would claim an effort it does not name: the suffixed ones are explicit.
 	const suffixed = members.filter((member) => member.effort);
 	const kept = suffixed.length > 0 ? suffixed : members;
-	const label = kept[0].model.label || baseUid;
+	const label = kept[0]?.model.label || baseUid;
 	return {
 		family_label: label.replace(TRAILING_EFFORT, "") || label,
 		family_uid: baseUid,
@@ -120,9 +129,10 @@ export function catalogFromRpc(models: RpcModel[]): DevinCatalog {
 	for (const model of models) {
 		if (model.disabled || EXTRA_COST_VARIANT.test(model.uid) || /[A-Z]/.test(model.uid)) continue;
 		const { baseUid, effort } = splitEffortSuffix(model.uid);
+		const entry = { model, ...(effort !== undefined ? { effort } : {}) };
 		const group = groups.get(baseUid);
-		if (group) group.push({ model, effort });
-		else groups.set(baseUid, [{ model, effort }]);
+		if (group) group.push(entry);
+		else groups.set(baseUid, [entry]);
 	}
 	return { families: [...groups].map(([baseUid, members]) => toFamily(baseUid, members)) };
 }
@@ -149,7 +159,7 @@ export async function fetchRpcModels(apiKey: string, host: string, signal?: Abor
 					version: WINDSURF_IDENTITY.version,
 				}),
 			),
-		{ signal, timeoutMs: CATALOG_TIMEOUT_MS, client: "fallback" },
+		{ ...(signal !== undefined ? { signal } : {}), timeoutMs: CATALOG_TIMEOUT_MS, client: "fallback" },
 	);
 	const models = decodeModelConfigs(body);
 	// Live 2026-11-26: an identity the server does not serve (ide devin-cli) gets HTTP 200 and an empty body.

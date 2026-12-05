@@ -3,7 +3,7 @@
  * (MIT, see LICENSE). The rules join the system prompt as the `ponytail` section, at the level of the session
  * (`/ponytail lite|full|ultra|off|status|default <level>`; default `full`, PONYTAIL_DEFAULT_MODE or the config file).
  * A subagent child inherits the parent's level, kept only by agents that can write (`tools:` with edit or write, or no
- * tools restriction); PONYTAIL_SUBAGENT_MATCHER (unanchored, case-insensitive regex over the agent name) overrides that
+ * tools restriction, and `disallowedTools` not removing both); PONYTAIL_SUBAGENT_MATCHER (unanchored, case-insensitive regex over the agent name) overrides that
  * rule when set. The six `ponytail*` skills are embedded resources.
  */
 
@@ -53,11 +53,19 @@ export function subagentName(argv: readonly string[]): string | null {
 
 /** The `--tools` allowlist the subagent extension passes to a child (its agent's `tools:` frontmatter, already
  * normalized); null when the agent has no tools restriction and so inherits every tool. */
-export function childTools(argv: readonly string[]): string[] | null {
-	const i = argv.indexOf("--tools");
+export function childTools(argv: readonly string[], flag: "--tools" | "--exclude-tools" = "--tools"): string[] | null {
+	const i = argv.indexOf(flag);
 	const list = i >= 0 ? argv[i + 1] : undefined;
 	return list === undefined ? null : list.split(",").map((tool) => tool.trim());
 }
+
+/** Whether the child keeps `edit` or `write`: allowed by `--tools` (absent = all) and not removed by `--exclude-tools`
+ * (the agent's `disallowedTools`, U02-EXT39-002). */
+const childCanWrite = (argv: readonly string[]): boolean => {
+	const allowed = childTools(argv);
+	const excluded = childTools(argv, "--exclude-tools") ?? [];
+	return ["edit", "write"].some((t) => (allowed === null || allowed.includes(t)) && !excluded.includes(t));
+};
 
 /** The level of a child process: the parent's, turned off for an agent that cannot write. `matcher`
  * (PONYTAIL_SUBAGENT_MATCHER) is an explicit override: when set, only agents whose name it matches keep the level,
@@ -72,8 +80,7 @@ export function childMode(options: {
 	const mode = normalizePersistedMode(options.parentMode) ?? options.fallback;
 	if (mode === "off") return mode;
 	if (!options.matcher) {
-		const tools = childTools(options.argv);
-		return tools === null || tools.some((tool) => tool === "edit" || tool === "write") ? mode : "off";
+		return childCanWrite(options.argv) ? mode : "off";
 	}
 	const name = subagentName(options.argv);
 	if (name === null) return mode;

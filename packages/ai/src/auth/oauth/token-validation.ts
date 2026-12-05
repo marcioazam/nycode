@@ -1,3 +1,5 @@
+// What counts as a secret in an OAuth payload. The two patterns below repeat these keys (the form pattern omits the
+// bare `token`): change all three together.
 const SENSITIVE_OAUTH_KEYS = new Set([
 	"access_token",
 	"refresh_token",
@@ -5,11 +7,16 @@ const SENSITIVE_OAUTH_KEYS = new Set([
 	"api_key",
 	"token",
 	"client_secret",
+	"authorization_code",
+	"code_verifier",
+	"device_code",
+	"device_auth_id",
 ]);
 
 const JSON_SECRET_FIELD_PATTERN =
-	/("(?:access_token|refresh_token|id_token|api_key|token|client_secret)"\s*:\s*)"(?:\\.|[^"\\])*"/gi;
-const FORM_SECRET_FIELD_PATTERN = /\b((?:access_token|refresh_token|id_token|api_key|client_secret)=)[^&\s"']+/gi;
+	/("(?:access_token|refresh_token|id_token|api_key|token|client_secret|authorization_code|code_verifier|device_code|device_auth_id)"\s*:\s*)"(?:\\.|[^"\\])*"/gi;
+const FORM_SECRET_FIELD_PATTERN =
+	/\b((?:access_token|refresh_token|id_token|api_key|client_secret|authorization_code|code_verifier|device_code|device_auth_id)=)[^&\s"']+/gi;
 const BEARER_TOKEN_PATTERN = /\b(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi;
 
 export function isPositiveFiniteSeconds(value: unknown): value is number {
@@ -25,7 +32,9 @@ export function redactOAuthValue(value: unknown): unknown {
 		const redacted: Record<string, unknown> = {};
 		for (const [key, entryValue] of Object.entries(value)) {
 			if (SENSITIVE_OAUTH_KEYS.has(key.toLowerCase())) {
-				redacted[key] = typeof entryValue === "string" && entryValue.length > 0 ? "[REDACTED]" : entryValue;
+				// Whatever the type (a nested object or array may carry tokens too); only absent values stay visible.
+				redacted[key] =
+					entryValue === null || entryValue === undefined || entryValue === "" ? entryValue : "[REDACTED]";
 			} else {
 				redacted[key] = redactOAuthValue(entryValue);
 			}
@@ -67,7 +76,7 @@ export interface ValidateOAuthTokensOptions {
 	readonly provider: string;
 	readonly operation: string;
 	/** Fallback refresh token preserved when RFC 6749 §6 refresh omits `refresh_token`. */
-	readonly previousRefreshToken?: string;
+	readonly previousRefreshToken?: string | undefined;
 }
 
 /**

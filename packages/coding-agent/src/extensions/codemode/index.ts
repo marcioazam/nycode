@@ -7,9 +7,9 @@
  */
 
 import type { ExtensionAPI, ExtensionFactory } from "../../core/extensions/types.ts";
-import { SETTINGS_DEFAULTS } from "../../core/settings-defaults.ts";
-import type { CodemodeMode } from "../../core/settings-manager.ts";
-import { experimentalEnabled } from "../../core/settings-nycode.ts";
+import { SETTINGS_DEFAULTS } from "../../core/settings/settings-defaults.ts";
+import type { CodemodeMode } from "../../core/settings/settings-manager.ts";
+import { experimentalEnabled } from "../../core/settings/settings-nycode.ts";
 import { createCodemodeToolDefinition } from "./tool.ts";
 
 export interface CodemodeExtensionOptions {

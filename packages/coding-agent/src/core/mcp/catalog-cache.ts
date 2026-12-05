@@ -25,15 +25,18 @@ const SECRET_KEYS = new Set(["env", "headers", "auth", "oauth", "bearerToken"]);
 
 /** SHA-256 of the server's name and config, with the values of env, headers and auth left out. */
 export function configHash(entry: McpServerEntry): string {
-	const json = JSON.stringify({ name: entry.name, config: entry.config }, (key, value: unknown) =>
-		SECRET_KEYS.has(key) && typeof value === "object" && value !== null ? Object.keys(value).sort() : value,
-	);
+	const json = JSON.stringify({ name: entry.name, config: entry.config }, (key, value: unknown) => {
+		if (!SECRET_KEYS.has(key)) return value;
+		if (typeof value === "object" && value !== null && !Array.isArray(value)) return Object.keys(value).sort();
+		return value !== undefined ? "<redacted>" : undefined;
+	});
 	return createHash("sha256").update(json).digest("hex");
 }
 
 /** The cached catalog of `entry`, or undefined when there is none or its config changed since. */
 export function readCachedCatalog(file: string, entry: McpServerEntry): McpMetadataCacheEntry | undefined {
-	const cached = readCache(file).servers[entry.name];
+	const servers = readCache(file).servers;
+	const cached = Object.hasOwn(servers, entry.name) ? servers[entry.name] : undefined;
 	return cached?.configHash === configHash(entry) ? cached : undefined;
 }
 
@@ -71,22 +74,50 @@ function readCache(file: string): CacheFile {
 	} catch {
 		// missing or corrupt: start over
 	}
-	return { version: 1, servers: {} };
+	return { version: 1, servers: Object.create(null) as Record<string, McpMetadataCacheEntry> };
 }
 
 function validEntries(servers: Record<string, unknown>): Record<string, McpMetadataCacheEntry> {
-	const out: Record<string, McpMetadataCacheEntry> = {};
+	const out = Object.create(null) as Record<string, McpMetadataCacheEntry>;
 	for (const [name, value] of Object.entries(servers)) {
-		if (typeof value !== "object" || value === null) continue;
-		const { configHash: hash, tools } = value as { configHash?: unknown; tools?: unknown };
-		if (typeof hash === "string" && Array.isArray(tools) && tools.every(isTool))
-			out[name] = value as McpMetadataCacheEntry;
+		if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+		const {
+			configHash: hash,
+			updatedAt,
+			instructions,
+			tools,
+		} = value as {
+			configHash?: unknown;
+			updatedAt?: unknown;
+			instructions?: unknown;
+			tools?: unknown;
+		};
+		if (
+			typeof hash === "string" &&
+			typeof updatedAt === "string" &&
+			(instructions === undefined || typeof instructions === "string") &&
+			Array.isArray(tools) &&
+			tools.every(isTool)
+		) {
+			out[name] = {
+				configHash: hash,
+				updatedAt,
+				...(instructions !== undefined ? { instructions } : {}),
+				tools,
+			};
+		}
 	}
 	return out;
 }
 
-const isTool = (tool: unknown): boolean =>
-	typeof tool === "object" &&
-	tool !== null &&
-	typeof (tool as { name?: unknown }).name === "string" &&
-	typeof (tool as { inputSchema?: unknown }).inputSchema === "object";
+function isTool(tool: unknown): tool is McpTool {
+	if (typeof tool !== "object" || tool === null || Array.isArray(tool)) return false;
+	const { name, inputSchema } = tool as { name?: unknown; inputSchema?: unknown };
+	return (
+		typeof name === "string" &&
+		name.length > 0 &&
+		typeof inputSchema === "object" &&
+		inputSchema !== null &&
+		!Array.isArray(inputSchema)
+	);
+}

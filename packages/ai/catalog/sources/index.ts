@@ -1,3 +1,4 @@
+import { fetchJson } from "./fetch-json.ts";
 import {
 	MODELS_DEV_DECISIONS_URL,
 	MODELS_DEV_URL,
@@ -17,12 +18,6 @@ export interface CatalogSources {
 	aiGateway: AiGatewayCatalog;
 	/** Live NVIDIA NIM ids, keyed by both the raw and the normalized id. */
 	nvidiaModelIds: Map<string, string>;
-}
-
-async function fetchJson<T>(url: string, label: string): Promise<T> {
-	const response = await fetch(url);
-	if (!response.ok) throw new Error(`${label} returned ${response.status}`);
-	return (await response.json()) as T;
 }
 
 export function normalizeNvidiaModelId(modelId: string): string {

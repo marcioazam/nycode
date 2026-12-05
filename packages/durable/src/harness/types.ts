@@ -1,47 +1,31 @@
-import type {
-	Api,
-	AssistantMessage,
-	CacheRetention,
-	ClientIdentity,
-	Message,
-	Model,
-	Models,
-	ModelThinkingLevel,
-	ThinkingBudgets,
-	Tool,
-	ToolCall,
-	ToolResultMessage,
-	Transport,
-	Usage,
-	UserMessage,
-} from "@nycode/ai";
+import type { ClientIdentity, Message, Models, Tool, ToolResultMessage, Usage, UserMessage } from "@nycode/ai";
 import type { Context } from "@nycode/chord/context";
 import type { JsonValue } from "@nycode/chord/json";
 import type { WatchHandle } from "@nycode/chord/watch";
 import type { Static } from "@nycode/schema";
 import type { TelemetryContext } from "@nycode/telemetry";
+import type { SignalKey, SignalResult, SignalState, SignalToken } from "../definitions/signals.ts";
 import type { ExecutionEnv, ShellOutputSkip, ShellOutputWindow } from "../env/index.ts";
-import type { SignalKey, SignalResult, SignalState, SignalToken } from "../signals.ts";
 import type {
 	CommitOptions,
-	ConversationId,
-	ConversationOwnership,
-	ConversationRecord,
-	Cursor,
 	DocumentObserver,
 	DocumentReader,
+	Observation,
+	Observer,
+	Session,
+	Tx,
+} from "../session-types.ts";
+import type { Cursor, EntryQuery, Page } from "../storage/types.ts";
+import type {
+	ConversationId,
+	ConversationRecord,
 	Entry,
 	EntryDraft,
 	EntryId,
-	EntryQuery,
 	EntryRecord,
 	JoinPolicy,
 	JsonObject,
-	Observation,
-	Observer,
-	Page,
 	Report,
-	Session,
 	SetTimer,
 	SubmissionId,
 	SubmissionNotify,
@@ -51,13 +35,21 @@ import type {
 	TaskOptions,
 	TaskRecord,
 	TaskState,
-	Tx,
 	TypedEntry,
 	WakeReason,
 } from "../types.ts";
-import type { TaskGraph, TaskGraphWatch } from "./task-graph.ts";
-import type { UsageState } from "./usage.ts";
-import type { ConversationView, ConversationWindow } from "./view.ts";
+import type { ConversationView, ConversationWindow } from "./conversation-view/view.ts";
+import type { UsageState } from "./documents/usage.ts";
+import type { RegistryReader, RegistrySnapshot } from "./extensions/types.ts";
+import type { TaskGraph, TaskGraphWatch } from "./scheduling/task-graph.ts";
+import type {
+	Agent,
+	AgentChange,
+	CompactionResult,
+	ConversationCreateOptions,
+	ConversationInit,
+	HarnessSettings,
+} from "./settings.ts";
 
 /** Provider and model ID resolved through nycode-ai `Models`. */
 export type ModelRef = {
@@ -472,319 +464,6 @@ export type ToolRegistration<
 	cancel?(args: ToolArgs<TParameters>, api: ToolExecutionApi<TDetails, C>, context: Context): Promise<void>;
 };
 
-/** Input to system prompt section rendering for one request preparation. */
-export type PromptInput<Tool extends ToolRegistration = ToolRegistration> = {
-	readonly conversationId: ConversationId;
-	/** The request's resolution; `agent.tools` are the tools offered in this request. */
-	readonly agent: Agent<Tool>;
-	/** Built by `HarnessOptions.env` for this preparation; `undefined` without an environment. */
-	readonly env: ExecutionEnv | undefined;
-	/** Sections already in effect after replaying the active transcript. */
-	readonly shown: Readonly<Record<string, string>>;
-	/** Committed document reads. */
-	readonly read: DocumentReader;
-};
-
-/** One system prompt section; the agent's sections render in order before each request. */
-export type PromptSection<Tool extends ToolRegistration = ToolRegistration> = {
-	readonly key: string;
-	render(input: PromptInput<Tool>, context: Context): string | undefined | Promise<string | undefined>;
-	/** Default true: wrap the text as `<key>\n...\n</key>`. */
-	readonly tag?: boolean;
-};
-
-/** Built by `hook()`; matches tasks by name. */
-export type HookRegistration = { readonly task: string; readonly handlers: object };
-
-/** Built by `wrapTool()` and `wrapSection()`; targets a tool name or a section key. Wrappers are pure. */
-export type Wrap<Tool extends ToolRegistration = ToolRegistration> =
-	| { readonly kind: "tool"; readonly tool: string; wrap(tool: Tool): Tool }
-	| { readonly kind: "section"; readonly section: string; wrap(section: PromptSection<Tool>): PromptSection<Tool> };
-
-/** Named bundle of code; installed in a registry and selected by conversations by name. */
-/**
- * A named group of tools for code mode: the extension that brings the tools declares it. `description` is one line,
- * shown in the `codemode` prompt section; `instructions` is the longer how-to, returned only by `describeNamespace()`;
- * `searchTools()` searches both.
- */
-export type ToolNamespace = { readonly name: string; readonly description: string; readonly instructions?: string };
-
-export interface Extension<Tool extends ToolRegistration = ToolRegistration> {
-	readonly name: string;
-	/**
-	 * The code-mode namespace of this extension's tools (a tool named by several extensions belongs to the first). The
-	 * `codemode` section lists it while the extension is selected, also before it has any tools.
-	 */
-	readonly namespace?: ToolNamespace;
-	readonly tools?: readonly Tool[];
-	readonly sections?: readonly PromptSection<Tool>[];
-	readonly hooks?: readonly HookRegistration[];
-	/** Apply where this extension is selected, in order. */
-	readonly wraps?: readonly Wrap<Tool>[];
-	/** Resolved by name for every task, whichever conversations select this extension. */
-	readonly tasks?: readonly AnyTask[];
-}
-
-/** Immutable view of one published registry state. */
-export interface RegistrySnapshot<Tool extends ToolRegistration = ToolRegistration> {
-	installed(): readonly Extension<Tool>[];
-	extension(name: string): Extension<Tool> | undefined;
-	/** Every installed tool with its extension, in install order. Names may repeat across extensions. */
-	tools(): readonly { readonly extension: Extension<Tool>; readonly tool: Tool }[];
-	sections(): readonly { readonly extension: Extension<Tool>; readonly section: PromptSection<Tool> }[];
-	/** Built-in and installed task definitions. */
-	tasks(): readonly AnyTask[];
-	task(name: string): AnyTask | undefined;
-}
-
-/** Read side of a registry consumed by a Harness. */
-export interface RegistryReader<Tool extends ToolRegistration = ToolRegistration> {
-	/** Immutable view of the whole current registry. */
-	snapshot(): RegistrySnapshot<Tool>;
-	/** Called synchronously after every publication; wakes the scheduler to reconsider blocked tasks. */
-	subscribe(listener: () => void): () => void;
-}
-
-/** Application-owned registry of extensions. */
-export interface Registry<Tool extends ToolRegistration = ToolRegistration> extends RegistryReader<Tool> {
-	/** Install `extension`, or replace the installed extension with its name in place. Publishes at once. */
-	install(extension: Extension<Tool>): void;
-	/** Remove the installed extension with `extension.name`, whichever object it is. A later install appends. */
-	uninstall(extension: Extension): void;
-}
-
-/** Stored choices of one conversation; names, not objects. Unset fields follow the host. */
-export type AgentState = {
-	model?: ModelRef;
-	thinkingLevel?: ModelThinkingLevel;
-	/** An array selects exactly these extensions, in order. An object edits the host default selection. */
-	extensions?: string[] | { add?: string[]; remove?: string[] };
-	/** Filters the selected extensions' tools: the enabled tools. An array enables exactly these, in order. */
-	tools?: string[] | { remove: string[] };
-	/**
-	 * Filters the enabled tools the model may call (`callers` includes `model`): the tools offered to it. Never widens:
-	 * other tools can still call the ones it leaves out.
-	 * - Unset: every such tool except deferred ones.
-	 * - An array: exactly these, in order, deferred ones too.
-	 * - An object: every such tool except deferred ones and those in `remove`, in registry order, followed by the
-	 *   deferred tools in `add` that are not in `remove`, in `add` order. Names of tools that are not deferred or not
-	 *   registered have no effect in `add`.
-	 */
-	modelTools?: string[] | { remove?: string[]; add?: string[] };
-	/** Rendered after every extension section, as the section `instructions`. */
-	instructions?: string;
-	/** Directory within the environment's file system, passed to `HarnessOptions.env`. */
-	cwd?: string;
-	/**
-	 * Tool rounds one run takes at most (`nycode.live.run.turns`): the round that reaches it runs its tools, then the run ends
-	 * `unanswered` with `turn_limit`. An integer, `1` or more; unset, no limit. Task-owned children and forks inherit it.
-	 */
-	maxTurns?: number;
-	/**
-	 * This conversation's compaction settings over the harness's, field by field: its `modelOverrides` entry, then the
-	 * harness's, then its own fields, then the harness-wide policy. Its `enabled: false` also beats the harness's model
-	 * override. Task-owned children and forks inherit it.
-	 */
-	compaction?: CompactionSettings;
-};
-
-/** A change to `nycode.agent`: a given field replaces the stored one, `null` clears it, `undefined` changes nothing. */
-export type AgentChange = {
-	readonly model?: ModelRef | null;
-	readonly thinkingLevel?: ModelThinkingLevel | null;
-	readonly extensions?:
-		| readonly Extension[]
-		| { readonly add?: readonly Extension[]; readonly remove?: readonly Extension[] }
-		| null;
-	readonly tools?: readonly ToolRegistration[] | { readonly remove: readonly ToolRegistration[] } | null;
-	/** Replaces the stored filter as a whole; tools loaded with `control.addTools` are in its `add`. */
-	readonly modelTools?:
-		| readonly ToolRegistration[]
-		| { readonly remove?: readonly ToolRegistration[]; readonly add?: readonly ToolRegistration[] }
-		| null;
-	readonly instructions?: string | null;
-	readonly cwd?: string | null;
-	/** `configure()` throws a `RangeError` unless it is an integer `1` or more (or `null`). */
-	readonly maxTurns?: number | null;
-	/** Replaces the stored settings as a whole; `configure()` throws a `RangeError` unless every token count is an integer `0` or more. */
-	readonly compaction?: CompactionSettings | null;
-};
-
-/** A conversation's agent resolved against a registry snapshot and the settings. */
-export type Agent<Tool extends ToolRegistration = ToolRegistration> = {
-	readonly model?: ModelRef;
-	readonly thinkingLevel: ModelThinkingLevel;
-	readonly extensions: readonly Extension<Tool>[];
-	/** The tools a request offers, in order: enabled, callable by the model, and selected by `modelTools`. */
-	readonly tools: readonly Tool[];
-	/** The tools nested calls (`executeTool()`) resolve among, in order: enabled and callable by tools. */
-	readonly callable: readonly Tool[];
-	/** Enabled deferred tools the model may call and is not offered yet, in registry order: what `tool_search` loads. */
-	readonly deferred: readonly Tool[];
-	/** Extension sections, then `instructions` when set. */
-	readonly sections: readonly PromptSection<Tool>[];
-	readonly instructions?: string;
-	readonly cwd?: string;
-	/**
-	 * Tool rounds one run takes at most (`nycode.live.run.turns`): the round that reaches it runs its tools, then the run ends
-	 * `unanswered` with `turn_limit`. An integer, `1` or more; unset, no limit. Task-owned children and forks inherit it.
-	 */
-	readonly maxTurns?: number;
-	/** This conversation's compaction settings over the harness's (`AgentState.compaction`). */
-	readonly compaction?: CompactionSettings;
-};
-
-/**
- * Runs inside the creating commit, after the creation hook and the `agent` change. The conversation creation is already
- * a table write, so table reads here throw `ReadAfterWrite`; document access remains available.
- */
-export type ConversationInit = (tx: Tx, conversationId: ConversationId) => void | Promise<void>;
-
-export type ConversationCreateOptions = {
-	readonly ownership: ConversationOwnership;
-	/** Applied in the creating commit after the creation hook's copy, before `init`. */
-	readonly agent?: AgentChange;
-	readonly init?: ConversationInit;
-};
-
-/** Curated nycode-ai request options; absent fields use nycode-ai defaults. */
-export type ConversationStreamOptions = {
-	transport?: Transport;
-	timeoutMs?: number;
-	/** WebSocket connection/open handshake timeout; stream idleness uses `timeoutMs`. */
-	websocketConnectTimeoutMs?: number;
-	/** Custom token budgets for thinking levels on token-based providers. */
-	thinkingBudgets?: ThinkingBudgets;
-	/** Provider/SDK retries inside one request attempt. */
-	maxRetries?: number;
-	maxRetryDelayMs?: number;
-	headers?: Record<string, string>;
-	metadata?: JsonObject;
-	cacheRetention?: CacheRetention;
-	deferred?: boolean | { window?: "15m" | "1h" | "24h" };
-};
-
-/** Durable generation attempt retries; the JSON shape of nycode-ai `RetryPolicy`. */
-export type ConversationRetryPolicy = {
-	enabled: boolean;
-	maxRetries: number;
-	baseDelayMs: number;
-	maxAgentDelayMs?: number;
-};
-
-/** Automatic compaction thresholds (spec §8.7); manual compaction ignores `enabled`. */
-export type CompactionPolicy = {
-	/** Threshold and overflow compaction. */
-	enabled: boolean;
-	/** Room kept free for the answer: generation blocks to compact above `contextWindow - reserveTokens`. */
-	reserveTokens: number;
-	/** Approximate size of the recent context a summary keeps verbatim. */
-	keepRecentTokens: number;
-	/** Background compaction starts `backgroundTokens` below the blocking threshold; `0` disables it. */
-	backgroundTokens: number;
-};
-
-/**
- * Compaction settings of the harness (`HarnessSettings.compaction`) or of one conversation (`AgentState.compaction`).
- * `modelOverrides` is keyed by exact `"provider/modelId"`; each field it sets replaces the general one for that model,
- * so small- and large-window models can share a harness.
- */
-export type CompactionSettings = Partial<CompactionPolicy> & {
-	readonly modelOverrides?: Readonly<Record<string, Partial<CompactionPolicy>>>;
-};
-
-/**
- * How often running progress is committed, and how long it may wait in memory before it is stored. Progress commits are
- * deferred (`CommitPersistence`): watches see each at once, and Storage gets them together, at the run's next phase
- * boundary or after `persistWithinMs`. A host can commit less often, so live answers and tool output appear in larger steps.
- */
-export type ProgressPolicy = {
-	/** Minimum pause between commits of the answer being generated. */
-	partialIntervalMs: number;
-	/** Minimum pause between commits of running tool output; large commits also pause in proportion to their size. */
-	outputIntervalMs: number;
-	/**
-	 * How long these commits, and other deferred commits without their own `withinMs`, may stay in memory before they are
-	 * stored (`CommitPersistence`); a crash loses at most about this much of an answer or of tool output. Default 1,000;
-	 * `Infinity` stores them only at the next commit that reads or writes their document and at close.
-	 */
-	persistWithinMs: number;
-};
-
-/** Why a compaction runs: `compact()`, a threshold in generation preparation, or a context overflow. */
-export type CompactionReason = "manual" | "threshold" | "overflow";
-
-/**
- * `entryId` of a blocking compaction's summary, or the `submissionId` of a conversation-owned compaction's summary
- * write; both absent when nothing was compacted.
- */
-export type CompactionResult = { entryId?: EntryId; submissionId?: SubmissionId };
-
-/** Harness-wide run policy. Read at every resolution and never copied; getters are fine. Synchronous: some readers run on the Session line. */
-export type HarnessSettings = {
-	/** Default extension selection; absent: every installed extension, in install order. */
-	readonly extensions?: readonly Extension[];
-	readonly stream?: ConversationStreamOptions;
-	readonly retry?: Partial<ConversationRetryPolicy>;
-	readonly compaction?: CompactionSettings;
-	readonly progress?: Partial<ProgressPolicy>;
-	readonly toolExecution?: ToolExecutionMode;
-	readonly steeringMode?: QueueMode;
-	readonly followUpMode?: QueueMode;
-	/**
-	 * How long an inactive conversation keeps its last context read in memory, so its next run reads only newer entries.
-	 * Inactive: idle, or with all its live work parked (sleeping, waiting, or holding an outcome). Active conversations
-	 * always keep it; `0` drops it once the conversation is inactive.
-	 */
-	readonly contextRetentionMs?: number;
-	/**
-	 * How long a loaded document that no watch observes stays in memory after its last read or write;
-	 * the next access loads it from Storage. Observed documents always stay. Default ten minutes; `0` drops one right
-	 * after use; `Infinity` keeps them. Anything else that is not a number of milliseconds means the default.
-	 */
-	readonly documentRetentionMs?: number;
-	/**
-	 * What a run that fails (`model_error`, `no_model`, `interrupted`, `restart_limit`, `nothing_to_answer`,
-	 * `turn_limit`) does with the inputs queued behind it: `keep` leaves them queued until the next input or queued write, `continue` starts the
-	 * next run with them, as an answer would, and `withdraw` settles them `unanswered` with reason `run_failed`. Default
-	 * `keep`.
-	 */
-	readonly afterFailedRun?: AfterFailedRun;
-	/**
-	 * How many times in a row a task may be cut off by a crash, eviction, or reset (a close does not count) without
-	 * changing its state before it ends instead of running again: a tool call with an error result, a compaction failed
-	 * into `nycode.live.compactionFailure`, a run with `nycode.live.runFailure` reason `restart_limit`, any other task `faulted`
-	 * with detail `{ reason: "restart_limit" }`. A generation's request or poll the host died during is a failed attempt
-	 * under `retry` first; the limit bounds it only when charging that attempt keeps being cut off. Default 5;
-	 * `Infinity` never ends a task for it.
-	 */
-	readonly restartLimit?: number;
-};
-
-/**
- * What a failed run does with the inputs queued behind it (`HarnessSettings.afterFailedRun`): a run that ends with
- * `model_error`, `no_model`, `interrupted`, `restart_limit`, `nothing_to_answer`, or `turn_limit`.
- */
-export type AfterFailedRun = "keep" | "continue" | "withdraw";
-
-/** Resolved settings: every field over its built-in default, object fields merged. */
-export type Settings = {
-	/** Absent: every installed extension, in install order. */
-	readonly extensions?: readonly Extension[];
-	readonly stream: ConversationStreamOptions;
-	readonly retry: ConversationRetryPolicy;
-	/** Harness-wide policy over the defaults; per-model overrides apply where the model is known. */
-	readonly compaction: CompactionPolicy & Pick<CompactionSettings, "modelOverrides">;
-	readonly progress: ProgressPolicy;
-	readonly toolExecution: ToolExecutionMode;
-	readonly steeringMode: QueueMode;
-	readonly followUpMode: QueueMode;
-	readonly contextRetentionMs: number;
-	readonly documentRetentionMs: number;
-	readonly afterFailedRun: AfterFailedRun;
-	readonly restartLimit: number;
-};
-
 /** What `HarnessOptions.env` builds an environment for. */
 export type EnvTarget = {
 	readonly conversationId: ConversationId;
@@ -1090,151 +769,4 @@ export interface HookApi extends DocumentReader {
 		cursor: Cursor | undefined,
 		context: Context,
 	): Promise<Page<EntryRecord, Cursor>>;
-}
-
-export type HookResult<T> = T | undefined | Promise<T | undefined>;
-
-/** Hooks of the built-in generation task. */
-export interface GenerationHooks {
-	/** Before every request attempt, including recovery; the result is used for that request only. */
-	beforeRequest(
-		request: { readonly messages: readonly Message[] },
-		api: HookApi,
-		context: Context,
-	): HookResult<{ readonly messages: readonly Message[] }>;
-	/**
-	 * After nycode-ai builds the provider request body, before it is sent; the result replaces the body for that request only.
-	 * Runs again whenever nycode-ai rebuilds the body, such as a retry within one attempt. The body is in the provider API's
-	 * own format (`request.model.api`), so a hook checks the API before changing it.
-	 */
-	beforeProviderRequest(
-		request: { readonly model: Model<Api>; readonly payload: unknown },
-		api: HookApi,
-		context: Context,
-	): HookResult<{ readonly payload: unknown }>;
-	/** Every terminal provider message, before classification. */
-	afterResponse(message: AssistantMessage, api: HookApi, context: Context): void | Promise<void>;
-	/**
-	 * A final answer; the first result wins. Kind `continue` appends a user message and continues the run. `tasks` decide
-	 * whether the answer stands (spec suspendable §6): the answer is appended, the run's inputs stay open
-	 * (`LiveRun.yield`), the tasks run as the generation's children, and the first in creation order that completes with
-	 * a `YieldDecision` holding `continue` provides the continuation; without one the run ends with the answer.
-	 */
-	onYield(
-		answer: AssistantMessage,
-		api: HookApi,
-		context: Context,
-	): HookResult<
-		| { readonly kind: "continue"; readonly continue: UserInput }
-		| { readonly kind: "tasks"; readonly tasks: readonly HookTask[] }
-	>;
-	/**
-	 * After every tool of the round is terminal; `results` are the round's result entries in call order. Requested tasks
-	 * of every hook, concatenated in extension order, run as the generation's children before the round ends; one that
-	 * completes with `{ terminate: true }` (`AfterToolsDecision`) ends the run as a round whose calls all asked to
-	 * terminate. A task answers the run otherwise by submitting a steer in its terminal commit.
-	 */
-	afterTools(
-		assistant: EntryId,
-		results: readonly EntryId[],
-		api: HookApi,
-		context: Context,
-	): HookResult<{ readonly tasks: readonly HookTask[] }>;
-	/**
-	 * After a run answered, its answer committed and its inputs settled `done`: a final answer, or a `terminate` round;
-	 * not when an `onYield` continuation is taken, and never after a failure or an abort. The requested tasks of every
-	 * hook are created together as children of the generation, which keeps the run, and the conversation busy, until
-	 * they are terminal; then queued items are placed and the run ends (spec §8.3). A crash before they are created asks
-	 * again; once created, never again for this run.
-	 */
-	afterRun(run: RunSummary, api: HookApi, context: Context): HookResult<{ readonly tasks: readonly HookTask[] }>;
-}
-
-/** How a run ended, for `afterRun` hooks. Read the run's history with `api.entries({ minEntryId: first, maxEntryId: last })`. */
-export type RunSummary = {
-	/** A final answer, or a tool round whose every call asked to `terminate`. */
-	readonly reason: "answer" | "terminate";
-	/**
-	 * The run's first entry (`LiveRun.first`): the first one the boundary that started it placed, for a continue the failed
-	 * run's it continues, otherwise its first tool-calling answer; the answer itself for a run that has none of these.
-	 */
-	readonly first: EntryId;
-	/** The answer, or the terminating round's tool-calling answer, whose results follow it. */
-	readonly answer: EntryId;
-	/** The run's last entry: the answer; for a `terminate` round its newest result, or the reset of its handoff. */
-	readonly last: EntryId;
-};
-
-/** A task a hook (`afterTools`, `onYield`, `afterRun`) asks for, built by `hookTask()`. */
-export type HookTask = { readonly task: AnyTask; readonly input: JsonValue };
-
-/** What an `onYield` task completes with to continue the run instead of letting its answer stand. */
-export type YieldDecision = { readonly continue?: UserInput };
-
-/** What an `afterTools` task completes with to end the run after this round. */
-export type AfterToolsDecision = { readonly terminate?: true };
-
-/** A call as tool hooks see it; `parent` is set for a nested call, one a running tool made through `executeTool()`. */
-export type ToolHookCall = ToolCall & {
-	readonly parent?: { readonly taskId: TaskId; readonly callId: string };
-};
-
-/** What a `beforeTool` hook sleeps for: a deadline, signals, or both. */
-export type GateSleep = { readonly until?: number; readonly signals?: readonly SignalKey<unknown>[] };
-
-/** Hooks of the built-in tool task, for model-issued and nested calls. */
-export interface ToolHooks {
-	/**
-	 * Before intent; `arguments` replace the call's arguments, and the first `block` or `sleep` stops the chain. A throw
-	 * blocks. A `sleep` parks the call before it runs (spec suspendable §5): every wake, and every registry change, runs
-	 * the whole `call` phase again, so a gate reads the key it waited on with `api.readSignal()` and passes, blocks, or
-	 * sleeps on a new key. A sleep that breaks a rule ends the call `invalid_park`.
-	 */
-	beforeTool(
-		call: ToolHookCall,
-		api: HookApi,
-		context: Context,
-	): HookResult<{
-		readonly arguments?: JsonObject;
-		readonly block?: string;
-		readonly sleep?: GateSleep;
-	}>;
-	/**
-	 * Before the result is committed; replaces the result. Runs on every result the tool task writes: an executed
-	 * call's, and the error results the Harness writes itself, told apart by their diagnostic code: a tool that does not
-	 * resolve (`tool_unavailable`), invalid arguments (`invalid_arguments`, with `call.arguments` as the model sent
-	 * them), a block (`blocked`), and, rebuilt from the call's partial output, an interruption (`interrupted`), the
-	 * restart limit (`restart_limit`), and an abort (`aborted`, `abandoned`). Once the task was cut off more than
-	 * `settings.restartLimit` times the hooks no longer run, since they may be what cuts it off, nor in the last attempt
-	 * the scheduler gives an abort handler (restarts at the limit minus one). A result's `structuredOutput` is dropped
-	 * when the Harness wrote it (a nested call a hook turns into a success gets the bounded output as a schema-less tool's
-	 * does), and its `control` applies only to a call that completes (not to an interrupted, cut-off, or aborted one).
-	 * An abort's hooks run inside the abort handler, which cannot be aborted: a slow hook delays `Conversation.abort()`.
-	 */
-	afterTool(
-		call: ToolHookCall,
-		result: ToolExecutionResult,
-		api: HookApi,
-		context: Context,
-	): HookResult<ToolExecutionResult>;
-}
-
-/** Hooks of the built-in compaction task. */
-export interface CompactionHooks {
-	/**
-	 * After range selection, before summarizing; the first decision wins. `entries` are the active entries the summary
-	 * replaces, the head marker first, and `messages` their model context, the summarizer's source; `firstKept` is the
-	 * first entry kept verbatim.
-	 */
-	beforeCompact(
-		compaction: {
-			readonly reason: CompactionReason;
-			readonly entries: readonly EntryRecord[];
-			readonly messages: readonly Message[];
-			readonly firstKept: EntryId;
-			readonly instructions?: string;
-		},
-		api: HookApi,
-		context: Context,
-	): HookResult<{ readonly kind: "decline" } | { readonly kind: "summary"; readonly summary: string }>;
 }

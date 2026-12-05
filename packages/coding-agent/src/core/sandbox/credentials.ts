@@ -18,6 +18,12 @@ export const MAX_SIGV4_BODY_BYTES = 10 * 1024 * 1024; // 10 MiB
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const AWS_PHANTOM_PREFIX = ["AK", "IA", "NYCD"].join("");
+// Payload hashes that sign no body bytes: the proxy keeps them. Other STREAMING-* values sign each chunk with the
+// client's (phantom) key, which the proxy cannot re-sign without re-chunking the body.
+const UNSIGNED_PAYLOAD_HASHES: ReadonlySet<string> = new Set([
+	"UNSIGNED-PAYLOAD",
+	"STREAMING-UNSIGNED-PAYLOAD-TRAILER",
+]);
 const SIGV4_AUTH_RE =
 	/^AWS4-HMAC-SHA256\s+Credential=([^/]+)\/(\d{8})\/([^/]+)\/([^/]+)\/aws4_request,\s*SignedHeaders=([^,]+),\s*Signature=([0-9a-fA-F]+)$/;
 
@@ -74,6 +80,30 @@ export interface RewriteResult {
 	violationKind?: "plaintext-secret" | "sigv4-limit";
 }
 
+interface SigV4Authorization {
+	accessKeyId: string;
+	dateStamp: string;
+	region: string;
+	service: string;
+	signedHeaders: string;
+}
+
+function parseSigV4Authorization(value: string): SigV4Authorization | undefined {
+	const match = SIGV4_AUTH_RE.exec(value);
+	if (!match) return undefined;
+	const [, accessKeyId, dateStamp, region, service, signedHeaders] = match;
+	if (
+		accessKeyId === undefined ||
+		dateStamp === undefined ||
+		region === undefined ||
+		service === undefined ||
+		signedHeaders === undefined
+	) {
+		return undefined;
+	}
+	return { accessKeyId, dateStamp, region, service, signedHeaders };
+}
+
 function sha256Hex(data: Buffer | string): string {
 	return createHash("sha256").update(data).digest("hex");
 }
@@ -87,7 +117,7 @@ function randomBase32(len: number): string {
 	let out = "";
 	for (let i = 0; i < len; i++) {
 		// The alphabet has exactly 32 symbols, so the low 5 bits pick one without modulo bias.
-		out += BASE32_ALPHABET[bytes[i] & 31];
+		out += BASE32_ALPHABET.charAt(bytes.readUInt8(i) & 31);
 	}
 	return out;
 }
@@ -112,21 +142,41 @@ function encodeRfc3986(value: string): string {
 	return encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
-function buildCanonicalUri(pathname: string): string {
+/**
+ * The canonical URI of a request path as sent (already URI-encoded). SigV4 encodes each segment twice, except for
+ * S3, which encodes it once: so S3 gets the segment re-encoded from its decoded form, the others the sent form
+ * encoded again (`%3A` becomes `%253A`, as the AWS SDKs sign it). Outside S3 the path is also normalized first, as
+ * the SDKs do: `.` and empty segments dropped, `..` removes the previous one.
+ */
+function buildCanonicalUri(pathname: string, service: string): string {
 	if (!pathname || pathname === "/") return "/";
-	return pathname
-		.split("/")
-		.map((segment) => {
-			if (!segment) return "";
-			let decoded: string;
-			try {
-				decoded = decodeURIComponent(segment);
-			} catch {
-				decoded = segment;
-			}
-			return encodeRfc3986(decoded);
-		})
-		.join("/");
+	if (service === "s3") {
+		return pathname
+			.split("/")
+			.map((segment) => {
+				try {
+					return encodeRfc3986(decodeURIComponent(segment));
+				} catch {
+					return encodeRfc3986(segment);
+				}
+			})
+			.join("/");
+	}
+	const segments: string[] = [];
+	for (const segment of pathname.split("/")) {
+		if (segment === "" || segment === ".") continue;
+		if (segment === "..") segments.pop();
+		else segments.push(encodeRfc3986(segment));
+	}
+	const trailingSlash = segments.length > 0 && pathname.endsWith("/") ? "/" : "";
+	return `/${segments.join("/")}${trailingSlash}`;
+}
+
+/** A `Date` header value as SigV4's basic ISO 8601 timestamp (`20260101T123456Z`), or undefined. */
+function amzDateFromHttpDate(value: string | undefined): string | undefined {
+	if (value === undefined) return undefined;
+	const time = Date.parse(value);
+	return Number.isNaN(time) ? undefined : new Date(time).toISOString().replace(/[-:]|\.\d{3}/g, "");
 }
 
 function buildCanonicalQueryString(rawQuery: string): string {
@@ -202,11 +252,14 @@ export function computeAwsSigV4Authorization(input: AwsSigV4SignInput): {
 
 	const existingContentHash = lowerHeaders.get("x-amz-content-sha256");
 	const payloadHash =
-		input.payloadHash ?? (existingContentHash === "UNSIGNED-PAYLOAD" ? "UNSIGNED-PAYLOAD" : sha256Hex(input.body));
+		input.payloadHash ??
+		(existingContentHash !== undefined && UNSIGNED_PAYLOAD_HASHES.has(existingContentHash)
+			? existingContentHash
+			: sha256Hex(input.body));
 
 	const canonicalRequest = [
 		input.method.toUpperCase(),
-		buildCanonicalUri(rawPathname),
+		buildCanonicalUri(rawPathname, input.service),
 		buildCanonicalQueryString(rawQuery),
 		canonicalHeaders,
 		signedHeadersStr,
@@ -294,15 +347,16 @@ export class PhantomCredentialStore {
 		injectHosts: string[],
 		sourceName: string,
 	): string | undefined {
-		const parts = rawJwt.trim().split(".");
-		if (parts.length !== 3) return undefined;
-		const header = decodeBase64UrlJson(parts[0]);
-		const payload = decodeBase64UrlJson(parts[1]);
+		const [headerPart, payloadPart, signaturePart, ...extraParts] = rawJwt.trim().split(".");
+		if (headerPart === undefined || payloadPart === undefined || signaturePart === undefined) return undefined;
+		if (extraParts.length > 0) return undefined;
+		const header = decodeBase64UrlJson(headerPart);
+		const payload = decodeBase64UrlJson(payloadPart);
 		if (!header || !payload) return undefined;
 
 		const maskedPayload: Record<string, unknown> = { ...payload };
 		for (const claim of maskClaims ?? []) {
-			if (claim in maskedPayload) {
+			if (Object.hasOwn(maskedPayload, claim)) {
 				maskedPayload[claim] = `nycode_msk_${randomBytes(8).toString("hex")}`;
 			}
 		}
@@ -341,7 +395,7 @@ export class PhantomCredentialStore {
 			let re: RegExp;
 			try {
 				// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- `extract` is a regex by contract from the user's sandbox credentials settings, matched once against one env value
-				re = new RegExp(rule.extract);
+				re = new RegExp(rule.extract, "d");
 			} catch {
 				return { kind: "deny" };
 			}
@@ -351,15 +405,18 @@ export class PhantomCredentialStore {
 					? { kind: "passthrough", value: rawValue }
 					: { kind: "deny" };
 			}
-			const extracted = match[1] !== undefined ? match[1] : match[0];
+			// The group's own span (the `d` flag), not a search for its text: that could land in the match's literal prefix
+			// and leave the secret in the child's value.
+			const span: readonly [number, number] = match.indices?.[1] ?? [match.index, match.index + match[0].length];
+			const [startIdx, endIdx] = span;
+			const extracted = rawValue.slice(startIdx, endIdx);
 			if (!extracted) {
 				return rule.onExtractNoMatch === "passthrough"
 					? { kind: "passthrough", value: rawValue }
 					: { kind: "deny" };
 			}
 			const sentinel = makeSentinel();
-			const startIdx = match[1] !== undefined ? rawValue.indexOf(match[1], match.index) : match.index;
-			const masked = `${rawValue.slice(0, startIdx)}${sentinel}${rawValue.slice(startIdx + extracted.length)}`;
+			const masked = `${rawValue.slice(0, startIdx)}${sentinel}${rawValue.slice(endIdx)}`;
 			this.registerEntry({
 				kind: "plain",
 				sentinel,
@@ -393,17 +450,27 @@ export class PhantomCredentialStore {
 				continue;
 			}
 			const rawValue = hostEnv[rule.name];
-			if (rawValue === undefined || rawValue === "") continue;
+			const tokenVar = rule.sigv4?.sessionTokenEnvVar ?? "AWS_SESSION_TOKEN";
+			// Without both halves of the key pair nothing is re-signed, so none of the AWS values may reach the child: the
+			// secret key or session token alone are real credentials.
+			const dropAwsCredential = (secretName: string) => {
+				delete childEnv[rule.name];
+				delete childEnv[secretName];
+				delete childEnv[tokenVar];
+			};
+			if (rawValue === undefined || rawValue === "") {
+				if (rule.sigv4) dropAwsCredential(rule.sigv4.secretEnvVar);
+				continue;
+			}
 			const sourceKey = `env:${rule.name}`;
 
 			if (rule.sigv4) {
 				const secretName = rule.sigv4.secretEnvVar;
 				const realSecretAccessKey = hostEnv[secretName];
 				if (!realSecretAccessKey) {
-					delete childEnv[rule.name];
+					dropAwsCredential(secretName);
 					continue;
 				}
-				const tokenVar = rule.sigv4.sessionTokenEnvVar ?? "AWS_SESSION_TOKEN";
 				const realSessionToken = hostEnv[tokenVar];
 				const existing = this.entriesBySource.get(sourceKey);
 				if (existing && existing.kind === "aws-sigv4" && existing.realAccessKeyId === rawValue) {
@@ -421,11 +488,11 @@ export class PhantomCredentialStore {
 					realAccessKeyId: rawValue,
 					realSecretAccessKey,
 					phantomSecretAccessKey: phantomSecretKey,
-					realSessionToken,
-					phantomSessionToken,
+					...(realSessionToken === undefined ? {} : { realSessionToken }),
+					...(phantomSessionToken === undefined ? {} : { phantomSessionToken }),
 					injectHosts: [...rule.injectHosts],
-					region: rule.sigv4.region,
-					service: rule.sigv4.service,
+					...(rule.sigv4.region === undefined ? {} : { region: rule.sigv4.region }),
+					...(rule.sigv4.service === undefined ? {} : { service: rule.sigv4.service }),
 					sourceName: sourceKey,
 				});
 				childEnv[rule.name] = phantomAccessKey;
@@ -529,9 +596,9 @@ export class PhantomCredentialStore {
 	private containsAnySentinel(headers: Record<string, string | string[]>, reqPath: string, host: string): boolean {
 		const auth = getHeaderScalar(headers, "authorization");
 		if (auth) {
-			const sigMatch = SIGV4_AUTH_RE.exec(auth);
+			const sigMatch = parseSigV4Authorization(auth);
 			if (sigMatch) {
-				const accessKey = sigMatch[1];
+				const accessKey = sigMatch.accessKeyId;
 				if (
 					this.entries.some(
 						(e) => e.kind === "aws-sigv4" && e.sentinel === accessKey && matchesAnyHost(host, e.injectHosts),
@@ -580,69 +647,8 @@ export class PhantomCredentialStore {
 			return { headers, path: nextPath, injected: false };
 		}
 
-		// 1. AWS SigV4 detection and re-signing
-		const authHeader = getHeaderScalar(headers, "authorization");
-		if (authHeader) {
-			const match = SIGV4_AUTH_RE.exec(authHeader);
-			if (match) {
-				const [, credKey, dateStamp, region, service, signedHeadersRaw] = match;
-				const awsEntry = this.entries.find(
-					(e): e is Extract<PhantomEntry, { kind: "aws-sigv4" }> =>
-						e.kind === "aws-sigv4" && e.sentinel === credKey,
-				);
-				if (awsEntry && matchesAnyHost(params.host, awsEntry.injectHosts)) {
-					if (params.body.byteLength > MAX_SIGV4_BODY_BYTES) {
-						return {
-							headers,
-							path: nextPath,
-							injected: false,
-							blockedReason: `AWS SigV4 request body exceeds ${MAX_SIGV4_BODY_BYTES} byte cap`,
-							violationKind: "sigv4-limit",
-						};
-					}
-					const signedHeaders = signedHeadersRaw
-						.split(";")
-						.map((s) => s.trim().toLowerCase())
-						.filter(Boolean);
-
-					if (awsEntry.realSessionToken) {
-						setHeaderScalar(headers, "x-amz-security-token", awsEntry.realSessionToken);
-						if (!signedHeaders.includes("x-amz-security-token")) signedHeaders.push("x-amz-security-token");
-					}
-
-					const existingContentHash = getHeaderScalar(headers, "x-amz-content-sha256");
-					const payloadHash =
-						existingContentHash === "UNSIGNED-PAYLOAD" ? "UNSIGNED-PAYLOAD" : sha256Hex(params.body);
-					if (existingContentHash !== undefined) {
-						setHeaderScalar(headers, "x-amz-content-sha256", payloadHash);
-					}
-
-					const amzDate = getHeaderScalar(headers, "x-amz-date") ?? `${dateStamp}T000000Z`;
-					const effectiveRegion = awsEntry.region ?? region;
-					const effectiveService = awsEntry.service ?? service;
-
-					const signed = computeAwsSigV4Authorization({
-						method: params.method,
-						path: nextPath,
-						headers,
-						signedHeaders,
-						body: params.body,
-						accessKeyId: awsEntry.realAccessKeyId,
-						secretAccessKey: awsEntry.realSecretAccessKey,
-						amzDate,
-						dateStamp,
-						region: effectiveRegion,
-						service: effectiveService,
-						payloadHash,
-					});
-
-					setHeaderScalar(headers, "authorization", signed.authorization);
-					injected = true;
-				}
-			}
-		}
-
-		// 2. Plain & JWT sentinel replacement in headers and query parameters
+		// 1. Plain & JWT sentinel replacement in headers and query parameters. It runs before SigV4 re-signing, so the
+		// signature covers the values that are sent.
 		const qIdx = nextPath.indexOf("?");
 		const pathnamePart = qIdx >= 0 ? nextPath.slice(0, qIdx) : nextPath;
 		let queryPart = qIdx >= 0 ? nextPath.slice(qIdx + 1) : undefined;
@@ -665,22 +671,83 @@ export class PhantomCredentialStore {
 				}
 			}
 
-			if (queryPart !== undefined) {
-				const encodedSentinel = encodeURIComponent(entry.sentinel);
-				const encodedReal = encodeURIComponent(entry.realSecret);
-				if (queryPart.includes(entry.sentinel)) {
-					injected = true;
-					queryPart = queryPart.replaceAll(entry.sentinel, entry.realSecret);
-				}
-				if (encodedSentinel !== entry.sentinel && queryPart.includes(encodedSentinel)) {
-					injected = true;
-					queryPart = queryPart.replaceAll(encodedSentinel, encodedReal);
-				}
+			// Sentinels are URL-safe, so one search finds them encoded or not; the secret is encoded, or a `&` or `#` in
+			// it would split the query.
+			if (queryPart?.includes(entry.sentinel)) {
+				injected = true;
+				queryPart = queryPart.replaceAll(entry.sentinel, encodeURIComponent(entry.realSecret));
 			}
 		}
 
 		if (queryPart !== undefined) nextPath = `${pathnamePart}?${queryPart}`;
 
-		return { headers, path: nextPath, injected };
+		// 2. AWS SigV4 detection and re-signing
+		const authHeader = getHeaderScalar(headers, "authorization");
+		const match = authHeader === undefined ? undefined : parseSigV4Authorization(authHeader);
+		const awsEntry =
+			match &&
+			this.entries.find(
+				(e): e is Extract<PhantomEntry, { kind: "aws-sigv4" }> =>
+					e.kind === "aws-sigv4" && e.sentinel === match.accessKeyId,
+			);
+		if (!match || !awsEntry || !matchesAnyHost(params.host, awsEntry.injectHosts)) {
+			return { headers, path: nextPath, injected };
+		}
+		const blocked = (reason: string): RewriteResult => ({
+			headers,
+			path: nextPath,
+			injected: false,
+			blockedReason: reason,
+			violationKind: "sigv4-limit",
+		});
+		if (params.body.byteLength > MAX_SIGV4_BODY_BYTES) {
+			return blocked(`AWS SigV4 request body exceeds ${MAX_SIGV4_BODY_BYTES} byte cap`);
+		}
+		const existingContentHash = getHeaderScalar(headers, "x-amz-content-sha256");
+		if (existingContentHash?.startsWith("STREAMING-") && !UNSIGNED_PAYLOAD_HASHES.has(existingContentHash)) {
+			return blocked(`AWS SigV4 chunk-signed payload (${existingContentHash}) cannot be re-signed by the proxy`);
+		}
+
+		const { dateStamp, region, service, signedHeaders: signedHeadersRaw } = match;
+		const signedHeaders = signedHeadersRaw
+			.split(";")
+			.map((s) => s.trim().toLowerCase())
+			.filter(Boolean);
+
+		if (awsEntry.realSessionToken) {
+			setHeaderScalar(headers, "x-amz-security-token", awsEntry.realSessionToken);
+			if (!signedHeaders.includes("x-amz-security-token")) signedHeaders.push("x-amz-security-token");
+		}
+
+		const payloadHash =
+			existingContentHash !== undefined && UNSIGNED_PAYLOAD_HASHES.has(existingContentHash)
+				? existingContentHash
+				: sha256Hex(params.body);
+		if (existingContentHash !== undefined) {
+			setHeaderScalar(headers, "x-amz-content-sha256", payloadHash);
+		}
+
+		// SigV4 takes the request time from x-amz-date, else from Date: the client signed with whichever it sent.
+		const amzDate =
+			getHeaderScalar(headers, "x-amz-date") ??
+			amzDateFromHttpDate(getHeaderScalar(headers, "date")) ??
+			`${dateStamp}T000000Z`;
+		const signed = computeAwsSigV4Authorization({
+			method: params.method,
+			path: nextPath,
+			headers,
+			signedHeaders,
+			body: params.body,
+			accessKeyId: awsEntry.realAccessKeyId,
+			secretAccessKey: awsEntry.realSecretAccessKey,
+			amzDate,
+			dateStamp,
+			region: awsEntry.region ?? region,
+			service: awsEntry.service ?? service,
+			payloadHash,
+		});
+
+		setHeaderScalar(headers, "authorization", signed.authorization);
+		return { headers, path: nextPath, injected: true };
 	}
 }

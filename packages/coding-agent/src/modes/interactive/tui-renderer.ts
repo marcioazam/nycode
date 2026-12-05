@@ -1,18 +1,18 @@
 import type { Terminal, WheelScrollLines } from "@nycode/tui";
 import { ProcessTerminal, type TUI, TuiAltScreen, TuiMainScreen } from "@nycode/tui";
-import { copyToClipboard } from "../../utils/clipboard.ts";
-import { openBrowser } from "../../utils/open-browser.ts";
-import { keyDisplayText } from "./components/keybinding-hints.ts";
-import { theme } from "./theme/theme.ts";
+import { openBrowser } from "../../browser/open-browser.ts";
+import { copyToClipboard } from "../../clipboard/clipboard.ts";
+import { keyDisplayText } from "./components/widgets/keybinding-hints.ts";
+import { theme } from "./theme/instance/theme-instance.ts";
 
 export interface InteractiveTuiOptions {
 	readonly tuiMode: "regular" | "fullscreen";
 	readonly showHardwareCursor: boolean;
 	readonly logDirectory: string;
-	readonly terminal?: Terminal;
-	readonly onRightClickPaste?: () => void;
-	readonly fullscreenCopyOnSelect?: boolean;
-	readonly fullscreenWheelScrollLines?: WheelScrollLines;
+	readonly terminal?: Terminal | undefined;
+	readonly onRightClickPaste?: (() => void) | undefined;
+	readonly fullscreenCopyOnSelect?: boolean | undefined;
+	readonly fullscreenWheelScrollLines?: WheelScrollLines | undefined;
 }
 
 /** Composition root shared by coding-agent presentations. */
@@ -33,8 +33,9 @@ export function createInteractiveTui(options: InteractiveTuiOptions): TuiMainScr
 				return theme.bg("selectedBg", theme.fg("text", label));
 			},
 			openUrl: openBrowser,
-			onRightClickPaste: options.onRightClickPaste,
-			copyOnSelect: options.fullscreenCopyOnSelect,
+			// TuiAltScreen options are optional without `undefined` (exactOptionalPropertyTypes): spread only what is set.
+			...(options.onRightClickPaste === undefined ? {} : { onRightClickPaste: options.onRightClickPaste }),
+			...(options.fullscreenCopyOnSelect === undefined ? {} : { copyOnSelect: options.fullscreenCopyOnSelect }),
 			wheelScrollLines: options.fullscreenWheelScrollLines ?? "auto",
 			copySelection: async (text) => {
 				try {

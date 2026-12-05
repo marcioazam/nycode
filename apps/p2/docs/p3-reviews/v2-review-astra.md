@@ -136,7 +136,7 @@ Factories/staging cannot read a new native handle's `.value`. Registry compositi
 
 ### 13. Major — pinned Durable phases and sealing a reloaded sandbox conflict for delayed tool entry
 
-**Location:** decision log “Code mode in p3 drains its sandbox in close”; design §§13,17,24; `packages/durable/src/harness/tool.ts:115–176,413`; `scheduler.ts:1320–1337`; `apps/p2/plugins/codemode/worker.ts:37–55`. **Design integration gap.**
+**Location:** decision log “Code mode in p3 drains its sandbox in close”; design §§13,17,24; `packages/durable/src/harness/tool-calls/tool.ts:115–176,413`; `scheduler.ts:1320–1337`; `apps/p2/plugins/codemode/worker.ts:37–55`. **Design integration gap.**
 
 Durable pins a tool/registry snapshot for a phase, including its `beforeTool` work. The proposed native reload seals the old sandbox, drains scripts already running, then closes it. A phase can hold the old entry without having started its script yet. “New scripts start on the new sandbox through the registry” is not true for that already-pinned entry.
 

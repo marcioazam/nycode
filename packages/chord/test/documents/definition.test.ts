@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../src/context/index.ts";
 import { arr, hostKind, int, obj, str } from "../../src/contracts/index.ts";
 import { type DocumentDefinition, defineDocument } from "../../src/documents/index.ts";
-import { metered } from "../support.ts";
+import { metered } from "../support/observation.ts";
 
 describe("defineDocument", () => {
 	it("types the value and whether it is keyed", () => {

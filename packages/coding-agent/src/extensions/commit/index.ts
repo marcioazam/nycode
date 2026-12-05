@@ -12,7 +12,7 @@
 import { readFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
-import { resolveToCwd } from "../../core/tools/path-utils.ts";
+import { resolveToCwd } from "../../core/tools/path-resolution.ts";
 import { findConflicts, formatConflicts } from "./conflicts.ts";
 
 /** Tools whose successful result means the session wrote the file at `input.path` (edit_lines: hashline mode). */

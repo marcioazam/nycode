@@ -28,7 +28,7 @@ export class ConnectFrameParser {
 			this.drop(5);
 			const payload = this.peek(len);
 			this.drop(len);
-			frames.push({ flags: header[0], payload });
+			frames.push({ flags: header[0] ?? 0, payload });
 		}
 		return frames;
 	}
@@ -44,6 +44,7 @@ export class ConnectFrameParser {
 		let remaining = n;
 		while (remaining > 0 && this.queue.length > 0) {
 			const head = this.queue[0];
+			if (!head) break;
 			if (head.length <= remaining) {
 				this.queue.shift();
 				remaining -= head.length;

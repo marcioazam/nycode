@@ -27,7 +27,7 @@ import type {
 	ThinkingLevel,
 	Usage,
 } from "@nycode/ai";
-import { ModelRuntime } from "../../../core/model-runtime.ts";
+import { ModelRuntime } from "../../../core/models/model-runtime.ts";
 
 /** The completion backend: model + context -> assistant message. Overridable for tests. */
 export type CompleteFn = (
@@ -154,18 +154,19 @@ export async function completeToolCall(
 	options: CompleteOptions = {},
 ): Promise<{ args: Record<string, unknown> | undefined; text: string; usage: Usage; stopReason: StopReason }> {
 	const context: Context = {
-		systemPrompt: options.system,
+		...(options.system !== undefined ? { systemPrompt: options.system } : {}),
 		messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
 		tools: [{ ...tool, constrainedSampling: { type: "json_schema", strict: "prefer" } }],
 	};
 	// nycode-ai types toolChoice as "auto" | "none", but the Anthropic adapter passes an object
 	// through as tool_choice, which is how a single tool is forced.
 	const toolChoice = { type: "tool", name: tool.name } as unknown as ModelsSimpleStreamOptions["toolChoice"];
-	const streamOptions = {
+	const reasoning = options.reasoning ?? minimalReasoning(model);
+	const streamOptions: ModelsSimpleStreamOptions = {
 		maxTokens: options.maxTokens ?? 1024,
-		signal: options.signal,
-		reasoning: options.reasoning ?? minimalReasoning(model),
-		toolChoice,
+		...(options.signal !== undefined ? { signal: options.signal } : {}),
+		...(reasoning !== undefined ? { reasoning } : {}),
+		...(toolChoice !== undefined ? { toolChoice } : {}),
 	};
 	const message =
 		options.registry && !backendOverridden
@@ -192,13 +193,14 @@ export async function completeText(
 	options: CompleteOptions = {},
 ): Promise<{ text: string; usage: Usage; stopReason: StopReason }> {
 	const context: Context = {
-		systemPrompt: options.system,
+		...(options.system !== undefined ? { systemPrompt: options.system } : {}),
 		messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
 	};
-	const streamOptions = {
+	const reasoning = options.reasoning ?? minimalReasoning(model);
+	const streamOptions: ModelsSimpleStreamOptions = {
 		maxTokens: options.maxTokens ?? 1024,
-		signal: options.signal,
-		reasoning: options.reasoning ?? minimalReasoning(model),
+		...(options.signal !== undefined ? { signal: options.signal } : {}),
+		...(reasoning !== undefined ? { reasoning } : {}),
 	};
 	const message =
 		options.registry && !backendOverridden
@@ -239,10 +241,10 @@ export async function completeInSession(
 	};
 	const streamOptions: ModelsSimpleStreamOptions = {
 		maxTokens: options.maxTokens ?? 1024,
-		signal: options.signal,
-		reasoning: options.reasoning,
-		sessionId: options.sessionId,
-		cacheRetention: options.cacheRetention,
+		...(options.signal !== undefined ? { signal: options.signal } : {}),
+		...(options.reasoning !== undefined ? { reasoning: options.reasoning } : {}),
+		...(options.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
+		...(options.cacheRetention !== undefined ? { cacheRetention: options.cacheRetention } : {}),
 		// The question must not extend the provider's server-side continuation of the session.
 		disableContinuation: true,
 	};

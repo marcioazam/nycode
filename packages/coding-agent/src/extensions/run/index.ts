@@ -5,7 +5,7 @@
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
 import { backgroundShell, backgroundShellAdopt } from "../_shared/seams/background-shell.ts";
 import { announceExternalFinish, announceExternalStart } from "../todo/external.ts";
-import { extractPid, type Instrumented, instrument } from "./detect.ts";
+import { extractPid, type Instrumented, instrument, releaseNonce } from "./detect.ts";
 import { type RunRecord, sharedRegistry, utf8Tail } from "./registry.ts";
 import { RunSection } from "./section.ts";
 import { adoptRunningProcess, registerDetected, startShell } from "./shell.ts";
@@ -36,7 +36,12 @@ export default function run(nycode: ExtensionAPI): void {
 	registerRunTool(nycode, reg);
 	// bash run_in_background starts here: the registry owns the process, the Run section shows it, the finish starts a turn.
 	backgroundShell.set((command, cwd, opts) => {
-		const rec = startShell(reg, { command, cwd, awaited: true, shell: opts?.shell });
+		const rec = startShell(reg, {
+			command,
+			cwd,
+			awaited: true,
+			...(opts?.shell !== undefined ? { shell: opts.shell } : {}),
+		});
 		return { id: rec.id, logPath: rec.logPath ?? "" };
 	});
 	backgroundShellAdopt.set((input) => {
@@ -44,8 +49,8 @@ export default function run(nycode: ExtensionAPI): void {
 			command: input.command,
 			cwd: input.cwd,
 			awaited: true,
-			logPath: input.logPath,
-			existingOutput: input.initialOutput,
+			...(input.logPath !== undefined ? { logPath: input.logPath } : {}),
+			...(input.initialOutput !== undefined ? { existingOutput: input.initialOutput } : {}),
 		});
 		return {
 			id: rec.id,
@@ -116,13 +121,14 @@ export default function run(nycode: ExtensionAPI): void {
 	nycode.on("session_shutdown", (_event, ctx: ExtensionContext) => {
 		offFinish?.();
 		offFinish = undefined;
+		for (const inst of pending.values()) releaseNonce(inst.nonce);
 		pending.clear();
 		section.shutdown(ctx);
 	});
 
 	nycode.on("tool_call", (event, ctx: ExtensionContext) => {
 		if (event.toolName !== "bash") return undefined;
-		const input = event.input as { command?: unknown };
+		const input = event.input;
 		if (typeof input.command !== "string") return undefined;
 		const cwd = ctx.cwd ?? process.cwd();
 		const inst = instrument(input.command, cwd);
@@ -134,7 +140,7 @@ export default function run(nycode: ExtensionAPI): void {
 
 	nycode.on("tool_result", (event) => {
 		if (event.toolName === "subagent") section.sync();
-		if (event.toolName === "run" && (event.input as { action?: unknown }).action === "start" && !event.isError) {
+		if (event.toolName === "run" && event.input.action === "start" && !event.isError) {
 			const id = event.content
 				.map((c) => (c.type === "text" ? /^iniciado (\S+)/.exec(c.text)?.[1] : undefined))
 				.find(Boolean);
@@ -149,17 +155,18 @@ export default function run(nycode: ExtensionAPI): void {
 		let pid: number | undefined;
 		const content = event.content.map((c) => {
 			if (c.type !== "text") return c;
-			const r = extractPid(c.text);
+			const r = extractPid(c.text, inst.nonce);
 			pid ??= r.pid;
 			return { ...c, text: r.text };
 		});
+		releaseNonce(inst.nonce);
 		if (pid !== undefined) {
 			try {
 				registerDetected(reg, {
 					pid,
 					command: inst.display,
 					cwd: inst.cwd,
-					logPath: inst.logPath,
+					...(inst.logPath !== undefined ? { logPath: inst.logPath } : {}),
 					repeatable: inst.trailing,
 				});
 			} catch {

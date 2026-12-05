@@ -21,7 +21,6 @@
  * so each branch sees the values written on its own path.
  */
 
-import { join } from "node:path";
 import type { AgentTool } from "@nycode/agent-core";
 import type { CodemodeJsonSchema, CodemodeTool } from "@nycode/codemode";
 import {
@@ -32,24 +31,21 @@ import {
 } from "@nycode/codemode/declarations";
 import { CODEMODE_SOURCE_GRAMMAR } from "@nycode/codemode/source";
 import { type Static, Type } from "typebox";
-import { getDocsPath } from "../../config.ts";
 import type { ToolDefinition, ToolLoadout, ToolLoadoutChanges, ToolNamespace } from "../../core/extensions/types.ts";
-import type { ModelRegistry } from "../../core/model-registry.ts";
-import { SETTINGS_DEFAULTS } from "../../core/settings-defaults.ts";
-import type { CodemodeMode } from "../../core/settings-manager.ts";
+import type { ModelRegistry } from "../../core/models/model-registry.ts";
+import { SETTINGS_DEFAULTS } from "../../core/settings/settings-defaults.ts";
+import type { CodemodeMode } from "../../core/settings/settings-manager.ts";
 import { type TypeBoxAgentTool, wrapToolDefinition } from "../../core/tools/tool-definition-wrapper.ts";
+import {
+	CODEMODE_DOCS_PATH,
+	CODEMODE_TOOL_NAME,
+	type CodemodeToolDescriptor,
+	getCodemodeCallableTools,
+	toCodemodeDeclaration,
+} from "./execute/declarations.ts";
+import type { CodemodeStoreEntryData } from "./execute/store.ts";
 import { loadCodemodeExecutor } from "./execute.lazy.ts";
 import { codemodeRenderers } from "./renderer.ts";
-
-export const CODEMODE_TOOL_NAME = "codemode";
-
-/** Custom entry type holding one script's `store()` writes: {@link CodemodeStoreEntryData}. */
-export const CODEMODE_STORE_ENTRY_TYPE = "codemode-store";
-
-export interface CodemodeStoreEntryData {
-	set: Record<string, unknown>;
-	delete: string[];
-}
 
 /** The part of the model registry that scripts reach through `models`. */
 export type CodemodeModelRuntime = Pick<
@@ -79,8 +75,6 @@ export interface CodemodeToolOptions {
 	/** Token budget for tool declarations in the description. Default: {@link DEFAULT_CODEMODE_INLINE_BUDGET}. */
 	getInlineBudget?: () => number | undefined;
 }
-
-const TEXT_OUTPUT_SCHEMA: CodemodeJsonSchema = { type: "string" };
 
 export const codemodeSchema = Type.Object({
 	code: Type.String({
@@ -129,9 +123,6 @@ export const codemodeToolSystemPromptContribution = {
 	],
 } as const;
 
-/** The reference for scripts: globals, tool results, `store()`, the `models` API, and limits. */
-export const CODEMODE_DOCS_PATH = join(getDocsPath(), "codemode.md");
-
 const DESCRIPTION_INTRO = `Run JavaScript that calls other tools. The input is raw JavaScript (not JSON, no code fence), run as an async function body in a QuickJS sandbox: top-level \`await\` and \`return\` work. No Node, file system, network, or timers.
 - \`await tools.<name>({ ...args })\` resolves to a string, or an object if the tool's declaration says so, and rejects with an Error on failure. A tool whose declaration returns an object resolves on failure too when it returned that object; check its fields. Calls still running when the script ends are cancelled.
 - Optional first line: \`// @options: {"max_output_tokens": 10000, "timeout_ms": 60000}\``;
@@ -154,28 +145,6 @@ function describeGlobals(models: boolean): string {
 export const DEFAULT_CODEMODE_INLINE_BUDGET = SETTINGS_DEFAULTS.codemode.inlineBudget;
 /** Characters per token when estimating the cost of a tool section. */
 const CHARS_PER_TOKEN = 4;
-
-/**
- * What a script sees of a tool: its description followed by its prompt guidelines, which the system
- * prompt only has for declared tools. Tools without an output schema resolve to their text output.
- */
-export function toCodemodeDeclaration(
-	tool: AgentTool<any>,
-	guidelines: readonly string[] = [],
-): Omit<CodemodeTool, "execute"> {
-	const bullets = guidelines.flatMap((guideline) => (guideline.trim() ? [`- ${guideline.trim()}`] : []));
-	return {
-		name: tool.name,
-		description: bullets.length > 0 ? `${tool.description.trim()}\n\n${bullets.join("\n")}` : tool.description,
-		inputSchema: tool.parameters as CodemodeJsonSchema,
-		outputSchema: (tool.outputSchema as CodemodeJsonSchema | undefined) ?? TEXT_OUTPUT_SCHEMA,
-	};
-}
-
-/** Tools a script may call: every given tool except the codemode tool itself. */
-export function getCodemodeCallableTools(tools: readonly AgentTool<any>[]): AgentTool<any>[] {
-	return tools.filter((tool) => tool.name !== CODEMODE_TOOL_NAME);
-}
 
 export interface CodemodeDescriptionOptions {
 	/** Declare the `models` namespace; only for tools created with model access. */
@@ -226,7 +195,7 @@ function selectCatalog(groups: readonly CatalogGroup[], budget: number | undefin
 	while (active.length > 0) {
 		active = active.filter((queue) => {
 			const next = queue[0];
-			if (next.cost > remaining) return false;
+			if (!next || next.cost > remaining) return false;
 			remaining -= next.cost;
 			shown.add(next.name);
 			queue.shift();
@@ -243,7 +212,7 @@ function selectCatalog(groups: readonly CatalogGroup[], budget: number | undefin
  * late (for example by MCP servers that connect). Tool sections are limited to `inlineBudget`.
  */
 export function createCodemodeDescription(
-	tools: readonly AgentTool<any>[],
+	tools: readonly CodemodeToolDescriptor[],
 	options: CodemodeDescriptionOptions = {},
 ): string {
 	const declarations = getCodemodeCallableTools(tools)
@@ -299,7 +268,11 @@ function describeFields(schema: unknown, root: CodemodeJsonSchema, depth: number
 	if (type !== "object" || typeof properties !== "object" || properties === null) return undefined;
 	const requiredNames = new Set(Array.isArray(required) ? required : []);
 	const fields = Object.entries(properties).map(([name, field]) => {
-		const constValue = (followRef(field, root) as Record<string, unknown> | null)?.const;
+		const resolvedField = followRef(field, root);
+		const constValue =
+			typeof resolvedField === "object" && resolvedField !== null
+				? (resolvedField as Record<string, unknown>).const
+				: undefined;
 		const nested =
 			constValue !== undefined
 				? JSON.stringify(constValue)
@@ -363,7 +336,7 @@ function followRef(schema: unknown, root: CodemodeJsonSchema): unknown {
  * A declared tool's description followed by how scripts call it and what the call resolves to. The
  * arguments are the tool's declared parameters, so they are not repeated.
  */
-function describeScriptCall(tool: AgentTool<any>): string {
+function describeScriptCall(tool: CodemodeToolDescriptor): string {
 	return `${tool.description.trim()}\n\nCodemode: \`tools.${toCodemodeIdentifier(tool.name)}(args)\` resolves to ${describeOutput(tool.name, toCodemodeDeclaration(tool).outputSchema)}.`;
 }
 
@@ -460,7 +433,7 @@ export function createCodemodeToolDefinition(
  * call whatever tools the agent loop provides at execution time.
  */
 export function createCodemodeTool(
-	tools: readonly AgentTool<any>[] = [],
+	tools: readonly CodemodeToolDescriptor[] = [],
 	options: CodemodeToolOptions = {},
 ): TypeBoxAgentTool<typeof codemodeSchema> {
 	const definition = createCodemodeToolDefinition(options);

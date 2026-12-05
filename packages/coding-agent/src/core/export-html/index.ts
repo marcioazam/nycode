@@ -1,29 +1,16 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import type { AgentState } from "@nycode/agent-core";
-import { existsSync, readFileSync, writeFileSync } from "fs";
-import { basename, join } from "path";
 import { APP_NAME, getExportTemplateDir } from "../../config.ts";
+import { normalizePath, resolvePath } from "../../fs/paths.ts";
 import { getResolvedThemeColors, getThemeExportColors } from "../../modes/interactive/theme/theme.ts";
-import { normalizePath, resolvePath } from "../../utils/paths.ts";
 import type { ToolDefinition } from "../extensions/types.ts";
-import type { SessionEntry } from "../session-manager.ts";
-import { SessionManager } from "../session-manager.ts";
+import type { SessionEntry } from "../session/session-manager.ts";
+import { SessionManager } from "../session/session-manager.ts";
+import { loadExportTemplateCss, loadExportTemplateJs } from "./template-assets.ts";
+import type { ToolHtmlRenderer } from "./tool-renderer.ts";
 
-/**
- * Interface for rendering custom tools to HTML.
- * Used by agent-session to pre-render extension tool output.
- */
-export interface ToolHtmlRenderer {
-	/** Render a tool call to HTML. Returns undefined if tool has no custom renderer. */
-	renderCall(toolCallId: string, toolName: string, args: unknown): string | undefined;
-	/** Render a tool result to HTML. Returns collapsed/expanded or undefined if tool has no custom renderer. */
-	renderResult(
-		toolCallId: string,
-		toolName: string,
-		result: Array<{ type: string; text?: string; data?: string; mimeType?: string }>,
-		details: unknown,
-		isError: boolean,
-	): { collapsed?: string; expanded?: string } | undefined;
-}
+export type { ToolHtmlRenderer };
 
 /** Pre-rendered HTML for a custom tool call and result */
 interface RenderedToolHtml {
@@ -33,16 +20,16 @@ interface RenderedToolHtml {
 }
 
 export interface ExportOptions {
-	outputPath?: string;
-	themeName?: string;
+	outputPath?: string | undefined;
+	themeName?: string | undefined;
 	/** Optional tool renderer for custom tools */
-	toolRenderer?: ToolHtmlRenderer;
+	toolRenderer?: ToolHtmlRenderer | undefined;
 }
 
 /** Parse a color string to RGB values. Supports hex (#RRGGBB) and rgb(r,g,b) formats. */
 function parseColor(color: string): { r: number; g: number; b: number } | undefined {
 	const hexMatch = color.match(/^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/);
-	if (hexMatch) {
+	if (hexMatch?.[1] && hexMatch[2] && hexMatch[3]) {
 		return {
 			r: Number.parseInt(hexMatch[1], 16),
 			g: Number.parseInt(hexMatch[2], 16),
@@ -50,7 +37,7 @@ function parseColor(color: string): { r: number; g: number; b: number } | undefi
 		};
 	}
 	const rgbMatch = color.match(/^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/);
-	if (rgbMatch) {
+	if (rgbMatch?.[1] && rgbMatch[2] && rgbMatch[3]) {
 		return {
 			r: Number.parseInt(rgbMatch[1], 10),
 			g: Number.parseInt(rgbMatch[2], 10),
@@ -143,8 +130,8 @@ interface SessionData {
 function generateHtml(sessionData: SessionData, themeName?: string): string {
 	const templateDir = getExportTemplateDir();
 	const template = readFileSync(join(templateDir, "template.html"), "utf-8");
-	const templateCss = readFileSync(join(templateDir, "template.css"), "utf-8");
-	const templateJs = readFileSync(join(templateDir, "template.js"), "utf-8");
+	const templateCss = loadExportTemplateCss(templateDir);
+	const templateJs = loadExportTemplateJs(templateDir);
 	const markedJs = readFileSync(join(templateDir, "vendor", "marked.min.js"), "utf-8");
 	const markedCjkFriendlyJs = readFileSync(join(templateDir, "vendor", "marked-cjk-friendly.min.js"), "utf-8");
 	const hljsJs = readFileSync(join(templateDir, "vendor", "highlight.min.js"), "utf-8");
@@ -223,8 +210,8 @@ function preRenderCustomTools(
 				if (rendered) {
 					renderedTools[msg.toolCallId] = {
 						...existing,
-						resultHtmlCollapsed: rendered.collapsed,
-						resultHtmlExpanded: rendered.expanded,
+						...(rendered.collapsed === undefined ? {} : { resultHtmlCollapsed: rendered.collapsed }),
+						...(rendered.expanded === undefined ? {} : { resultHtmlExpanded: rendered.expanded }),
 					};
 				}
 			}
@@ -265,13 +252,14 @@ export async function exportSessionToHtml(
 		}
 	}
 
+	const tools = state?.tools?.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
 	const sessionData: SessionData = {
 		header: sm.getHeader(),
 		entries,
 		leafId: sm.getLeafId(),
-		systemPrompt: state?.systemPrompt,
-		tools: state?.tools?.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
-		renderedTools,
+		...(state?.systemPrompt === undefined ? {} : { systemPrompt: state.systemPrompt }),
+		...(tools === undefined ? {} : { tools }),
+		...(renderedTools === undefined ? {} : { renderedTools }),
 	};
 
 	const html = generateHtml(sessionData, opts.themeName);
@@ -304,8 +292,6 @@ export async function exportFromFile(inputPath: string, options?: ExportOptions 
 		header: sm.getHeader(),
 		entries: sm.getEntries(),
 		leafId: sm.getLeafId(),
-		systemPrompt: undefined,
-		tools: undefined,
 	};
 
 	const html = generateHtml(sessionData, opts.themeName);

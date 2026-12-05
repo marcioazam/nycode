@@ -1,7 +1,7 @@
 // A subagent started under experimental.subagentV2 with a brief that declares `## Allowed edit surfaces` gets those
 // globs in its env; its edit/write calls outside them are refused here. Inert in every other process.
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { editSurfaces, surfaceRefusal } from "../../core/subagents/surfaces.ts";
+import { editSurfaces, surfaceRefusal } from "../../core/subagent/surfaces.ts";
 
 export function registerSurfaceGuard(nycode: ExtensionAPI): void {
 	const globs = editSurfaces();

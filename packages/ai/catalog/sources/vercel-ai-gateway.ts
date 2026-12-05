@@ -1,4 +1,6 @@
-import type { ClassifierModel, Model, ModelCost, ModelCostRates, ModelCostTier } from "../../src/types.ts";
+import type { ModelCost, ModelCostRates, ModelCostTier } from "../../src/providers/models/model-schema.ts";
+import type { ClassifierModel, Model } from "../../src/types/model-types.ts";
+import { fetchJson } from "./fetch-json.ts";
 
 const AI_GATEWAY_MODELS_URL = "https://ai-gateway.vercel.sh/v1/models";
 const AI_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh";
@@ -89,9 +91,7 @@ export interface AiGatewayCatalog {
 
 /** Fetch tool-capable chat models and evaluation (classifier) models. */
 export async function fetchAiGatewayCatalog(): Promise<AiGatewayCatalog> {
-	const response = await fetch(AI_GATEWAY_MODELS_URL);
-	if (!response.ok) throw new Error(`Vercel AI Gateway API returned ${response.status}`);
-	const data = (await response.json()) as { data?: unknown };
+	const data = await fetchJson<{ data?: unknown }>(AI_GATEWAY_MODELS_URL, "Vercel AI Gateway API");
 	const items = Array.isArray(data.data) ? (data.data as AiGatewayModel[]) : [];
 	const chat: AiGatewayCatalog["chat"] = [];
 	const classifiers: AiGatewayCatalog["classifiers"] = [];

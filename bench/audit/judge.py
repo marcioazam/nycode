@@ -135,7 +135,10 @@ def validate(obj: Any) -> dict[str, Any] | None:
     if not isinstance(obj, dict) or set(obj) != set(FIELDS):
         return None
     ok = (
-        obj["mode"] in TAXONOMY
+        isinstance(
+            obj["mode"], str
+        )  # a list or dict would raise TypeError in the lookup below
+        and obj["mode"] in TAXONOMY
         and isinstance(obj["grader_suspect"], bool)
         and isinstance(obj["grader_reason"], str)
         and isinstance(obj["evidence"], str)

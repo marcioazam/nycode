@@ -1,0 +1,15 @@
+packages/chord/src/node/plugins/build.ts	packages/chord/src/node/plugins/scripts/build.ts
+packages/chord/src/node/plugins/css-modules.ts	packages/chord/src/node/plugins/scripts/css-modules.ts
+packages/chord/src/node/plugins/base-inputs.ts	packages/chord/src/node/plugins/scripts/base-inputs.ts
+packages/chord/src/node/plugins/evaluate.ts	packages/chord/src/node/plugins/scripts/evaluate.ts
+packages/chord/src/node/plugins/stack.ts	packages/chord/src/node/plugins/scripts/stack.ts
+packages/chord/src/node/plugins/discover.ts	packages/chord/src/node/plugins/sources/discover.ts
+packages/chord/src/node/plugins/install.ts	packages/chord/src/node/plugins/sources/install.ts
+packages/chord/src/node/plugins/watcher.ts	packages/chord/src/node/plugins/sources/watcher.ts
+packages/chord/test/node/plugins/build.test.ts	packages/chord/test/node/plugins/scripts/build.test.ts
+packages/chord/test/node/plugins/base-inputs.test.ts	packages/chord/test/node/plugins/scripts/base-inputs.test.ts
+packages/chord/test/node/plugins/evaluate.test.ts	packages/chord/test/node/plugins/scripts/evaluate.test.ts
+packages/chord/test/node/plugins/stack.test.ts	packages/chord/test/node/plugins/scripts/stack.test.ts
+packages/chord/test/node/plugins/discover.test.ts	packages/chord/test/node/plugins/sources/discover.test.ts
+packages/chord/test/node/plugins/install.test.ts	packages/chord/test/node/plugins/sources/install.test.ts
+packages/chord/test/node/plugins/watcher.test.ts	packages/chord/test/node/plugins/sources/watcher.test.ts

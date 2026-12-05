@@ -10,8 +10,8 @@
  */
 
 import type { Api, Model } from "@nycode/ai";
+import { chave, deEnv } from "./model-lock-policy.ts";
 import { findModel } from "./model-lookup.ts";
-import { chave, deEnv } from "./trava.ts";
 
 export interface FastModelContext {
 	model?: Model<Api>;

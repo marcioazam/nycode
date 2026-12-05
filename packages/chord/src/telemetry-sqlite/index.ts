@@ -95,8 +95,8 @@ class Store implements SqliteTelemetry {
 	readonly #timer: ReturnType<typeof setInterval>;
 	#failed = false;
 	#failure: unknown;
-	#writing?: Promise<void>;
-	#closing?: Promise<void>;
+	#writing: Promise<void> | undefined;
+	#closing: Promise<void> | undefined;
 
 	constructor(db: SqliteDatabase, config: StoreConfig) {
 		this.#db = db;

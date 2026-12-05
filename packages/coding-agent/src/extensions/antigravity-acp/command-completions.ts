@@ -1,4 +1,10 @@
-const SUBCOMMANDS = [
+interface SubcommandSpec {
+	readonly name: string;
+	readonly description: string;
+	readonly options?: readonly string[];
+}
+
+const SUBCOMMANDS: readonly SubcommandSpec[] = [
 	{ name: "setup", description: "Install the runtime and sign in" },
 	{ name: "doctor", description: "Inspect runtime, authentication, and sessions", options: ["--verbose"] },
 	{ name: "quota", description: "Show quota and token usage" },
@@ -7,7 +13,7 @@ const SUBCOMMANDS = [
 	{ name: "logout", description: "Clear this Pi profile's Google login and ACP sessions" },
 	{ name: "permissions", description: "Configure permission mode", options: ["default", "auto-edit", "yolo"] },
 	{ name: "tool-activity", description: "Configure tool progress display", options: ["off", "compact", "full"] },
-] as const;
+];
 
 export function completeAntigravityArguments(prefix: string) {
 	const input = prefix.trimStart();
@@ -21,11 +27,12 @@ export function completeAntigravityArguments(prefix: string) {
 	}
 	const match = /^(\S+)\s+([^\s]*)$/u.exec(input);
 	if (!match) return null;
+	const argPrefix = match[2] ?? "";
 	const command = SUBCOMMANDS.find(({ name }) => name === match[1]);
-	if (!command || !("options" in command)) return null;
+	if (!command?.options) return null;
 	// Pi replaces the whole argument prefix, not just the last word.
 	const matches = command.options
-		.filter((option) => option.startsWith(match[2]!))
+		.filter((option) => option.startsWith(argPrefix))
 		.map((option) => ({ value: `${command.name} ${option}`, label: option }));
 	return matches.length ? matches : null;
 }

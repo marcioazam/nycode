@@ -10,10 +10,10 @@ import type { ToolRenderers } from "../../extensions/types.ts";
 import type { ToolName } from "../index.ts";
 import { createShellRenderers } from "./bash.ts";
 import { editRenderers } from "./edit.ts";
-import { findRenderers } from "./find.ts";
-import { grepRenderers } from "./grep.ts";
-import { lsRenderers } from "./ls.ts";
 import { readRenderers } from "./read.ts";
+import { findRenderers } from "./search/find.ts";
+import { grepRenderers } from "./search/grep.ts";
+import { lsRenderers } from "./search/ls.ts";
 import { writeRenderers } from "./write.ts";
 
 export type { ToolRenderers };

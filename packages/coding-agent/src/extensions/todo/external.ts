@@ -32,7 +32,13 @@ export function announceExternalFinish(
 	const seen = announced.get(events) ?? new Set<string>();
 	announced.set(events, seen);
 	if (seen.has(linkId)) return undefined;
-	events.emit(TODO_EXTERNAL_CHANNEL, { op: "finish", linkId, ok, detail, stopped });
+	events.emit(TODO_EXTERNAL_CHANNEL, {
+		op: "finish",
+		linkId,
+		ok,
+		...(detail !== undefined ? { detail } : {}),
+		stopped,
+	});
 	const state = readTodoTurnState(events);
 	if (!state?.takeFinished().some((f) => f.linkId === linkId)) return undefined;
 	seen.add(linkId);

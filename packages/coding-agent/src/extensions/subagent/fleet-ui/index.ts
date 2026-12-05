@@ -9,6 +9,7 @@ import type { FleetSource } from "../fleet/types.ts";
 import { nav } from "../section-nav/nav.ts";
 import type { MainStats, PanelView } from "./panel.ts";
 import { executeAction, PanelController, renderPanel } from "./panel.ts";
+import { editorOwnsFocus } from "./section.ts";
 import { frameSubAgents, summaryLine, tabbed } from "./style/chrome.ts";
 import { hudTheme } from "./style/palette.ts";
 import { openTasksBrowser, openViewer, overlays } from "./viewer.ts";
@@ -18,25 +19,14 @@ const TICK_MS = 250; // spinner pace; idle ticks render once per second (IDLE_EV
 const IDLE_EVERY = 4;
 const CONTEXT_TTL_MS = 1000;
 
-/** Nycode's TUI keeps the focused component private: treat the editor (getText + setText) as the
- * owner; unknown focus counts as the editor so activation keeps working. */
-function editorOwnsFocus(tui: unknown): boolean {
-	const focused = (tui as { focusedComponent?: unknown } | undefined)?.focusedComponent;
-	if (focused == null) return true;
-	const c = focused as { getText?: unknown; setText?: unknown };
-	return typeof c.getText === "function" && typeof c.setText === "function";
-}
-
-/** Custo da sessão: soma de usage.cost.total das mensagens do assistente no ramo atual; indisponível = undefined. */
+/** Session cost: sum of usage.cost.total across assistant messages on the current branch; undefined when unavailable. */
 function branchCost(ctx: ExtensionContext): number | undefined {
 	try {
 		let total = 0;
-		for (const entry of ctx.sessionManager.getBranch() as Array<{
-			type?: string;
-			message?: { role?: string; usage?: { cost?: { total?: number } } };
-		}>) {
-			if (entry.type === "message" && entry.message?.role === "assistant")
+		for (const entry of ctx.sessionManager.getBranch()) {
+			if (entry.type === "message" && entry.message?.role === "assistant") {
 				total += entry.message.usage?.cost?.total ?? 0;
+			}
 		}
 		return total;
 	} catch {
@@ -48,8 +38,12 @@ export function registerFleetUi(
 	nycode: ExtensionAPI,
 	getSource: () => FleetSource | undefined,
 ): { openTasks(ctx: ExtensionCommandContext): Promise<void> } {
-	// Estado do main só para desenhar a raiz do painel; nada aqui comanda o fluxo.
+	// Main-session display state for the panel root row only; nothing here drives execution.
 	const main: { state: MainStats["state"]; since?: number; cost?: number; ctx?: ExtensionContext } = { state: "idle" };
+	const setCost = (cost: number | undefined): void => {
+		if (cost === undefined) delete main.cost;
+		else main.cost = cost;
+	};
 	// getContextUsage() walks the branch: 6.3% of the non-idle samples while animating. Kept for CONTEXT_TTL_MS by the `now` the
 	// panel passes in, and dropped by the events that change the context (message, turn end, compaction, new session).
 	let usage: { at: number; tokens: number | undefined } | undefined;
@@ -70,9 +64,9 @@ export function registerFleetUi(
 		const contextTokens = usage.tokens;
 		return {
 			state: main.state,
-			elapsedMs: main.since === undefined ? undefined : Math.max(0, now - main.since),
-			contextTokens,
-			cost: main.cost,
+			...(main.since !== undefined ? { elapsedMs: Math.max(0, now - main.since) } : {}),
+			...(contextTokens !== undefined ? { contextTokens } : {}),
+			...(main.cost !== undefined ? { cost: main.cost } : {}),
 		};
 	};
 	const controller = new PanelController({ getSource, now: Date.now, getMain });
@@ -88,15 +82,15 @@ export function registerFleetUi(
 	});
 	nycode.on("turn_end", (_event, ctx) => {
 		dropUsage();
-		main.cost = branchCost(ctx);
+		setCost(branchCost(ctx));
 	});
 	nycode.on("message_end", dropUsage);
 	nycode.on("session_compact", dropUsage);
 	nycode.on("agent_settled", (_event, ctx) => {
 		dropUsage();
 		main.state = "idle";
-		main.since = undefined;
-		main.cost = branchCost(ctx);
+		delete main.since;
+		setCost(branchCost(ctx));
 	});
 	let cleanup: (() => void) | undefined;
 
@@ -105,7 +99,7 @@ export function registerFleetUi(
 		cleanup = undefined;
 		main.ctx = ctx;
 		dropUsage();
-		main.cost = branchCost(ctx);
+		setCost(branchCost(ctx));
 		if (!ctx.hasUI || process.env.NYCODE_SUBAGENT) return;
 		let tui: { requestRender(): void } | undefined;
 		let lastView: PanelView | undefined;
@@ -223,6 +217,8 @@ export function registerFleetUi(
 	nycode.on("session_shutdown", () => {
 		cleanup?.();
 		cleanup = undefined;
+		delete main.ctx;
+		dropUsage();
 	});
 
 	return {

@@ -60,7 +60,7 @@ Prompt the user for yes/no confirmation.
 }
 ```
 
-Expected response: `extension_ui_response` with `confirmed: true/false` or `cancelled: true`.
+Expected response: `extension_ui_response` with `confirmed: true/false` or `cancelled: true`. Only the boolean `confirmed: true` approves; any other value is a denial.
 
 ### input
 
@@ -195,6 +195,6 @@ Dismiss any dialog method. The extension receives `undefined` (for select/input/
 
 ## Example
 
-See the checked [RPC extension UI client](../examples/rpc-extension-ui.ts) and its [demo extension](../examples/extensions/rpc-demo.ts).
+See the checked [RPC extension UI client](../examples/rpc-extension-ui.ts) and its [demo extension](../examples/extensions/dialogs/rpc-demo.ts).
 
 The exported request and response unions are defined in [`rpc-types.ts`](https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/src/modes/rpc/rpc-types.ts). See [Extensions](extensions.md#ui-and-modes) for mode-independent extension guidance.

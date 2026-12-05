@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { stripFrontmatter } from "../utils/frontmatter.ts";
-import type { Skill } from "./skills.ts";
+import { stripFrontmatter } from "../text/frontmatter.ts";
+import type { Skill } from "./prompts/skills.ts";
 
 /** A `/skill:<name>` token at the start of the text or after whitespace; the boundary is part of the match. */
 const SKILL_TOKEN = /(^|\s)\/skill:(\S+)/g;

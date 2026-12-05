@@ -26,7 +26,7 @@ Two facts shape almost every answer below:
    design §23 Workers). So a plugin can observe or act inside any session without the session selecting it. This is
    what makes stats, search, memory capture and chat bridges plugins without a central event bus.
 2. **Durable runs only the hooks and wraps of extensions a conversation selects; there is no registry-wide hook or
-   wrapper** (`packages/durable/docs/spec.md:6523`, `harness/agent.ts:217`). A policy that must hold whatever a
+   wrapper** (`packages/durable/docs/spec.md:6523`, `harness/documents/agent.ts:217`). A policy that must hold whatever a
    session selects (Discord lock-down, budgets, approvals, redaction) therefore needs p3 to add "always-on" chains,
    filters and wraps itself. This is the single most important base gap for the owner's "restrictions are plugins".
 
@@ -36,26 +36,26 @@ Two facts shape almost every answer below:
 
 | ID | Piece | Where |
 | --- | --- | --- |
-| X-OBJ | objects, documents, tables, live queries, derives, routines (`self.on`, `self.onLive` + `sleep`), jobs (persisted, `rerun`/`abandon`) | `packages/chord/docs/design.md` §5-§15; `src/jobs/`, `src/store/live-query.ts` |
+| X-OBJ | objects, documents, tables, live queries, derives, routines (`self.on`, `self.onLive` + `sleep`), jobs (persisted, `rerun`/`abandon`) | `packages/chord/docs/design.md` §5-§15; `src/jobs/`, `src/store/queries/live-query.ts` |
 | X-REG | registries, one contribution per contributor, writable contributions, `compose` | design §17; `src/registries/registry.ts` |
 | X-HTTP | `Http` registry: routes (`public`, `page`, `crossSite`), wraps by phase, `sockets`, `relays`, `hosts`, `framers`, `csp`; `bytes` responses with ranges | `src/node/http/router.ts:138`, design §23 HTTP |
-| X-AUTH | `Authenticators` registry (first principal wins) | `src/node/http/authenticate.ts:21` |
+| X-AUTH | `Authenticators` registry (first principal wins) | `src/node/http/request/authenticate.ts:21` |
 | X-SIGNIN | kit `Sessions` (issue/verify/revoke tokens), owner link, owner token file, device pairing, invites, ephemeral login, `defineUsers` | `src/node/app/sessions.ts`, `pairing.ts`, `invite.ts`, `ephemeral.ts`, `users.ts` |
-| X-FILES | `Files` per host: spaces, paths, versions, blobs, live folders (`FilesFolder`), chunked uploads, `copyFiles` | `src/node/app/files.ts`, `uploads.ts`, `files-copy.ts` |
+| X-FILES | `Files` per host: spaces, paths, versions, blobs, live folders (`FilesFolder`), chunked uploads, `copyFiles` | `src/node/app/files/files.ts`, `uploads.ts`, `files-copy.ts` |
 | X-EXPORT | `exportData` / `importData` per host address (store archive plus files) | `src/node/app/app.ts:267-272` |
-| X-SYNC | store outbox and the sync client (upload batches, pull, snapshots, restore from archive) | `src/store/outbox.ts`, `src/sync/client.ts` |
-| X-PLUGINS | plugin roots (app + user), install from git/npm, `applyChanges`, `plugins.state` | `src/node/plugins/install.ts`, `src/node/app/app.ts` (app-level only: no object a plugin can call) |
+| X-SYNC | store outbox and the sync client (upload batches, pull, snapshots, restore from archive) | `src/store/commits/outbox.ts`, `src/sync/client.ts` |
+| X-PLUGINS | plugin roots (app + user), install from git/npm, `applyChanges`, `plugins.state` | `src/node/plugins/sources/install.ts`, `src/node/app/app.ts` (app-level only: no object a plugin can call) |
 | X-WORKERS | a worker starts when something holds an object at its address; idle stop; `workers.state` | `src/node/workers/workers.ts`, design §23 Workers (state is app-level only) |
 | X-PRESENCE | `host.references(Type)` (who looks), `host.activity` | design §19, §3 |
 | X-SURF | page host with `useHold`/`useWatch`/`useRegistry`/`usePageState`; terminal launcher + sandbox + scope (`hold`, `watch`, `optimistic`) | `src/react/`, `src/node/tui/`, `src/tui/`, design §23 Web and TUI |
-| X-I18N | `Themes`, `Translations`, `LocaleChoice` | `src/surfaces/themes.ts`, `src/surfaces/translations.ts` |
+| X-I18N | `Themes`, `Translations`, `LocaleChoice` | `src/surfaces/themes/themes.ts`, `src/surfaces/languages/translations.ts` |
 | X-TEL | telemetry spans and their store | `src/telemetry.ts`, `src/telemetry-sqlite/` |
 | X-REVOKE | per-principal variants, `host.revoke` | design §4, §5 |
 | D-HOOKS | Durable chain hooks: `beforeRequest`, `beforeProviderRequest`, `afterResponse`, `onYield`, `afterTools`, `afterRun` (+ `RunEndTask`), `beforeTool`, `afterTool`, `beforeCompact`; `HookApi.memo` | `packages/durable/src/harness/types.ts` (GenerationHooks, ToolHooks, CompactionHooks); selected extensions only |
 | D-WRAP | `wrapTool`, `wrapSection` | `harness/types.ts` `Wrap`; selected extensions only |
 | D-TASKS | tasks: `sleepUntil`, waits on tasks, background, ownership, `abortTask`, restart limit | `src/types.ts:340-362`, `harness/types.ts` |
 | D-WAKE | `Harness.wake(): { active, at? }`, `onWake` | `harness/types.ts` `Wake`, `HarnessOptions.onWake` |
-| D-OBS | `observeConversation`, `observeTaskGraph`, `observeDoc`, `observeCommits`; `ConversationView`; `nycode.usage` per conversation, `Harness.usage()` | `harness/types.ts`, `src/types.ts:1101-1130`, `harness/usage.ts` |
+| D-OBS | `observeConversation`, `observeTaskGraph`, `observeDoc`, `observeCommits`; `ConversationView`; `nycode.usage` per conversation, `Harness.usage()` | `harness/types.ts`, `src/types.ts:1101-1130`, `harness/documents/usage.ts` |
 | D-CONV | `createConversation({ ownership })`, `fork(at)`, `submit` (`input` with `entry: { kind, data }`, `whenBusy`, `whenIdle: "reject"`; `write`; `continue`), `reset(handoff)`, `compact`, `abort`, `context({ at })`, `inspect()` | `harness/types.ts` |
 | D-AGENT | per-conversation `AgentState`: `extensions`, `tools`, `modelTools`, `instructions`, `cwd`, `maxTurns`, `compaction` | `harness/types.ts` |
 | D-TOOL | `ToolRegistration`: `callers`, `deferred`, `replay`, `structuredOutputSchema`, `executeTool` (nested), `control` (`terminate`, `handoff`, `addTools`), images in results | `harness/types.ts` |
@@ -108,7 +108,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# A. Automations
+## A. Automations
 
 ### U1. Scheduled agent runs and cron reports
 
@@ -185,7 +185,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# B. Stats and observability
+## B. Stats and observability
 
 ### U7. Usage and cost across sessions
 
@@ -251,7 +251,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# C. Memory, knowledge and search
+## C. Memory, knowledge and search
 
 ### U13. Long-term memory across sessions
 
@@ -265,7 +265,7 @@ file of the plugin that serves them"): not base.
   extension), N-FACTS (owner and project to scope reads), N-MODELS (a cheap model for extraction), N-POLICY (Discord
   sessions must not read the owner's private memories: a filter on the section by origin, N-FILTER).
 - **Gap named:** embeddings. nycode-ai has no embedding API; semantic recall needs a provider contract (plugin contract
-  is enough) or full-text ranking (`packages/durable/src/search.ts` `rankDocuments` EXISTS).
+  is enough) or full-text ranking (`packages/durable/src/tool-search/ranking.ts` `rankDocuments` EXISTS).
 
 ### U14. Knowledge base over documents (RAG)
 
@@ -296,7 +296,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# D. Approvals and human in the loop
+## D. Approvals and human in the loop
 
 ### U17. Tool approvals
 
@@ -340,7 +340,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# E. Chat apps and the personal assistant
+## E. Chat apps and the personal assistant
 
 ### U21. Personal assistant over iMessage, WhatsApp, Telegram, Signal (the owner's OpenClaw case)
 
@@ -354,7 +354,7 @@ file of the plugin that serves them"): not base.
   network and posts the answer back to their chat (replies route to where the question came from). Attachments go
   through `Files`.
 - **Needs:** N-SESSIONS (submit into an existing session from the server), D-CONV (`InputEntry` provenance), N-NATIVE
-  + D-OBS (answers, streaming edits from `ConversationView` live parts), N-CHAIN (`afterRun` if hooks are used
+  - D-OBS (answers, streaming edits from `ConversationView` live parts), N-CHAIN (`afterRun` if hooks are used
   instead), X-HTTP + N-ORIGIN + N-INGRESS (webhooks), N-HANDS (iMessage and Signal live on a machine), N-SECRETS,
   X-FILES, N-POLICY (who may text the assistant: the bridge maps phone numbers to users).
 
@@ -404,7 +404,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# F. Home, orchestration, projects
+## F. Home, orchestration, projects
 
 ### U26. Home orchestrator with cards (Armin's walkthrough)
 
@@ -444,7 +444,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# G. Bespoke apps
+## G. Bespoke apps
 
 ### U29. Triage inside Nycode Roam (triagent rebuilt as a plugin)
 
@@ -496,7 +496,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# H. Agent-built UI
+## H. Agent-built UI
 
 ### U33. The agent composes a view (canvas)
 
@@ -543,7 +543,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# I. Coding workflows
+## I. Coding workflows
 
 ### U36. A coding session with review (the coding walkthrough)
 
@@ -583,7 +583,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# J. Machines, sandboxes, browsers, computer use
+## J. Machines, sandboxes, browsers, computer use
 
 ### U40. Connect machines (hands)
 
@@ -641,7 +641,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# K. MCP
+## K. MCP
 
 ### U45. MCP servers as tools
 
@@ -665,7 +665,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# L. Email, calendar, files and drives
+## L. Email, calendar, files and drives
 
 ### U47. Email triage assistant
 
@@ -707,7 +707,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# M. Voice, mobile, multi-device, terminal, notifications
+## M. Voice, mobile, multi-device, terminal, notifications
 
 ### U51. Voice mode
 
@@ -759,7 +759,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# N. Sharing, teams, Radius
+## N. Sharing, teams, Radius
 
 ### U56. Share a session (Cristina's proposal)
 
@@ -827,7 +827,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# O. Plugins: distribution, settings, models
+## O. Plugins: distribution, settings, models
 
 ### U61. Plugin catalog, install, update, rollback
 
@@ -860,7 +860,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# P. Long-running work and the rest
+## P. Long-running work and the rest
 
 ### U64. Long-running jobs (hours)
 
@@ -927,7 +927,7 @@ file of the plugin that serves them"): not base.
 
 ---
 
-# Merged list of base pieces, ranked
+## Merged list of base pieces, ranked
 
 Counted from the **Needs** lines of the 70 use cases above (U30 inherits U29's list and is counted only for what it
 adds). The harness parts (N-TOOLS, N-SECTIONS, N-MODELS, N-ENVS, N-TASKS) are under-counted: every session that runs a
@@ -978,12 +978,12 @@ principal kinds (U56, U68), session creation with an initial transcript (U65).
 
 ---
 
-# The minimal set I propose
+## The minimal set I propose
 
 Three tiers, because "minimal base" and "stable API" are different questions. Base code (restart to change) stays
 vocabulary, as decided ("Reloads first"); the providers are plugins of the required root.
 
-## Tier 1: kit and base code (cannot be plugins)
+### Tier 1: kit and base code (cannot be plugins)
 
 1. **Principal kinds** `server`, `worker`, `user`, `guest`, plus one generic `{ kind: "external"; provider; id; name }`
    for chat-network users, Radius users and other instances (U21-U23, U56, U68). Plugins cannot add kinds (design §4).
@@ -997,35 +997,35 @@ vocabulary, as decided ("Reloads first"); the providers are plugins of the requi
 5. **Page base hooks:** route `(kind, id)` with `navigate`, `Layouts` (one active), `Views` by kind, and delegation of
    the manifest and root-scope service worker to contributions (N-PWA). Everything else on the page is a plugin.
 
-## Tier 2: core contracts in `@p3/app/v1`, served by required-root plugins
+### Tier 2: core contracts in `@p3/app/v1`, served by required-root plugins
 
-6. **Harness parts** (worker): `Tools`, `PromptSections`, `Tasks`, `ModelProviders`, `Environments`, `Input`, as
+1. **Harness parts** (worker): `Tools`, `PromptSections`, `Tasks`, `ModelProviders`, `Environments`, `Input`, as
    discussed; plus **one** `Limits` registry instead of three, whose contribution is
    `{ filter?: { tools?, sections?, models?, environments?, input? }; chain?: HookRegistration[]; wrap?: { tools?,
    sections?, env?, models? } }`, applied to every conversation of the session whatever its selection. This is the
    piece that makes restrictions, budgets, approvals and redaction plugins (N-FILTER, N-CHAIN, N-WRAP: 25 use cases
    together). `HarnessNative` + `chord()` for observers (14).
-7. **Sessions** (one plugin, one owner): `SessionService` + `SessionCatalog` (rows double as the worker's
+2. **Sessions** (one plugin, one owner): `SessionService` + `SessionCatalog` (rows double as the worker's
    `SessionFacts`; `wakeAt` makes it the wake scheduler; `status: "failed"` replaces exposing `workers.state`). Merges
    N-SESSIONS, N-CATALOG, N-FACTS, N-WAKE and the worker-state part of U10. `create` takes `{ key, origin, owner,
    agent, location, open, labels }`; templates are resolved by the caller.
-8. **`Questions`** (22 use cases): asks, approvals, the inbox, login flows, device requests (U44). The inbox, push and
+3. **`Questions`** (22 use cases): asks, approvals, the inbox, login flows, device requests (U44). The inbox, push and
    chat buttons are plugins over it.
-9. **`Policy`**: one provider, default "the owner may do everything", asked by the sessions, sharing and plugin
+4. **`Policy`**: one provider, default "the owner may do everything", asked by the sessions, sharing and plugin
    manager providers at typed operations (create, submit across sessions, share, install, change a lock).
-10. **`Secrets`** and **`Settings`**: one owner each; secrets encrypted and exportable as an opaque blob.
-11. **`PublicOrigin`**: a registry token; Radius and tunnel plugins contribute.
-12. **Page and terminal**: `Renderers` (entry kinds, tools, contracts by form) and `Commands`. Alternative layouts must
+5. **`Secrets`** and **`Settings`**: one owner each; secrets encrypted and exportable as an opaque blob.
+6. **`PublicOrigin`**: a registry token; Radius and tunnel plugins contribute.
+7. **Page and terminal**: `Renderers` (entry kinds, tools, contracts by form) and `Commands`. Alternative layouts must
     honour them, so they are API, not a layout plugin's contract.
 
-## Tier 3: plugin contracts (not base; first plugins define them)
+### Tier 3: plugin contracts (not base; first plugins define them)
 
 Slots, groupings and the composer's extension points (contracts of the default layout and chat plugins); notification
 channels; search providers; canvas `Components`/`DataSources`/`Actions`; templates; hands and their capabilities;
 sandboxes; memory; usage store; MCP manager; triage, Discord, Slack, WhatsApp, voice. A replacement layout either
 serves the same slot contracts or accepts that plugins targeting them do not show.
 
-## Cut or merged
+### Cut or merged
 
 - **A central session event log** (cut): every plugin's worker facet runs in every session, so consumers observe there
   and push to their own server tables (U5, U7, U15, U21).
@@ -1035,7 +1035,7 @@ serves the same slot contracts or accepts that plugins targeting them do not sho
 - **N-HANDS** is a plugin over `Environments`, once environments can be used from the server and carry capabilities
   beyond `ExecutionEnv` (open question 5).
 
-## Cannot be a plugin, and why
+### Cannot be a plugin, and why
 
 | What | Why |
 | --- | --- |
@@ -1051,7 +1051,7 @@ serves the same slot contracts or accepts that plugins targeting them do not sho
 
 ---
 
-# Open questions
+## Open questions
 
 1. **Order of limits.** Contributor order is plugin-name order and "deliberately meaningless" (design §17). Filters
    commute (all must pass), a chain's first `block` wins, but argument rewrites and wraps do not commute. Rule

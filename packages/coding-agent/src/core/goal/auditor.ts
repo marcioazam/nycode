@@ -4,12 +4,12 @@
 // secret reads, and the verdict is the exact last line (<approved/> or <disapproved/>); anything else is no verdict.
 import { Agent, type AgentTool } from "@nycode/agent-core";
 import type { Api, AssistantMessage, Model } from "@nycode/ai";
-import type { ModelRegistry } from "../model-registry.ts";
+import type { ModelRegistry } from "../models/model-registry.ts";
 import { decide } from "../permissions/guard/decide.ts";
-import { createFindTool } from "../tools/find.ts";
-import { createGrepTool } from "../tools/grep.ts";
-import { createLsTool } from "../tools/ls.ts";
-import { createReadTool } from "../tools/read.ts";
+import { createReadTool } from "../tools/read/read.ts";
+import { createFindTool } from "../tools/search/find.ts";
+import { createGrepTool } from "../tools/search/grep.ts";
+import { createLsTool } from "../tools/search/ls.ts";
 
 /** A verdict like the evaluator's. */
 export interface AuditVerdict {
@@ -25,15 +25,20 @@ export interface AuditOptions {
 	condition: string;
 	transcript: string;
 	/** What the verify command reported, when the goal has one. */
-	facts?: string;
-	signal?: AbortSignal;
-	timeoutMs?: number;
-	maxToolCalls?: number;
+	facts?: string | undefined;
+	signal?: AbortSignal | undefined;
+	timeoutMs?: number | undefined;
+	maxToolCalls?: number | undefined;
 }
 
 export const AUDITOR_TIMEOUT_MS = 2 * 60_000;
 export const AUDITOR_MAX_TOOL_CALLS = 8;
-const GUARDED: Readonly<Record<string, string>> = { read: "Read", grep: "Grep" };
+const GUARDED: Readonly<Record<string, "Read" | "Grep" | "Find" | "LS">> = {
+	read: "Read",
+	grep: "Grep",
+	find: "Find",
+	ls: "LS",
+};
 
 const SYSTEM = `You are an independent auditor of a coding agent's goal. Decide whether the goal condition is met by checking the repository yourself with the read-only tools, not by trusting the agent's claims. Be brief. End your reply with one line holding only <approved/> (met) or <disapproved/> (not met); the line before it is your one-sentence reason.`;
 
@@ -44,6 +49,7 @@ export function escapePromptPayload(text: string): string {
 
 /** The auditor's verdict, or undefined when it gave none (timeout, cap, malformed last line, model error). */
 export async function runReadonlyAudit(o: AuditOptions): Promise<AuditVerdict | undefined> {
+	if (o.signal?.aborted) return undefined;
 	const tools = [
 		createReadTool(o.cwd),
 		createGrepTool(o.cwd),
@@ -61,9 +67,15 @@ export async function runReadonlyAudit(o: AuditOptions): Promise<AuditVerdict | 
 			const guarded = GUARDED[toolCall.name];
 			if (!guarded) return undefined;
 			const input = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
+			const guardInput =
+				guarded === "Read"
+					? { file_path: input.path }
+					: guarded === "Find"
+						? { path: input.path, pattern: input.pattern }
+						: { path: input.path };
 			const verdict = decide({
 				tool: guarded,
-				input: guarded === "Read" ? { file_path: input.path } : { path: input.path },
+				input: guardInput,
 				cwd: o.cwd,
 				project: o.cwd,
 				bypass: false,

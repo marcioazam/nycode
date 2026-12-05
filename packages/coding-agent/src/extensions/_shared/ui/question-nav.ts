@@ -72,7 +72,7 @@ export interface SelectState {
 	exit: number;
 	edit?: EditKind;
 }
-export type Effect = { done: Answer } | { edit: EditKind } | "redraw" | undefined;
+export type Effect = { kind: "done"; done: Answer } | { kind: "edit"; edit: EditKind } | { kind: "redraw" } | undefined;
 
 const AGAIN = "Decide whether to ask again or proceed on your own judgment.";
 export const SKIPPED_TEXT = `User skipped this question. ${AGAIN}`;
@@ -112,94 +112,106 @@ function exitKey(data: string, st: { exit: number }): ExitChoice {
 export function selectKey(data: string, st: SelectState, opts: Opt[], multi: boolean, batch?: Batch): Effect {
 	if (st.mode === "help") {
 		st.mode = "select";
-		return "redraw";
+		return { kind: "redraw" };
 	}
 	if (st.mode === "exit") {
 		const r = exitKey(data, st);
-		if (r === "send" || r === "discard") return { done: { answer: "", wasCustom: false, exit: r } };
+		if (r === "send" || r === "discard") return { kind: "done", done: { answer: "", wasCustom: false, exit: r } };
 		if (r === "continue") st.mode = "select";
-		return r ? "redraw" : undefined;
+		return r ? { kind: "redraw" } : undefined;
 	}
 	const last = opts.length - 1;
 	const go = (i: number): Effect => {
+		if (opts.length === 0) return undefined;
 		st.index = i;
-		return "redraw";
+		return { kind: "redraw" };
 	};
 	const toggle = (i: number): Effect => {
 		st.checked[i] = !st.checked[i];
-		return "redraw";
+		return { kind: "redraw" };
 	};
 	const confirm = (): Effect => {
-		if (opts[st.index].isChat)
-			return { done: { answer: multi ? selectedLabels(opts, st.checked) : "", wasCustom: false, chat: true } };
-		if (opts[st.index].isOther) return { edit: "free" };
-		if (multi) return { done: { answer: selectedLabels(opts, st.checked), wasCustom: false } };
-		return { done: { answer: opts[st.index].label, wasCustom: false, index: st.index + 1 } };
+		const current = opts[st.index];
+		if (!current) return undefined;
+		if (current.isChat)
+			return {
+				kind: "done",
+				done: { answer: multi ? selectedLabels(opts, st.checked) : "", wasCustom: false, chat: true },
+			};
+		if (current.isOther) return { kind: "edit", edit: "free" };
+		if (multi) return { kind: "done", done: { answer: selectedLabels(opts, st.checked), wasCustom: false } };
+		return { kind: "done", done: { answer: current.label, wasCustom: false, index: st.index + 1 } };
 	};
-	if (matchesKey(data, "up")) return go(st.index === 0 ? last : st.index - 1);
-	if (matchesKey(data, "down")) return go(st.index === last ? 0 : st.index + 1);
+	if (matchesKey(data, "up")) return go(st.index <= 0 ? last : st.index - 1);
+	if (matchesKey(data, "down")) return go(st.index >= last ? 0 : st.index + 1);
 	if (data === "g" || matchesKey(data, "home")) return go(0);
 	if (data === "G" || matchesKey(data, "end")) return go(last);
 	if (batch && (matchesKey(data, "right") || matchesKey(data, "tab")))
-		return { done: { answer: "", wasCustom: false, nav: "next" } };
+		return { kind: "done", done: { answer: "", wasCustom: false, nav: "next" } };
 	if (batch && batch.current > 0 && (matchesKey(data, "left") || matchesKey(data, "shift+tab")))
-		return { done: { answer: "", wasCustom: false, nav: "prev" } };
+		return { kind: "done", done: { answer: "", wasCustom: false, nav: "prev" } };
 	// A digit picks its option directly: single choice confirms at once (free text opens the editor), multiple toggles.
 	if (/^[1-9]$/.test(data) && Number(data) <= opts.length) {
 		st.index = Number(data) - 1;
-		return multi && !opts[st.index].isOther && !opts[st.index].isChat ? toggle(st.index) : confirm();
+		const picked = opts[st.index];
+		if (!picked) return undefined;
+		return multi && !picked.isOther && !picked.isChat ? toggle(st.index) : confirm();
 	}
 	// The chat and free-text rows are actions, never checkboxes.
 	const checkable = (o: Opt) => !o.isChat && !o.isOther;
-	if (multi && data === " ") return checkable(opts[st.index]) ? toggle(st.index) : undefined;
+	if (multi && data === " ") {
+		const current = opts[st.index];
+		return current && checkable(current) ? toggle(st.index) : undefined;
+	}
 	if (multi && data === "a") {
 		const all = opts.every((o, i) => !checkable(o) || st.checked[i]);
 		st.checked = opts.map((o) => checkable(o) && !all);
-		return "redraw";
+		return { kind: "redraw" };
 	}
 	if (multi && data === "i") {
 		st.checked = opts.map((o, i) => checkable(o) && !st.checked[i]);
-		return "redraw";
+		return { kind: "redraw" };
 	}
 	if (data === "o" || data === "0") {
 		const other = opts.findIndex((o) => o.isOther);
 		if (other < 0) return undefined;
 		st.index = other;
-		return { edit: "free" };
+		return { kind: "edit", edit: "free" };
 	}
-	if (data === "s") return { done: { answer: "", wasCustom: false, skipped: true } };
+	if (data === "s") return { kind: "done", done: { answer: "", wasCustom: false, skipped: true } };
 	if (data === "r") {
 		const rec = opts.findIndex(isRecommended);
 		if (rec < 0) return undefined;
 		st.index = rec;
 		if (multi) {
 			st.checked[rec] = true;
-			return "redraw";
+			return { kind: "redraw" };
 		}
 		return confirm();
 	}
-	if (data === "d") return { edit: "delegate" };
+	if (data === "d") return { kind: "edit", edit: "delegate" };
 	if (data === "n") {
-		if (opts[st.index].isChat || opts[st.index].isOther) return undefined;
+		const current = opts[st.index];
+		if (!current || current.isChat || current.isOther) return undefined;
 		if (multi) st.checked[st.index] = true;
-		return { edit: "note" };
+		return { kind: "edit", edit: "note" };
 	}
 	if (data === "e") {
 		st.expanded = !st.expanded;
-		return "redraw";
+		return { kind: "redraw" };
 	}
 	if (data === "?") {
 		st.mode = "help";
-		return "redraw";
+		return { kind: "redraw" };
 	}
 	if (matchesKey(data, "enter")) return confirm();
 	if (matchesKey(data, "escape")) {
 		if (batch && batch.answered > 0) {
 			st.mode = "exit";
 			st.exit = 0;
-			return "redraw";
+			return { kind: "redraw" };
 		}
-		return { done: null };
+		return { kind: "done", done: null };
 	}
 	return undefined;
 }
@@ -253,7 +265,7 @@ const rule = (width: number, theme: Theme): string => theme.fg("accent", "─".r
 const fitLines = (lines: string[], width: number): string[] => lines.map((l) => truncateToWidth(l, width));
 
 export function helpLines(width: number, theme: Theme): string[] {
-	const left = [
+	const left: ReadonlyArray<readonly [string, string]> = [
 		["1-9", "escolhe (multi: marca)"],
 		["↑↓ g G", "move · primeira · última"],
 		["⏎", "confirma"],
@@ -261,7 +273,7 @@ export function helpLines(width: number, theme: Theme): string[] {
 		["n", "escolhe + nota"],
 		["a / i", "multi: marca todas / inverte"],
 	];
-	const right = [
+	const right: ReadonlyArray<readonly [string, string]> = [
 		["←→ Tab", "pergunta anterior/próxima"],
 		["s", "pula (o agente decide e segue)"],
 		["r", "escolhe a ★ recomendada"],
@@ -269,11 +281,18 @@ export function helpLines(width: number, theme: Theme): string[] {
 		["e", "expande todas as descrições"],
 		["esc", "sai (pergunta se há respostas)"],
 	];
-	const cell = (p: string[]) => ` ${theme.fg("accent", p[0].padEnd(8))}${theme.fg("text", p[1])}`;
+	const cell = ([key, desc]: readonly [string, string]) =>
+		` ${theme.fg("accent", key.padEnd(8))}${theme.fg("text", desc)}`;
 	const leftW = 1 + 8 + Math.max(...left.map((p) => p[1].length));
 	const body =
 		leftW + 1 + 1 + 8 + Math.max(...right.map((p) => p[1].length)) <= width
-			? left.map((p, i) => `${cell(p)}${" ".repeat(leftW - visibleWidth(cell(p)) + 1)}${cell(right[i])}`)
+			? left.map((p, i) => {
+					const rightPair = right[i];
+					const leftCell = cell(p);
+					return rightPair
+						? `${leftCell}${" ".repeat(Math.max(1, leftW - visibleWidth(leftCell) + 1))}${cell(rightPair)}`
+						: leftCell;
+				})
 			: [...left, ...right].map(cell);
 	return fitLines(
 		[
@@ -288,7 +307,7 @@ export function helpLines(width: number, theme: Theme): string[] {
 }
 
 export function exitLines(width: number, theme: Theme, answered: number, total: number, index: number): string[] {
-	const items = [
+	const items: ReadonlyArray<readonly [string, string]> = [
 		[`Enviar as ${answered} respondidas`, "as outras ficam para o agente decidir"],
 		["Descartar tudo", "o agente decide se pergunta de novo"],
 		["Continuar respondendo", ""],
@@ -428,7 +447,7 @@ export async function runBatch(
 ): Promise<{ text: string; details: Record<string, unknown>[] }> {
 	const n = specs.length;
 	const slots: (Out | undefined)[] = [];
-	const label = (i: number) => safeLine(specs[i].header ?? "").slice(0, 12) || `Q${i + 1}`;
+	const label = (i: number) => safeLine(specs[i]?.header ?? "").slice(0, 12) || `Q${i + 1}`;
 	const tabs = (): Tab[] => specs.map((_, i) => ({ label: label(i), status: statusOf(slots[i]?.raw) }));
 	let outcome: "send" | "discard" | "dismiss" | "chat" = "send";
 	let chatAnswer: string | undefined;
@@ -455,11 +474,12 @@ export async function runBatch(
 			}
 			continue;
 		}
+		const initial = slots[i]?.raw;
 		const out = await d.ask(i, {
 			tabs: tabs(),
 			current: i,
 			answered: slots.filter((s) => statusOf(s?.raw) === "done").length,
-			initial: slots[i]?.raw,
+			...(initial !== undefined ? { initial } : {}),
 		});
 		const raw = out.raw;
 		if (raw === null) {
@@ -491,10 +511,10 @@ export async function runBatch(
 			if (statusOf(raw) !== "done" || !raw || raw.skipped || raw.delegated) return undefined;
 			return raw.answer;
 		};
-		const asked = specs.map((s, k) => ({
-			question: s.question,
-			answer: k === i ? (chatAnswer ?? answerOf(k)) : answerOf(k),
-		}));
+		const asked = specs.map((s, k) => {
+			const answer = k === i ? (chatAnswer ?? answerOf(k)) : answerOf(k);
+			return answer !== undefined ? { question: s.question, answer } : { question: s.question };
+		});
 		return {
 			text: chatText(asked),
 			details: specs.map((_, k) => ({ ...(slots[k]?.details ?? d.blank(k)), chat: true })),

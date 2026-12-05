@@ -1,10 +1,15 @@
 // The nycode-images processor behind `createNycodeImages` and the Node entries: one library instance per burst of images, and
 // the policy every processor shares (`encode.ts`) on top of the library's job.
 import { type ImageJob, openImageJob } from "@earendil-works/pi-images";
-import { imageDimensions } from "../../tools/image.ts";
-import { type ImageLimits, type ImageProcessor, type PreparedImage, toBase64 } from "../../tools/image-processor.ts";
-import { encodeToFit, mayReturnAsIs, withinLimits } from "../encode.ts";
-import { exifOrientation } from "../exif.ts";
+import { imageDimensions } from "../../tools/image-input/image-format.ts";
+import {
+	type ImageLimits,
+	type ImageProcessor,
+	type PreparedImage,
+	toBase64,
+} from "../../tools/image-input/image-processor.ts";
+import { encodeToFit, mayReturnAsIs, withinLimits } from "../policy/encode.ts";
+import { exifOrientation } from "../policy/exif.ts";
 
 /**
  * How long a processor keeps its instance after the last image: `idle`, `ms` after it (the next image opens a new

@@ -13,7 +13,7 @@
 import type { Readable, Writable } from "node:stream";
 import { WebSocket } from "ws";
 import type { ColorDepth } from "../../surfaces/index.ts";
-import type { BridgeRequest, SandboxMessage } from "../../tui/bridge.ts";
+import type { BridgeRequest, SandboxMessage } from "../../tui/launcher-link/bridge.ts";
 import type { TuiStart } from "../surfaces/tui.ts";
 import { act, attach, type PromptTerminal, promptLines } from "./actions.ts";
 import { type TerminalCredentials, tokenOf } from "./credentials.ts";

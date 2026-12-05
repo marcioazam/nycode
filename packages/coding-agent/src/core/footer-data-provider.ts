@@ -1,10 +1,10 @@
 import { type ExecFileException, execFile, spawnSync } from "child_process";
 import { existsSync, type FSWatcher, readFileSync, type Stats, statSync, unwatchFile, watchFile } from "fs";
 import { dirname, join, resolve } from "path";
-import { closeWatcher, FS_WATCH_RETRY_DELAY_MS, watchWithErrorHandler } from "../utils/fs-watch.ts";
-import { SAFE_INTERNAL_GIT_CONFIG_ARGS } from "../utils/git.ts";
-import { cleanGitEnv } from "../utils/safe-git.ts";
-import { isWSL } from "../utils/wsl.ts";
+import { isWSL } from "../clipboard/wsl.ts";
+import { closeWatcher, FS_WATCH_RETRY_DELAY_MS, watchWithErrorHandler } from "../fs/fs-watch.ts";
+import { cleanGitEnv, SAFE_INTERNAL_GIT_CONFIG_ARGS } from "../git/hardened-git.ts";
+import { gitCommand } from "../management-http/tools-manager.ts";
 
 export type GitPaths = {
 	repoDir: string;
@@ -63,12 +63,13 @@ const BRANCH_TIMEOUT_MS = 5000;
 
 /** Ask git for the current branch. Returns null on detached HEAD or if git is unavailable. */
 function resolveBranchWithGitSync(repoDir: string): string | null {
-	const result = spawnSync("git", BRANCH_ARGS, {
+	const result = spawnSync(gitCommand(), BRANCH_ARGS, {
 		cwd: repoDir,
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "ignore"],
 		timeout: BRANCH_TIMEOUT_MS,
 		env: cleanGitEnv(),
+		windowsHide: true,
 	});
 	const branch = result.status === 0 ? result.stdout.trim() : "";
 	return branch || null;
@@ -78,13 +79,14 @@ function resolveBranchWithGitSync(repoDir: string): string | null {
 function resolveBranchWithGitAsync(repoDir: string): Promise<string | null> {
 	return new Promise((resolvePromise) => {
 		execFile(
-			"git",
+			gitCommand(),
 			BRANCH_ARGS,
 			{
 				cwd: repoDir,
 				encoding: "utf8",
 				timeout: BRANCH_TIMEOUT_MS,
 				env: cleanGitEnv(),
+				windowsHide: true,
 			},
 			(error: ExecFileException | null, stdout: string) => {
 				if (error) {

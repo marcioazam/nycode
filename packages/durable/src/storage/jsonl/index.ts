@@ -1,7 +1,2 @@
-export {
-	JsonlCorruptionError,
-	JsonlStorage,
-	type JsonlStorageOptions,
-	JsonlStoragePoisonedError,
-	JsonlStorageReadOnlyError,
-} from "./storage.ts";
+export { JsonlCorruptionError, JsonlStoragePoisonedError, JsonlStorageReadOnlyError } from "./errors.ts";
+export { JsonlStorage, type JsonlStorageOptions } from "./storage.ts";

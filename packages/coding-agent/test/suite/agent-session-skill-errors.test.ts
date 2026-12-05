@@ -5,16 +5,16 @@ import { Agent } from "@nycode/agent-core";
 import { fauxAssistantMessage, normalizeContext } from "@nycode/ai";
 import { getModel } from "@nycode/ai/compat";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AgentSession } from "../../src/core/agent-session.ts";
-import { AuthStorage } from "../../src/core/auth-storage.ts";
-import { RequestFingerprintTracker } from "../../src/core/cache-stats.ts";
+import { AgentSession } from "../../src/core/agent-session/agent-session.ts";
+import { AuthStorage } from "../../src/core/auth/auth-storage.ts";
 import type { ExtensionError } from "../../src/core/extensions/types.ts";
-import { SessionManager } from "../../src/core/session-manager.ts";
-import { SettingsManager } from "../../src/core/settings-manager.ts";
-import type { Skill } from "../../src/core/skills.ts";
-import { createSyntheticSourceInfo } from "../../src/core/source-info.ts";
-import { createModelRegistry, getModelRuntime } from "../model-runtime-test-utils.ts";
-import { createTestResourceLoader } from "../utilities.ts";
+import { RequestFingerprintTracker } from "../../src/core/prompt-cache/cache-stats.ts";
+import type { Skill } from "../../src/core/prompts/skills.ts";
+import { createSyntheticSourceInfo } from "../../src/core/resources/source-info.ts";
+import { SessionManager } from "../../src/core/session/session-manager.ts";
+import { SettingsManager } from "../../src/core/settings/settings-manager.ts";
+import { createModelRegistry, getModelRuntime } from "../session-builders/in-memory-model-registry.ts";
+import { createTestResourceLoader } from "../session-builders/session-builders.ts";
 import { createHarness, getMessageText, type Harness } from "./harness.ts";
 
 describe("AgentSession skill expansion failures", () => {

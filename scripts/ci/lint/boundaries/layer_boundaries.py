@@ -3,8 +3,9 @@
 
 Enforces:
 1. Strict acyclic package dependency rules across `packages/*` (`PACKAGE_REQUIRES`).
-2. Core isolation in `packages/coding-agent/src/{core,utils}` (no upward imports into
-   `extensions/*` or `modes/*` outside `extensions/_shared/` and explicit seams).
+2. Core isolation in `packages/coding-agent/src/core` and in the low-level areas beside it
+   (`LOW_LEVEL_AREAS`): no upward imports into `extensions/*` or `modes/*` outside
+   `extensions/_shared/` and explicit seams.
 3. Extension isolation in `packages/coding-agent/src/extensions/<ext>/` (cross-extension
    value imports must be declared in `EXTENSION_REQUIRES`; prefer `extensions/_shared/`).
 4. Pure-core determinism in `packages/schema/src/` (no `eval`, `new Function`, `fetch`,
@@ -52,49 +53,72 @@ CORE_ALLOWED_EXTENSION_SEAMS: frozenset[tuple[str, str]] = frozenset(
     {
         (
             "packages/coding-agent/src/core/permissions/bypass-command.ts",
-            "packages/coding-agent/src/extensions/ui-visual/icons.ts",
+            "packages/coding-agent/src/extensions/transcript-rendering/icons.ts",
         ),
         (
             "packages/coding-agent/src/core/permissions/gate.ts",
-            "packages/coding-agent/src/extensions/hooks/claude-tools.ts",
+            "packages/coding-agent/src/extensions/claude-hooks/claude-tools.ts",
         ),
         (
-            "packages/coding-agent/src/core/radius-mcp.ts",
+            "packages/coding-agent/src/core/providers/radius/radius-mcp.ts",
             "packages/coding-agent/src/extensions/mcp/config.ts",
         ),
     }
 )
 
+# The areas of `packages/coding-agent/src/` below `core`, `extensions` and `modes` (the former
+# `src/utils`). The rule sees only the directories listed here: add a new low-level one.
+LOW_LEVEL_AREAS: frozenset[str] = frozenset(
+    {
+        "async",
+        "browser",
+        "clipboard",
+        "fs",
+        "git",
+        "image",
+        "management-http",
+        "process",
+        "self-update",
+        "syntax-highlight",
+        "terminal",
+        "text",
+    }
+)
+
 EXTENSION_REQUIRES: dict[str, frozenset[str]] = {
-    "auto-resume": frozenset({"ui-visual"}),
-    "claude-compat": frozenset({"subagent", "ui-visual"}),
-    "claude-rules": frozenset({"context-imports"}),
+    "auto-resume": frozenset({"transcript-rendering"}),
+    "claude-compat": frozenset({"subagent", "transcript-rendering"}),
+    "claude-hooks": frozenset({"claude-compat", "env-settings"}),
+    "claude-rules": frozenset({"context-file-imports"}),
+    "claude-skills": frozenset({"claude-commands"}),
     "code-blocks": frozenset({"ui"}),
     "codemode": frozenset({"tool-search"}),
-    "comandos": frozenset({"claude-compat", "dev-commands", "folha", "ui-visual"}),
-    "diagnostico": frozenset({"folha", "ui-visual"}),
-    "effort-sandwich": frozenset({"headless-lean"}),
-    "folha": frozenset({"ui"}),
-    "footer": frozenset({"ui", "ui-visual"}),
-    "goal": frozenset({"hooks", "plan-mode"}),
-    "hooks": frozenset({"claude-compat", "env-settings"}),
-    "hook-msgs": frozenset({"ui", "ui-visual"}),
-    "image-open": frozenset({"ui-visual"}),
-    "mcp": frozenset({"codemode", "run", "tool-search"}),
-    "monitor": frozenset({"run"}),
-    "notify": frozenset({"folha", "todo", "ui"}),
-    "plan-gate": frozenset({"completion-gate", "plan-mode", "ui-visual"}),
-    "plan-mode": frozenset({"goal", "subagent"}),
-    "run": frozenset({"subagent", "todo"}),
-    "skills-compat": frozenset({"commands"}),
-    "status-line": frozenset({"claude-compat", "hooks", "output-styles", "subagent"}),
-    "subagent": frozenset(
-        {"memory", "prefix-cache-1h", "skills-compat", "todo", "ui-visual"}
+    "command-palette": frozenset(
+        {"claude-compat", "dev-commands", "sheet-dialogs", "transcript-rendering"}
     ),
-    "travar-modelos": frozenset({"subagent"}),
-    "ui": frozenset({"claude-compat", "folha", "ui-visual"}),
-    "ui-visual": frozenset({"status-line", "todo", "ui"}),
-    "up-dequeue": frozenset({"ui-visual"}),
+    "diagnostics": frozenset({"sheet-dialogs", "transcript-rendering"}),
+    "effort-sandwich": frozenset({"headless-lean"}),
+    "footer": frozenset({"transcript-rendering", "ui"}),
+    "goal": frozenset({"claude-hooks", "plan-mode"}),
+    "hook-message-view": frozenset({"transcript-rendering", "ui"}),
+    "image-open": frozenset({"transcript-rendering"}),
+    "mcp": frozenset({"codemode", "run", "tool-search"}),
+    "model-lock": frozenset({"subagent"}),
+    "monitor": frozenset({"run"}),
+    "notify": frozenset({"sheet-dialogs", "todo", "ui"}),
+    "plan-gate": frozenset({"completion-gate", "plan-mode", "transcript-rendering"}),
+    "plan-mode": frozenset({"goal", "subagent"}),
+    "queued-messages": frozenset({"transcript-rendering"}),
+    "run": frozenset({"subagent", "todo"}),
+    "sheet-dialogs": frozenset({"ui"}),
+    "status-line": frozenset(
+        {"claude-compat", "claude-hooks", "output-styles", "subagent"}
+    ),
+    "subagent": frozenset(
+        {"claude-skills", "memory", "prefix-cache-1h", "todo", "transcript-rendering"}
+    ),
+    "transcript-rendering": frozenset({"status-line", "todo", "ui"}),
+    "ui": frozenset({"claude-compat", "sheet-dialogs", "transcript-rendering"}),
 }
 
 
@@ -226,9 +250,9 @@ def check_file(root: Path, ts: Path) -> list[str]:
         ):
             src_area = parts[3]
             dst_area = tparts[3]
-            if src_area == "utils" and dst_area in ("extensions", "modes"):
+            if src_area in LOW_LEVEL_AREAS and dst_area in ("extensions", "modes"):
                 errors.append(
-                    f"{rel}: `src/utils/` cannot import upward from `src/{dst_area}/` (`{trel}`)"
+                    f"{rel}: `src/{src_area}/` cannot import upward from `src/{dst_area}/` (`{trel}`)"
                 )
             elif src_area == "core" and dst_area == "extensions":
                 if (

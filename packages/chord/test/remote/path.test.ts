@@ -1,3 +1,5 @@
+// A hold's path: its upstream links in order, retries and failures across them.
+
 import { describe, expect, it } from "vitest";
 import { ChordError } from "../../src/data/index.ts";
 import type { HostLink } from "../../src/remote/host-link.ts";

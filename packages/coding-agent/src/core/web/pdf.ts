@@ -58,7 +58,7 @@ function inflatedStreams(raw: string, bytes: Buffer): string[] {
 				? inflateSync(body, { maxOutputLength: budget }).toString("latin1")
 				: /\/Filter/.test(dict)
 					? ""
-					: body.toString("latin1");
+					: body.subarray(0, budget).toString("latin1");
 			budget -= content.length;
 			if (content) out.push(content);
 		} catch {
@@ -78,7 +78,7 @@ function toUnicodeOf(cmaps: readonly string[]): ToUnicode {
 	};
 	for (const cmap of cmaps) {
 		const space = /begincodespacerange\s*<([0-9A-Fa-f]+)>/.exec(cmap)?.[1];
-		if (space) bytes = Math.max(bytes, space.length / 2);
+		if (space) bytes = Math.max(bytes, Math.floor(space.length / 2));
 		for (const block of cmap.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
 			for (const pair of (block[1] ?? "").matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]*)>/g))
 				set(pair[1] ?? "", utf16(pair[2] ?? ""));
@@ -105,9 +105,11 @@ function toUnicodeOf(cmaps: readonly string[]): ToUnicode {
 
 /** UTF-16BE hex to text. */
 function utf16(hex: string): string {
-	const units: number[] = [];
-	for (let i = 0; i + 4 <= hex.length; i += 4) units.push(Number.parseInt(hex.slice(i, i + 4), 16));
-	return String.fromCharCode(...units);
+	let out = "";
+	for (let i = 0; i + 4 <= hex.length; i += 4) {
+		out += String.fromCharCode(Number.parseInt(hex.slice(i, i + 4), 16));
+	}
+	return out;
 }
 
 /** The destination of a bfrange entry `offset` codes past its start: the last UTF-16 unit is incremented. */

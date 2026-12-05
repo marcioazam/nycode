@@ -15,7 +15,7 @@ type SchemaOmissionReason =
 	| "not_object"
 	| "too_large";
 
-type Projection = { schema: Record<string, unknown> } | { reason: SchemaOmissionReason };
+type Projection = { kind: "ok"; schema: Record<string, unknown> } | { kind: "omitted"; reason: SchemaOmissionReason };
 
 /** Project only representable constraints. Failure omits one whole tool, never
  * silently widens its advertised input schema or prevents other tools loading. */
@@ -26,12 +26,13 @@ export function projectToolSchema(value: unknown): Projection {
 			chars: SCHEMA_LIMIT,
 			ancestors: new WeakSet(),
 		});
-		if ("reason" in projected) return projected;
-		if (projected.schema.type !== "object") return { reason: "not_object" };
-		if (Buffer.byteLength(JSON.stringify(projected.schema), "utf8") > SCHEMA_LIMIT) return { reason: "too_large" };
+		if (projected.kind === "omitted") return projected;
+		if (projected.schema.type !== "object") return { kind: "omitted", reason: "not_object" };
+		if (Buffer.byteLength(JSON.stringify(projected.schema), "utf8") > SCHEMA_LIMIT)
+			return { kind: "omitted", reason: "too_large" };
 		return projected;
 	} catch (error) {
-		return { reason: error instanceof SchemaBudgetExceeded ? "too_large" : "unsupported_keyword" };
+		return { kind: "omitted", reason: error instanceof SchemaBudgetExceeded ? "too_large" : "unsupported_keyword" };
 	}
 }
 
@@ -117,11 +118,11 @@ function plainEntries(value: object, budget: ProjectionBudget): Array<[string, u
 }
 
 function sanitizeSchema(value: unknown, depth: number, budget: ProjectionBudget): Projection {
-	if (depth > MAX_SCHEMA_DEPTH) return { reason: "too_deep" };
-	if (!value || typeof value !== "object") return { reason: "invalid_keyword_value" };
-	if (types.isProxy(value)) return { reason: "unsupported_keyword" };
-	if (Array.isArray(value)) return { reason: "invalid_keyword_value" };
-	if (budget.ancestors.has(value)) return { reason: "cyclic_schema" };
+	if (depth > MAX_SCHEMA_DEPTH) return { kind: "omitted", reason: "too_deep" };
+	if (!value || typeof value !== "object") return { kind: "omitted", reason: "invalid_keyword_value" };
+	if (types.isProxy(value)) return { kind: "omitted", reason: "unsupported_keyword" };
+	if (Array.isArray(value)) return { kind: "omitted", reason: "invalid_keyword_value" };
+	if (budget.ancestors.has(value)) return { kind: "omitted", reason: "cyclic_schema" };
 	spend(budget, 1, 2);
 	budget.ancestors.add(value);
 	try {
@@ -133,13 +134,13 @@ function sanitizeSchema(value: unknown, depth: number, budget: ProjectionBudget)
 
 function sanitizeNode(value: object, depth: number, budget: ProjectionBudget): Projection {
 	const entries = plainEntries(value, budget);
-	if (!entries) return { reason: "unsupported_keyword" };
+	if (!entries) return { kind: "omitted", reason: "unsupported_keyword" };
 	const output: Record<string, unknown> = {};
 	for (const [key, candidate] of entries) {
 		if (key.startsWith("~")) {
-			if (!HIDDEN_KEYS.has(key)) return { reason: "unsupported_keyword" };
+			if (!HIDDEN_KEYS.has(key)) return { kind: "omitted", reason: "unsupported_keyword" };
 			if (key === "~kind" && !(typeof candidate === "string" && KNOWN_KINDS.has(candidate))) {
-				return { reason: "unsupported_keyword" };
+				return { kind: "omitted", reason: "unsupported_keyword" };
 			}
 			continue;
 		}
@@ -155,19 +156,19 @@ function sanitizeNode(value: object, depth: number, budget: ProjectionBudget): P
 			continue;
 		}
 		if (key === "properties") {
-			if (types.isProxy(candidate)) return { reason: "unsupported_keyword" };
+			if (types.isProxy(candidate)) return { kind: "omitted", reason: "unsupported_keyword" };
 			if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
-				return { reason: "invalid_keyword_value" };
+				return { kind: "omitted", reason: "invalid_keyword_value" };
 			}
 			const propertyEntries = plainEntries(candidate, budget);
-			if (!propertyEntries) return { reason: "invalid_keyword_value" };
+			if (!propertyEntries) return { kind: "omitted", reason: "invalid_keyword_value" };
 			spend(budget, 0, key.length + 5);
 			const properties: Record<string, unknown> = {};
 			for (const [name, schema] of propertyEntries) {
-				if (name === "__proto__") return { reason: "unsafe_property_name" };
+				if (name === "__proto__") return { kind: "omitted", reason: "unsafe_property_name" };
 				spend(budget, 0, name.length + 3);
 				const sanitized = sanitizeSchema(schema, depth + 1, budget);
-				if ("reason" in sanitized) return sanitized;
+				if (sanitized.kind === "omitted") return sanitized;
 				properties[name] = sanitized.schema;
 			}
 			output.properties = properties;
@@ -176,19 +177,19 @@ function sanitizeNode(value: object, depth: number, budget: ProjectionBudget): P
 		if (key === "items" || (key === "additionalProperties" && typeof candidate !== "boolean")) {
 			spend(budget, 0, key.length + 3);
 			const sanitized = sanitizeSchema(candidate, depth + 1, budget);
-			if ("reason" in sanitized) return sanitized;
+			if (sanitized.kind === "omitted") return sanitized;
 			output[key] = sanitized.schema;
 			continue;
 		}
 		if (key === "anyOf" || key === "oneOf" || key === "allOf") {
 			const members = snapshotArray(candidate, budget);
-			if (typeof members === "string") return { reason: members };
-			if (members.length === 0) return { reason: "invalid_keyword_value" };
+			if (typeof members === "string") return { kind: "omitted", reason: members };
+			if (members.length === 0) return { kind: "omitted", reason: "invalid_keyword_value" };
 			spend(budget, 0, key.length + 5);
 			const variants: Record<string, unknown>[] = [];
 			for (const item of members) {
 				const sanitized = sanitizeSchema(item, depth + 1, budget);
-				if ("reason" in sanitized) return sanitized;
+				if (sanitized.kind === "omitted") return sanitized;
 				variants.push(sanitized.schema);
 			}
 			output[key] = variants;
@@ -201,7 +202,7 @@ function sanitizeNode(value: object, depth: number, budget: ProjectionBudget): P
 			(key === "type" && typeof candidate === "object" && candidate !== null)
 		) {
 			const snapshot = snapshotArray(candidate, budget);
-			if (typeof snapshot === "string") return { reason: snapshot };
+			if (typeof snapshot === "string") return { kind: "omitted", reason: snapshot };
 			list = snapshot;
 		}
 		let valid: boolean;
@@ -220,8 +221,8 @@ function sanitizeNode(value: object, depth: number, budget: ProjectionBudget): P
 					list.every((item) => typeof item === "string" && JSON_TYPES.has(item)));
 		} else if (key === "enum") valid = list !== undefined && list.length > 0 && list.every(jsonScalar);
 		else if (key === "required") valid = list?.every((item) => typeof item === "string") === true;
-		else return { reason: "unsupported_keyword" };
-		if (!valid) return { reason: "invalid_keyword_value" };
+		else return { kind: "omitted", reason: "unsupported_keyword" };
+		if (!valid) return { kind: "omitted", reason: "invalid_keyword_value" };
 		const scalars = (list ?? [candidate]) as Array<null | string | number | boolean>;
 		let chars = key.length + 3;
 		for (const item of scalars) chars += scalarChars(item);
@@ -235,7 +236,7 @@ function sanitizeNode(value: object, depth: number, budget: ProjectionBudget): P
 	}
 	// Never infer a type: beside const/enum/combinators that could contradict
 	// a valid typeless schema. Empty nested schemas legitimately allow anything.
-	return { schema: output };
+	return { kind: "ok", schema: output };
 }
 
 function jsonScalar(value: unknown): value is null | string | number | boolean {

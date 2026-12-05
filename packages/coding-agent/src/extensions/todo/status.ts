@@ -7,11 +7,19 @@ import { wrapSystemReminder } from "../_shared/util/system-reminder.ts";
 
 export type { TodoStatus };
 
-const STATUSES: readonly string[] = ["pending", "in_progress", "completed", "failed", "blocked", "cancelled"];
+function isTodoStatus(raw: unknown): raw is TodoStatus {
+	return (
+		raw === "pending" ||
+		raw === "in_progress" ||
+		raw === "completed" ||
+		raw === "failed" ||
+		raw === "blocked" ||
+		raw === "cancelled"
+	);
+}
 
 /** Persisted or event status to a known one; anything else (legacy, corrupt) is pending. */
-export const toStatus = (raw: unknown): TodoStatus =>
-	STATUSES.includes(raw as string) ? (raw as TodoStatus) : "pending";
+export const toStatus = (raw: unknown): TodoStatus => (isTodoStatus(raw) ? raw : "pending");
 
 export const isOpen = (status: string): boolean => status === "pending" || status === "in_progress";
 export const isDeferred = (status: string): boolean => status === "blocked";

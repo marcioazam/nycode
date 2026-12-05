@@ -27,7 +27,7 @@ The runtime example shows how to build a recreate function that closes over proc
 
 ```bash
 cd packages/coding-agent
-node examples/sdk/01-minimal.ts
+node examples/sdk/01-session-inputs/01-minimal.ts
 ```
 
 ## Quick Reference

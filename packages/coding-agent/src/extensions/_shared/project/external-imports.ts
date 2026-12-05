@@ -55,7 +55,8 @@ function readStore(storePath: string): Record<string, unknown> {
  * Only a boolean counts: anything else in the file reads as unasked, so a corrupt
  * entry re-asks rather than silently allowing or silently refusing forever. */
 export function externalImportDecision(root: string, storePath: string = externalImportStorePath()): boolean | null {
-	const value = readStore(storePath)[root];
+	const store = readStore(storePath);
+	const value = Object.hasOwn(store, root) ? store[root] : undefined;
 	return typeof value === "boolean" ? value : null;
 }
 

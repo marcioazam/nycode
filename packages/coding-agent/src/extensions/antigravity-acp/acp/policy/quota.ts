@@ -8,22 +8,56 @@ const NOTICE = new RegExp(
 	"u",
 );
 
+function validIso(timestamp: number): string | undefined {
+	if (!Number.isFinite(timestamp)) return undefined;
+	const date = new Date(timestamp);
+	return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+function validCalendarIso(
+	year: number,
+	monthIndex: number,
+	day: number,
+	hours: number,
+	minutes: number,
+): string | undefined {
+	const timestamp = Date.UTC(year, monthIndex, day, hours, minutes);
+	if (!Number.isFinite(timestamp)) return undefined;
+	const date = new Date(timestamp);
+	if (
+		Number.isNaN(date.getTime()) ||
+		date.getUTCFullYear() !== year ||
+		date.getUTCMonth() !== monthIndex ||
+		date.getUTCDate() !== day ||
+		date.getUTCHours() !== hours ||
+		date.getUTCMinutes() !== minutes
+	) {
+		return undefined;
+	}
+	return date.toISOString();
+}
+
 export function quotaExhaustion(text: string, now = Date.now()): { resetAt?: string } | undefined {
 	const match = NOTICE.exec(text.trim());
 	if (!match) return undefined;
 	const [, relative, month, day, year, hours, minutes] = match;
 	if (relative) {
 		let ms = 0;
-		for (const [, count, unit] of relative.matchAll(/(\d+) (day|hour|minute|second)/gu))
-			ms += Number(count) * UNIT_MS[unit!]!;
-		return { resetAt: new Date(now + ms).toISOString() };
+		for (const [, count, unit] of relative.matchAll(/(\d+) (day|hour|minute|second)/gu)) {
+			const unitMs = unit !== undefined ? UNIT_MS[unit] : undefined;
+			if (unitMs !== undefined) ms += Number(count) * unitMs;
+		}
+		const resetAt = validIso(now + ms);
+		return resetAt ? { resetAt } : {};
 	}
-	if (month)
-		return {
-			resetAt: new Date(
-				Date.UTC(Number(year), MONTHS.indexOf(month), Number(day), Number(hours), Number(minutes)),
-			).toISOString(),
-		};
+	if (month) {
+		const monthIndex = MONTHS.indexOf(month);
+		const resetAt =
+			monthIndex >= 0
+				? validCalendarIso(Number(year), monthIndex, Number(day), Number(hours), Number(minutes))
+				: undefined;
+		return resetAt ? { resetAt } : {};
+	}
 	return {};
 }
 
@@ -86,7 +120,8 @@ export class ResourceExhaustionTracker {
 		if (retry[1]) {
 			this.nextDelayMs = 0;
 			for (const [, count, unit] of retry[1].matchAll(/(\d+(?:\.\d+)?)(h|ms|m|s|us|µs|ns)/gu)) {
-				this.nextDelayMs += Number(count) * DURATION_MS[unit!]!;
+				const unitMs = unit !== undefined ? DURATION_MS[unit] : undefined;
+				if (unitMs !== undefined) this.nextDelayMs += Number(count) * unitMs;
 			}
 		}
 		const delayMs = this.nextDelayMs ?? RESOURCE_EXHAUSTED_UNKNOWN_DELAY_MS;

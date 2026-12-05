@@ -1,0 +1,21 @@
+# L01A batch models: packages/coding-agent/src/core layout (move only)
+packages/coding-agent/src/core/model-config.ts	packages/coding-agent/src/core/models/model-config.ts
+packages/coding-agent/src/core/model-registry.ts	packages/coding-agent/src/core/models/model-registry.ts
+packages/coding-agent/src/core/model-resolver.ts	packages/coding-agent/src/core/models/model-resolver.ts
+packages/coding-agent/src/core/model-runtime.ts	packages/coding-agent/src/core/models/model-runtime.ts
+packages/coding-agent/src/core/models-store.ts	packages/coding-agent/src/core/models/models-store.ts
+packages/coding-agent/src/core/virtual-models.ts	packages/coding-agent/src/core/models/virtual-models.ts
+packages/coding-agent/src/core/defaults.ts	packages/coding-agent/src/core/models/thinking-levels.ts
+packages/coding-agent/src/core/provider-composer.ts	packages/coding-agent/src/core/providers/provider-composer.ts
+packages/coding-agent/src/core/provider-matching.ts	packages/coding-agent/src/core/providers/provider-matching.ts
+packages/coding-agent/src/core/preferred-providers.ts	packages/coding-agent/src/core/providers/preferred-providers.ts
+packages/coding-agent/src/core/remote-catalog-provider.ts	packages/coding-agent/src/core/providers/remote-catalog-provider.ts
+packages/coding-agent/src/core/nycode-ai-schemas.ts	packages/coding-agent/src/core/providers/nycode-ai-schemas.ts
+packages/coding-agent/src/core/client-identity.ts	packages/coding-agent/src/core/providers/client-identity.ts
+packages/coding-agent/src/core/radius.ts	packages/coding-agent/src/core/providers/radius/radius.ts
+packages/coding-agent/src/core/radius-mcp.ts	packages/coding-agent/src/core/providers/radius/radius-mcp.ts
+packages/coding-agent/src/core/auth-storage.ts	packages/coding-agent/src/core/auth/auth-storage.ts
+packages/coding-agent/src/core/auth-guidance.ts	packages/coding-agent/src/core/auth/auth-guidance.ts
+packages/coding-agent/src/core/runtime-credentials.ts	packages/coding-agent/src/core/auth/runtime-credentials.ts
+packages/coding-agent/src/core/credential-pin.ts	packages/coding-agent/src/core/auth/credential-pin.ts
+packages/coding-agent/src/core/resolve-config-value.ts	packages/coding-agent/src/core/auth/resolve-config-value.ts

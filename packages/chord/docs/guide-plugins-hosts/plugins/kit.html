@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The App Kit · Hosts and Plugins: a tutorial for Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="base.html">&larr; Base Code and Plugins</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../hosts/telemetry.html">Seeing a Request Across Hosts &rarr;</a></nav>
+<section class="chapter" id="kit"><header class="opener"><div class="numeral">X</div><h2>The App Kit</h2><p class="lede">startServer and startWorker: the hosts, stores, sign-in, files and plugin roots every app needs, so an app is its API, its plugins and a start script.</p></header>
+<p class="dropcap">The chapters so far wired an app by hand: a store, a host, <code>createHttp</code>, <code>createWorkers</code>, <code>createPlugins</code>, an
+authenticator, a worker entry connecting to its parent. Every app needs the same wiring, and most of it has one right
+answer. The <strong>app kit</strong> (<code>chord/app</code>) is that answer, opinionated on purpose: one data directory layout, one way
+to sign in, one place for files.</p>
+<h3 id="a-whole-app">A whole app</h3>
+<p>The notes app of example 53 is four files of base code and two plugins:</p>
+<pre><code><span class="tk-c">// start.ts</span>
+<span class="tk-k">const</span> app = <span class="tk-k">await</span> <span class="tk-f">startServer</span>&lt;<span class="tk-t">NotesPrincipal</span>&gt;({
+	name: <span class="tk-s">"notes"</span>,                                  <span class="tk-c">// the data directory: ~/.notes unless dataDir says otherwise</span>
+	root: <span class="tk-s">"./plugins"</span>,                              <span class="tk-c">// the app's own plugins: a required root</span>
+	api: { name: <span class="tk-s">"@notes/app"</span>, versions: [<span class="tk-s">"v1"</span>], modules: { <span class="tk-s">"@notes/app/v1"</span>: v1, <span class="tk-s">"@notes/app/v1/server"</span>: v1server } },
+	kinds: { server: { platform: <span class="tk-s">"node"</span> }, worker: { platform: <span class="tk-s">"node"</span> } },
+	principal: {
+		server: { kind: <span class="tk-s">"server"</span> },
+		worker: (address) =&gt; ({ kind: <span class="tk-s">"worker"</span>, project: address.key }),
+		owner: { kind: <span class="tk-s">"owner"</span> },                   <span class="tk-c">// whom the owner link, the token file and pairing sign in</span>
+	},
+	workers: [{
+		kind: <span class="tk-t">Project</span>,                              <span class="tk-c">// one worker per project</span>
+		entry: <span class="tk-s">"./worker.ts"</span>,
+		start: (address) =&gt; ({ project: address.key }),
+		authorize: (principal) =&gt; principal.kind === <span class="tk-s">"owner"</span> || principal.kind === <span class="tk-s">"server"</span>,
+	}],
+	onError: (error) =&gt; <span class="tk-f">log</span>(error),
+}, ctx);
+console.<span class="tk-f">log</span>(<span class="tk-s">`Open ${app.ownerLink()}`</span>);
+
+<span class="tk-c">// worker.ts</span>
+<span class="tk-f">startWorker</span>({ api: API, kinds: KINDS, onError: (error) =&gt; <span class="tk-f">log</span>(error) });</code></pre>
+<p><code>startServer</code> creates the data directory (<code>server/store.sqlite</code>, <code>workers/&lt;kind&gt;/&lt;address&gt;/</code>, <code>plugins/</code>, <code>logs/</code>,
+<code>owner-token</code>), opens the server&#39;s store, creates the server host, HTTP, a workers component per worker kind and the
+plugins component over two roots: the app&#39;s <code>plugins/</code> and the user&#39;s <code>&lt;dataDir&gt;/plugins/</code>. Then it loads the server&#39;s
+plugins with the kit&#39;s own facets beside them and resolves. <code>startWorker</code> does the worker&#39;s half: the project&#39;s
+directory and store, the host at the project&#39;s address, the link to the server first, the worker&#39;s plugins.</p>
+<h3 id="what-plugins-get-from-the-kit">What plugins get from the kit</h3>
+<p>Plugins still import only the app&#39;s API; the API re-exports the kit&#39;s objects it offers:</p>
+<ul>
+<li><code>AppInfo</code> on the server (data directory, app name, API version, owner) and <code>WorkerInfo</code> on workers (the address and
+the start data <code>start(address)</code> made): the <strong>start-data objects</strong>. Process values reach plugins only through them.</li>
+<li><code>Files</code>, one per host: <code>put</code> for small files, <code>begin</code>, <code>append</code> and <code>finish</code> for large ones, ranged <code>read</code>, <code>remove</code>
+and a watchable <code>list</code>, stored in the host&#39;s directory with caps per host.</li>
+<li><code>SignIns</code> on the server: <code>issue</code>, <code>revoke</code>, <code>list</code>.</li>
+</ul>
+<p>This finishes what the previous chapter started. Base code is the API, the start script and the worker&#39;s entry. The
+providers of the app&#39;s own registries live in its required root: example 53&#39;s API declares a <code>Sections</code> registry, and
+its home plugin serves it and reads <code>AppInfo</code>, so it reloads like any other plugin.</p>
+<h3 id="who-may-come-in">Who may come in</h3>
+<p>HTTP <strong>denies by default</strong>: a request without a principal gets 401 before any plugin code runs, unless the route says
+<code>public: true</code>. Someone gets a principal through a <strong>sign-in</strong> (one browser or device signed in as that principal): a
+random token, kept in the store only as a hash, sent as a signed cookie by a browser or as <code>Authorization: Bearer</code> by a
+command-line client.</p>
+<p>The first sign-in is the owner&#39;s, the principal the app names in <code>principal.owner</code> (a kind of its own, as here, or
+one of its users). At each start the kit makes a one-time <strong>owner link</strong>,
+<code>http://127.0.0.1:8788/_chord/owner#&lt;token&gt;</code>, valid ten minutes; the start script prints it. The token is in the
+fragment, which browsers never send, so it never reaches a log: the page posts it, the kit consumes it and sets the
+owner&#39;s cookie. A command-line client on the same machine reads <code>&lt;dataDir&gt;/owner-token</code> (mode 0600). One on another
+machine <strong>pairs</strong>: it asks for a code, the owner approves the code in a signed-in browser, and the client&#39;s next poll
+returns its token (example 54).</p>
+<p>Users other than the owner come from optional plugins the app adds: <code>defineUsers(profile)</code> for accounts,
+<code>inviteFacet()</code> for invite links, <code>ephemeralLoginFacet()</code> for &quot;pick a name and you&#39;re in&quot;.</p>
+<h3 id="applying-changes-moving-projects">Applying changes, moving projects</h3>
+<p>The kit never reloads by itself. An edit or an install marks plugins dirty; <code>app.plugins.state</code> drives the app&#39;s
+&quot;apply changes&quot; button, and <code>app.applyChanges(ctx)</code> builds and rolls out to the server, then the workers.</p>
+<p>A project&#39;s data is what its worker created: its store and its files. <code>app.exportData(Project({ id }), path, ctx)</code>
+writes them as one archive (a manifest, the store&#39;s export, the files) and stops nothing: a running worker writes its
+own store at one consistent point. <code>app.importData(path, Project({ id: &quot;copy&quot; }), ctx)</code> makes a new project from it and
+refuses one that already has data (example 55).</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="base.html">&larr; Base Code and Plugins</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../hosts/telemetry.html">Seeing a Request Across Hosts &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

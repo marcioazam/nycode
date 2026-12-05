@@ -2,28 +2,29 @@
  * Subagent tool: delegate a task to a named agent running in its own `nycode` process,
  * so it gets an isolated context window.
  *
- * This file is the entry point only: the tool schema, the dispatch between single,
- * parallel, chain and background, and the session hooks. The work lives beside it,
- * one concern per module:
- *   agents.ts        discovery and frontmatter
- *   child.ts         how a child is configured before it is spawned
- *   run.ts           spawning one child and parsing its JSON event stream
- *   modes.ts         the four ways a request runs, and the project-agent gate
- *   background.ts    detached runs, /tasks state, resume and cancel
- *   params.ts        the tool schema and the types derived from it
- *   registry-text.ts the text /tasks, /agents and completion notices read out
- *   render.ts        transcript formatting shared with the parent
- *   transcript/      how a call and its results are drawn (call box, state, tree)
+ * This file is the entry point only: extension wiring, tool registration, and session
+ * hooks. The work lives beside it, one concern per module:
+ *   dispatch.ts               request dispatch, mode selection, and detachable foreground runs
+ *   delegation.ts             eval-gated forkContext and outputSchema support
+ *   registry/agents.ts        discovery and frontmatter
+ *   core/child.ts             how a child is configured before it is spawned
+ *   core/run.ts               spawning one child and parsing its JSON event stream
+ *   core/modes.ts             the four ways a request runs, and the project-agent gate
+ *   core/params.ts            the tool schema and the types derived from it
+ *   fleet/background.ts       detached runs, /tasks state, resume and cancel
+ *   registry/registry-text.ts the text /tasks, /agents and completion notices read out
+ *   render/render.ts          transcript formatting shared with the parent
+ *   transcript/               how a call and its results are drawn (call box, state, tree)
  *
  * Names the tests reach for are re-exported below, so the public surface is this file
  * regardless of which module owns them.
  */
 import * as os from "node:os";
 import type { AgentToolResult } from "@nycode/agent-core";
-import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { deadlineMs } from "../../core/subagents/deadline.ts";
-import { enterScratch } from "../../core/subagents/scratch.ts";
-import { cleanupOwnTreeDir, pruneOrphanTreeDirs } from "../../utils/tree-cleanup.ts";
+import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
+import { deadlineMs } from "../../core/subagent/deadline.ts";
+import { enterScratch } from "../../core/subagent/scratch.ts";
+import { cleanupOwnTreeDir, pruneOrphanTreeDirs } from "../../process/tree-cleanup.ts";
 import { addPromptSection } from "../_shared/commands/prompt-options.ts";
 import { isMcpToolAliases, MCP_TOOLS_CHANNEL } from "../_shared/events/mcp-alias.ts";
 import { sessionHasTurns, sessionMailbox } from "../_shared/events/session-mailbox.ts";
@@ -31,48 +32,42 @@ import { isSubagentPhaseEvent, PLAN_STATE_CHANNEL, SUBAGENT_CHANNEL } from "../_
 import { isProjectApprovedSilently } from "../_shared/project/project-approval.ts";
 import { setAgentRunner } from "../_shared/seams/agent-run.ts";
 import { setBackgroundAgentCounter } from "../_shared/seams/background-agents.ts";
+import { sharedSlot } from "../_shared/seams/shared-slot.ts";
 import { sanitizeSubagentOutput, sanitizeSubagentText } from "../_shared/util/sanitize-output.ts";
-import { errorMessage } from "../_shared/util/values.ts";
-import { skillDirs } from "../skills-compat/index.ts";
+import { skillDirs } from "../claude-skills/index.ts";
 import { announceExternalFinish } from "../todo/external.ts";
 import { bindPlanModeChannel, buildHookAgent, forkAgent, setKnownMcpAliases } from "./core/child.ts";
-import {
-	checkProjectAgentGate,
-	type ModeContext,
-	runBackgroundMode,
-	runChainMode,
-	runForkMode,
-	runParallelMode,
-	runSingleMode,
-	validateForkParams,
-	wantsBackground,
-} from "./core/modes.ts";
-import {
-	type DelegationFlags,
-	type MakeDetails,
-	type SubagentMode,
-	type SubagentParamsStatic,
-	subagentParams,
-	type ToolResult,
-} from "./core/params.ts";
+import { runBackgroundMode, wantsBackground } from "./core/modes/background.ts";
+import { runForkMode, validateForkParams } from "./core/modes/fork.ts";
+import { checkProjectAgentGate, type ModeContext } from "./core/modes.ts";
+import { type DelegationFlags, type SubagentParamsStatic, subagentParams } from "./core/params.ts";
 import { runSingleAgent } from "./core/run.ts";
 import type { SingleResult, SubagentDetails } from "./core/types.ts";
 import { delegationFlags, delegationOf, registerStructuredOutput } from "./delegation.ts";
 import {
+	backgroundRegistryResult,
+	type CompletionSink,
+	gateModeOf,
+	invalidModeResult,
+	requestedModes,
+	runDetachableForeground,
+	runForegroundMode,
+} from "./dispatch.ts";
+import {
 	activeBackgroundRuns,
 	allBackgroundRuns,
+	backgroundRun,
 	cancelAllBackgroundRuns,
-	MAX_BACKGROUND_RUNS,
+	type ResumeBackgroundOptions,
 	resumeBackgroundRun,
 } from "./fleet/background.ts";
-import { activeAutoBatchSlots, raceDetach, reserveAutoBatchSlot } from "./fleet/detach.ts";
+import { activeAutoBatchSlots } from "./fleet/detach.ts";
 import { startInboxWatcher, stopInboxWatcher } from "./fleet/inbox.ts";
 import {
 	fleetSourceForUi,
 	getFleetSource,
 	runningLaneCount,
 	sendEnabled,
-	sendFromLead,
 	stopOwnForegroundRuns,
 } from "./fleet/source.ts";
 import { ensureFleetDir, removeFleetDir, sweepOrphanFleetDirs } from "./fleet/store.ts";
@@ -80,15 +75,11 @@ import { laneCorrelation, laneOutcome, setPlanStep, toolCallScope } from "./flee
 import { registerFleetUi } from "./fleet-ui/index.ts";
 import { formatCoalescedNotifications, NotificationCoalescer, resolveCoalesceDebounceMs } from "./fork/coalescer.ts";
 import { canSpawnSubagents, claimSpawns, maxSubagentDepth, subagentDepth } from "./nesting/index.ts";
-import { type AgentConfig, type AgentScope, discoverAgents } from "./registry/agents.ts";
+import { type AgentConfig, type AgentScope, discoverAgents, subagentSkillRoots } from "./registry/agents.ts";
 import {
 	agentsListText,
 	backgroundCompletionText,
-	cancelResultText,
 	formatAgentRoster,
-	resumeResultText,
-	sendResultText,
-	statusWithFleet,
 	tasksStatusText,
 } from "./registry/registry-text.ts";
 import { getFinalOutput } from "./render/render.ts";
@@ -114,7 +105,7 @@ export {
 } from "./core/child.ts";
 export { mapWithConcurrencyLimit } from "./core/concurrency.ts";
 export { projectAgentGate } from "./core/modes.ts";
-export { getNycodeInvocation } from "./core/run.ts";
+export { getNycodeInvocation } from "./core/runner/process.ts";
 export {
 	agentsListText,
 	backgroundCompletionText,
@@ -126,161 +117,7 @@ export {
 // where the tests and the tool itself have always reached for them.
 export { formatTokens, formatToolCall, formatUsageStats, getDisplayItems, getFinalOutput } from "./render/render.ts";
 
-const DETACHED_TEXT =
-	"The user moved this subagent call to the background (Ctrl+B). It keeps running; its result arrives as a message when it finishes. Do not wait or poll for it: continue with other work or end your turn.";
-
-const AUTO_DETACHED_TEXT =
-	"This subagent call runs in the background so the user can keep using the main prompt. Its result arrives as a message when it finishes. Do not wait or poll for it: continue with other work or end your turn. Pass background: false to wait in the foreground.";
-
-const FLEET_SWEPT = Symbol.for("nycode.fleet.swept");
-
-type CompletionSink = Parameters<typeof resumeResultText>[2];
-
-/** The answer to a resume, cancel or status request, which manage background runs
- * instead of starting one; undefined for a request that runs an agent. */
-function backgroundRegistryResult(
-	params: SubagentParamsStatic,
-	nycode: ExtensionAPI,
-	notifyBackgroundCompletion: CompletionSink,
-	makeDetails: MakeDetails,
-): ToolResult | undefined {
-	if (params.send) {
-		return {
-			content: [{ type: "text", text: sendResultText(params.send, sendFromLead(params.send, params.task ?? "")) }],
-			details: makeDetails("single")([]),
-		};
-	}
-
-	if (params.resume) {
-		const onResumed = (run: { id: string; agent: string }): void => {
-			nycode.events.emit(SUBAGENT_CHANNEL, {
-				phase: "start",
-				agentType: run.agent,
-				agentId: run.id,
-				...laneCorrelation(),
-			});
-		};
-		return {
-			content: [
-				{ type: "text", text: resumeResultText(params.resume, params.task, notifyBackgroundCompletion, onResumed) },
-			],
-			details: makeDetails("single")([]),
-		};
-	}
-
-	if (params.cancel) {
-		return { content: [{ type: "text", text: cancelResultText(params.cancel) }], details: makeDetails("single")([]) };
-	}
-
-	if (params.status) {
-		return { content: [{ type: "text", text: statusWithFleet() }], details: makeDetails("single")([]) };
-	}
-	return undefined;
-}
-
-function invalidModeResult(agents: AgentConfig[], makeDetails: MakeDetails): ToolResult {
-	const available = agents.map((a) => `${a.name} (${a.source})`).join(", ") || "none";
-	return {
-		content: [
-			{
-				type: "text",
-				text: `Invalid parameters. Provide exactly one mode.\nAvailable agents: ${available}`,
-			},
-		],
-		details: makeDetails("single")([]),
-	};
-}
-
-function requestedModes(params: SubagentParamsStatic): { hasChain: boolean; hasTasks: boolean; modeCount: number } {
-	const hasChain = (params.chain?.length ?? 0) > 0;
-	const hasTasks = (params.tasks?.length ?? 0) > 0;
-	const hasSingle = Boolean(params.agent && params.task);
-	const modeCount = Number(hasChain) + Number(hasTasks) + Number(hasSingle);
-	return { hasChain, hasTasks, modeCount };
-}
-
-function gateModeOf(hasChain: boolean, hasTasks: boolean): SubagentMode {
-	if (hasChain) return "chain";
-	if (hasTasks) return "parallel";
-	return "single";
-}
-
-function runForegroundMode(params: SubagentParamsStatic, mode: ModeContext): Promise<ToolResult> {
-	if (params.chain?.length) return runChainMode(params.chain, mode);
-	if (params.tasks?.length) return runParallelMode(params.tasks, mode);
-	if (params.agent && params.task) return runSingleMode(params.agent, params.task, params.cwd, mode, params);
-
-	// Unreachable: execute()'s modeCount guard returns unless exactly one of these three
-	// is set, and nothing between it and here touches params. It was a second copy of
-	// that guard's message, which no input could ever produce, so a reader had to work
-	// out for themselves that it was dead. Stated as the invariant it actually is, so a
-	// future edit that breaks it says so instead of printing a confusing refusal.
-	throw new Error("subagent: exactly one mode must be set here; the mode guard should have returned");
-}
-
-/** Main session only: the call can be moved to the background (Ctrl+B) while it runs. On detach the
- * tool returns at once and the finished result reaches the model as one completion message. */
-async function runDetachableForeground(
-	params: SubagentParamsStatic,
-	mode: ModeContext,
-	deliver: (text: string) => void,
-	detachedDetails: SubagentDetails,
-	autoDetach = false,
-): Promise<ToolResult> {
-	// Automatic batches hold a slot (shared cap with background singles) from before any child
-	// starts until their result settles; a refusal is explicit, never a silent foreground run.
-	const releaseSlot = autoDetach ? reserveAutoBatchSlot(activeBackgroundRuns()) : undefined;
-	if (autoDetach && !releaseSlot) {
-		return {
-			content: [
-				{
-					type: "text",
-					text: `Too many background runs (max ${MAX_BACKGROUND_RUNS} running, singles and batches together). Wait for one to finish, check {status: true}, or pass background: false to wait for this call in the foreground.`,
-				},
-			],
-			details: detachedDetails,
-		};
-	}
-	let handedOff = false;
-	try {
-		const out = await raceDetach(
-			mode.signal,
-			(signal, c) =>
-				runForegroundMode(params, {
-					...mode,
-					signal,
-					onUpdate:
-						mode.onUpdate &&
-						((partial) => {
-							if (!c.isDetached) mode.onUpdate?.(partial);
-						}),
-				}),
-			autoDetach,
-		);
-		if ("done" in out) return out.done;
-		const deliverResult = (r: ToolResult): void => {
-			const first = r.content.find((part) => part.type === "text");
-			deliver(
-				`Background subagent call finished (${autoDetach ? "started in the background" : "moved to the background by the user with Ctrl+B"}):\n\n${first?.type === "text" ? first.text : "(no output)"}`,
-			);
-		};
-		handedOff = true; // the slot is freed when the result settles, not when the turn ends
-		void out.detached
-			.then(deliverResult, (e) =>
-				deliverResult({
-					content: [{ type: "text", text: `Subagent call failed: ${errorMessage(e)}` }],
-					details: detachedDetails,
-				}),
-			)
-			.finally(() => releaseSlot?.());
-		return {
-			content: [{ type: "text", text: autoDetach ? AUTO_DETACHED_TEXT : DETACHED_TEXT }],
-			details: detachedDetails,
-		};
-	} finally {
-		if (!handedOff) releaseSlot?.();
-	}
-}
+const fleetSweptSlot = sharedSlot<boolean>("fleet.swept");
 
 export default function subagentExtension(nycode: ExtensionAPI) {
 	// A child's private TMPDIR, removed on exit and swept when its owner is proven gone (main session: nothing).
@@ -302,8 +139,16 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 	// test stub without an event bus can still register the extension.
 	// Channel `nycode:plan-state` ({executing, step?, done, total}, published by plan-mode): optional, absent = no planStep on the lanes.
 	nycode.events?.on(PLAN_STATE_CHANNEL, (data) => {
-		const state = data as { executing?: boolean; step?: unknown } | undefined;
-		setPlanStep(state?.executing && typeof state.step === "number" ? state.step : undefined);
+		const step =
+			typeof data === "object" &&
+			data !== null &&
+			"executing" in data &&
+			data.executing === true &&
+			"step" in data &&
+			typeof data.step === "number"
+				? data.step
+				: undefined;
+		setPlanStep(step);
 	});
 	nycode.events?.on(MCP_TOOLS_CHANNEL, (data) => {
 		if (isMcpToolAliases(data)) setKnownMcpAliases(data);
@@ -330,21 +175,23 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 	});
 	const shouldCoalesce = (): boolean => activeBackgroundRuns() + activeAutoBatchSlots() > 0;
 
-	const notifyBackgroundCompletion = (
-		run: { id: string; agent: string; state: string; turns: number; output?: string; stderr?: string },
-		userResume?: string,
-	): void => {
+	const notifyBackgroundCompletion = (run: Parameters<CompletionSink>[0], userResume?: string): void => {
+		const { output: rawOutput, stderr: rawStderr, ...rest } = run;
+		const output = rawOutput
+			? sanitizeSubagentOutput(rawOutput, { agent: run.agent, runId: run.id }).text
+			: rawOutput;
+		const stderr = rawStderr ? sanitizeSubagentText(rawStderr).text : rawStderr;
 		const sanitizedRun = {
-			...run,
-			output: run.output ? sanitizeSubagentOutput(run.output, { agent: run.agent, runId: run.id }).text : run.output,
-			stderr: run.stderr ? sanitizeSubagentText(run.stderr).text : run.stderr,
+			...rest,
+			...(output !== undefined ? { output } : {}),
+			...(stderr !== undefined ? { stderr } : {}),
 		};
 		results.deliver((current, startsTurn) => {
 			current.events.emit(SUBAGENT_CHANNEL, {
 				phase: "stop",
 				agentType: run.agent,
 				agentId: run.id,
-				lastAssistantMessage: sanitizedRun.output,
+				...(output !== undefined ? { lastAssistantMessage: output } : {}),
 			});
 			const reminder = announceExternalFinish(
 				current,
@@ -408,16 +255,42 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 	// (cwd, scope), dropped on session_start. The tool's execute() keeps rediscovering
 	// per invocation, so a just-added agent is still runnable without a restart.
 	let rosterCache: { key: string; agents: AgentConfig[] } | null = null;
+	let routingPolicy = loadPolicy();
+	let delegation: DelegationFlags = { fork: false, schema: false };
+
+	const syncSession = (ctx: ExtensionContext) => {
+		const projectApproved = isProjectApprovedSilently(ctx);
+		const skillRoots = subagentSkillRoots(
+			ctx.cwd,
+			skillDirs(ctx.cwd, os.homedir(), projectApproved),
+			projectApproved,
+		);
+		let availableModels: ReturnType<ExtensionContext["modelRegistry"]["getAvailable"]> = [];
+		try {
+			availableModels = ctx.modelRegistry?.getAvailable?.() ?? [];
+		} catch {
+			// Minimal extension stubs may omit or fail getAvailable().
+		}
+		const effort = nycode.getThinkingLevel?.();
+		setRoutingSession({
+			catalog: availableModels.map((m) => ({
+				key: `${m.provider}/${m.id}`,
+				...(m.cost?.output !== undefined ? { cost: m.cost.output } : {}),
+			})),
+			...(ctx.model ? { model: `${ctx.model.provider}/${ctx.model.id}` } : {}),
+			...(effort !== undefined ? { effort } : {}),
+			...(projectApproved ? { trustedCwd: ctx.cwd } : {}),
+			treeLimits: delegation.v2 === true,
+		});
+		return { projectApproved, skillRoots, availableModels };
+	};
 
 	nycode.on("session_start", (_event, ctx) => {
 		rosterCache = null;
-		hookCwd = ctx.cwd;
-		hookApproved = isProjectApprovedSilently(ctx);
-		hookAgentScope = hookApproved ? "both" : "user";
-		hookSkillRoots = skillDirs(ctx.cwd, os.homedir(), hookApproved);
-		routingCwd = hookApproved ? ctx.cwd : undefined;
-		const projectPolicy = loadPolicy(policyFile(process.env, routingCwd));
 		const flags = delegationFlags(nycode);
+		const approved = isProjectApprovedSilently(ctx);
+		routingCwd = approved ? ctx.cwd : undefined;
+		const projectPolicy = loadPolicy(policyFile(process.env, routingCwd));
 		// Re-register only on a change: the tool's description and schema carry the policy and delegation fields.
 		if (
 			JSON.stringify(projectPolicy) !== JSON.stringify(routingPolicy) ||
@@ -427,17 +300,14 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 			delegation = flags;
 			registerSubagentTool();
 		}
-		try {
-			hookModels = ctx.modelRegistry?.getAvailable?.() ?? [];
-		} catch {
-			hookModels = [];
-		}
+		const sessionState = syncSession(ctx);
+		hookCwd = ctx.cwd;
+		hookApproved = sessionState.projectApproved;
+		hookAgentScope = hookApproved ? "both" : "user";
+		hookSkillRoots = sessionState.skillRoots;
+		hookModels = sessionState.availableModels;
 		setAgentRunner(async (request) => {
-			// Agent hooks inside a subagent are skipped (the seam rejection is non-blocking in
-			// runAgentHook); nesting is for the subagent tool, under its depth cap and budget.
 			if (process.env.NYCODE_SUBAGENT) throw new Error("agent hooks do not run inside a subagent");
-			// A context: fork skill names its agent, or runs with the full toolset;
-			// agent hooks keep the read-only hook shape.
 			const named = request.agent
 				? discoverAgents(hookCwd, hookAgentScope).agents.find((a) => a.name === request.agent)
 				: undefined;
@@ -447,7 +317,7 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 				agents: [agent],
 				agentName: agent.name,
 				task: request.prompt,
-				signal: request.signal,
+				...(request.signal ? { signal: request.signal } : {}),
 				makeDetails: (results): SubagentDetails => ({
 					mode: "single",
 					agentScope: "user",
@@ -467,14 +337,10 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 			pruneOrphanTreeDirs(os.tmpdir());
 		}
 		stallWatch?.arm();
-		// The fleet (panel data) exists only for an interactive main session: a headless `nycode -p` at
-		// depth 0 (scripts, hooks) has nobody to show it to, so it writes nothing, unless team mode
-		// (NYCODE_TEAMS=1) needs the dir for the roster, the peer messages and the lead inbox.
 		if (subagentDepth() === 0 && (ctx.hasUI || teamEnabled() || sendEnabled())) {
 			ensureFleetDir(); // undefined (unsafe root) disables the fleet: currentFleetDir stays unset
-			const holder = globalThis as Record<symbol, boolean>;
-			if (!holder[FLEET_SWEPT]) {
-				holder[FLEET_SWEPT] = true;
+			if (!fleetSweptSlot.get()) {
+				fleetSweptSlot.set(true);
 				sweepOrphanFleetDirs();
 			}
 			getFleetSource({
@@ -501,13 +367,7 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 		results.detach(nycode);
 		stopInboxWatcher();
 		stallWatch?.stop();
-		// On quit Nycode is exiting, so a detached background child would keep running (and
-		// spending tokens) with its completion swallowed: SIGTERM every live run, killing the
-		// process group the way a cancel does. On a same-process session switch
-		// (new/resume/fork) the children keep running under the new session, so leave them be
-		// and warn once that they are still spending; /tasks inspects them. reload keeps the
-		// registry (held on globalThis, see background.ts), so its runs stay listed and
-		// cancellable and it neither kills nor warns.
+		// Quit kills detached children; same-process session switch (new/resume/fork) keeps them and warns once; reload keeps registry silent.
 		if (event.reason === "quit") {
 			cancelAllBackgroundRuns();
 			if (subagentDepth() === 0) {
@@ -529,19 +389,12 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 		}
 	});
 
-	// Claude surfaces each agent's description so the model can pick one autonomously.
-	// Served from the session-level cache above (keyed on cwd and scope, so an approval
-	// granted mid-session still widens it); project agents are included only when the
-	// project is already approved, read without prompting, since a trust dialog must
-	// not appear mid-turn and their descriptions are project text.
+	// Injects discovered agent descriptions into the prompt; project agents require silent prior trust.
 	nycode.on("before_agent_start", (event, ctx) => {
-		// A session at the depth cap cannot nest (the tool refuses there), and a session with the
-		// tool excluded cannot call it: a roster telling either to delegate only misleads.
 		if (!canSpawnSubagents() || !nycode.getActiveTools().includes("subagent")) return;
 		const scope: AgentScope = isProjectApprovedSilently(ctx) ? "both" : "user";
 		const key = `${scope}\n${ctx.cwd}`;
 		if (rosterCache?.key !== key) rosterCache = { key, agents: discoverAgents(ctx.cwd, scope).agents };
-		// An `agents:` allowlist from the parent narrows what this session may spawn (and advertise).
 		const agents = filterAllowed(rosterCache.agents);
 		if (agents.length === 0) return;
 		const roster = formatAgentRoster(agents, ctx.model?.contextWindow);
@@ -550,8 +403,6 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 		return { systemPrompt: `${event.systemPrompt}\n\n## Subagents\n\n${text}` };
 	});
 
-	let routingPolicy = loadPolicy();
-	let delegation: DelegationFlags = { fork: false, schema: false };
 	// A function so /subagents-setup can re-register it: the description and schema carry the routing policy.
 	const registerSubagentTool = (): void => {
 		nycode.registerTool({
@@ -563,12 +414,7 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 			// The call id rides an AsyncLocalStorage: every lane the call starts (any mode, fg or bg) records it in its fleet record.
 			execute: (toolCallId, params, signal, onUpdate, ctx) =>
 				toolCallScope.run(toolCallId, async (): Promise<AgentToolResult<SubagentDetails>> => {
-					// Claude merges project agents into the default roster (project wins on a name
-					// clash), and the roster above advertises them under the same approval check,
-					// so a default call can reach every agent it lists. An explicit agentScope
-					// still narrows or widens; the invocation gate below applies either way.
 					const agentScope: AgentScope = params.agentScope ?? (isProjectApprovedSilently(ctx) ? "both" : "user");
-					// Children carry their depth; without this check they could nest without limit.
 					if (!canSpawnSubagents()) {
 						return {
 							content: [
@@ -594,7 +440,31 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 							results,
 						});
 
-					const registryResult = backgroundRegistryResult(params, nycode, notifyBackgroundCompletion, makeDetails);
+					let resumeOptions: ResumeBackgroundOptions | undefined;
+					if (params.resume) {
+						const { projectApproved, skillRoots, availableModels } = syncSession(ctx);
+						const targetRun = backgroundRun(params.resume);
+						const matched = targetRun
+							? agents
+									.map(withTeamTool)
+									.find((a) => a.name === targetRun.agent && (a.source !== "project" || projectApproved))
+							: undefined;
+						// The routing fields join the schema only while a policy is saved.
+						const request: SubagentParamsStatic = params;
+						resumeOptions = {
+							request,
+							...(matched ? { agent: matched } : {}),
+							availableModels,
+							skillRoots,
+						};
+					}
+					const registryResult = backgroundRegistryResult(
+						params,
+						nycode,
+						notifyBackgroundCompletion,
+						makeDetails,
+						resumeOptions,
+					);
 					if (registryResult) return registryResult;
 
 					if (params.fork === true) {
@@ -605,15 +475,15 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 						const budgetError = claimSpawns(1);
 						if (budgetError)
 							return { content: [{ type: "text", text: budgetError }], details: makeDetails("single")([]) };
-						const projectApproved = isProjectApprovedSilently(ctx);
+						const { projectApproved, skillRoots, availableModels } = syncSession(ctx);
 						const forkMode: ModeContext = {
 							agents,
 							defaultCwd: ctx.cwd,
 							signal,
 							onUpdate,
 							makeDetails,
-							skillRoots: skillDirs(ctx.cwd, os.homedir(), projectApproved),
-							availableModels: ctx.modelRegistry?.getAvailable?.() ?? [],
+							skillRoots,
+							availableModels,
 							projectApproved,
 						};
 						return runForkMode(params, ctx, toolCallId, forkMode, nycode);
@@ -641,24 +511,10 @@ export default function subagentExtension(nycode: ExtensionAPI) {
 							details: makeDetails(gateModeOf(hasChain, hasTasks))([]),
 						};
 
-					// Project skills only preload and project/local agent memory stores only load
-					// once the project is approved, matching the gate the skills extension applies
-					// to discovery itself. Read after the project-agent gate above so an approval
-					// the user just granted there counts.
-					const projectApproved = isProjectApprovedSilently(ctx);
-					const skillRoots = skillDirs(ctx.cwd, os.homedir(), projectApproved);
-					// Tier aliases resolve against what this user is authenticated for; an
-					// unavailable tier still falls back to the session model.
-					const availableModels = ctx.modelRegistry?.getAvailable?.() ?? [];
-					setRoutingSession({
-						catalog: availableModels.map((m) => ({ key: `${m.provider}/${m.id}`, cost: m.cost?.output })),
-						model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
-						effort: nycode.getThinkingLevel?.(),
-						trustedCwd: projectApproved ? ctx.cwd : undefined,
-						treeLimits: delegation.v2 === true,
-					});
-					// Cast: timeout_ms is in the registered schema only under the flag, so the static type cannot carry it.
-					const timeoutMs = deadlineMs((params as SubagentParamsStatic).timeout_ms);
+					// Read after the project-agent gate above so an approval granted there counts.
+					const { projectApproved, skillRoots, availableModels } = syncSession(ctx);
+					const callParams: SubagentParamsStatic = params;
+					const timeoutMs = deadlineMs(callParams.timeout_ms);
 					const treeLimits = delegation.v2 ? { timeoutMs } : undefined;
 
 					// Root interactive TUI: single, parallel and chain run in the background unless background: false.

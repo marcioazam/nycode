@@ -15,7 +15,7 @@ through `waiting`", "Cycles across hosts: no probe, a diagnostic", "The dependen
 
 - Every reference is a request with one holder (attempt, call, outside code, a link's peer). It ends only when its
   holder ends it; never because its provider is missing or does not fit.
-- The destination by address is built (`host/destination.ts`, slice 7a's predecessor commit `5ec241882`). Add: version
+- The destination by address is built (`host/routing/destination.ts`, slice 7a's predecessor commit `5ec241882`). Add: version
   checks only against the selected provider (no `#assertRoute` comparison with a same-name registration on the
   consumer's host); a local type not served here is no longer a throw at `self.get`/`host.hold`/getters but an unbound
   request.
@@ -26,7 +26,7 @@ through `waiting`", "Cycles across hosts: no probe, a diagnostic", "The dependen
 - **Unbound reasons** (M§1's table): `unpublished` (loading), `not_served` and `version` (`failed { waiting }`),
   `compose` for registries (`failed { waiting }`), `no_link` on a path (loading); `authorize` refused or invalid params
   stay `broken`, never indexed. Indexes per host by name (local requests; refused holds that arrived over links, kept as
-  today's refused state in `remote/hold.ts`); entries removed when the request ends (release, call settled, getter gave
+  today's refused state in `remote/provider/hold.ts`); entries removed when the request ends (release, call settled, getter gave
   up, `closed { origin }`, link close, revocation). GC tests.
 
 ## 2. States (M§2)

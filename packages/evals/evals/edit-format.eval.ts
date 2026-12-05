@@ -9,51 +9,20 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createApplyPatchTool } from "@nycode/coding-agent";
 import { expect } from "vitest";
 import { describeEval } from "vitest-evals";
-import { createApplyPatchTool } from "@nycode/coding-agent";
-import { MISS_HINT_CASES, MULTI_FILE_CASES, readsAfterEditError } from "../src/edit-format-cases.ts";
+import { EDIT_CASES, MISS_HINT_CASES, MULTI_FILE_CASES, readsAfterEditError } from "../src/edit-format/cases.ts";
+import { hashlineTools } from "../src/edit-format/hashline-lite.ts";
 import { createNycodeCodingAgentHarness } from "../src/harness.ts";
-import { hashlineTools } from "../src/hashline-lite.ts";
-
-/** A small file with one planted bug and the exact fixed content. */
-export interface EditCase {
-	name: string;
-	path: string;
-	buggy: string;
-	fixed: string;
-	task: string;
-}
-
-const range = (n: number) => Array.from({ length: n }, (_, i) => `export const pad${i} = ${i};`).join("\n");
-
-export const EDIT_CASES: EditCase[] = [
-	{
-		name: "off-by-one loop bound",
-		path: "src/sum.ts",
-		buggy: `${range(40)}\nexport function sum(xs: number[]): number {\n\tlet total = 0;\n\tfor (let i = 0; i <= xs.length; i++) total += xs[i];\n\treturn total;\n}\n${range(40)}\n`,
-		fixed: `${range(40)}\nexport function sum(xs: number[]): number {\n\tlet total = 0;\n\tfor (let i = 0; i < xs.length; i++) total += xs[i];\n\treturn total;\n}\n${range(40)}\n`,
-		task: "sum() in src/sum.ts reads past the end of the array. Fix only that bug.",
-	},
-	{
-		name: "wrong comparison operator",
-		path: "src/max.ts",
-		buggy: `${range(25)}\nexport function max(a: number, b: number): number {\n\treturn a < b ? a : b;\n}\n${range(25)}\n`,
-		fixed: `${range(25)}\nexport function max(a: number, b: number): number {\n\treturn a > b ? a : b;\n}\n${range(25)}\n`,
-		task: "max() in src/max.ts returns the smaller value. Fix only that bug.",
-	},
-	{
-		name: "duplicated similar lines, fix the second",
-		path: "src/config.ts",
-		buggy: `export const a = { retries: 3, timeoutMs: 1000 };\n${range(30)}\nexport const b = { retries: 3, timeoutMs: 1000 };\n`,
-		fixed: `export const a = { retries: 3, timeoutMs: 1000 };\n${range(30)}\nexport const b = { retries: 3, timeoutMs: 5000 };\n`,
-		task: "In src/config.ts, set timeoutMs of `b` (not `a`) to 5000. Change nothing else.",
-	},
-];
 
 const ARMS = [
 	{ arm: "replace (edit oldText/newText)", tools: ["read", "edit"], customTools: [] },
-	{ arm: "hashline-lite (read_tagged + edit_lines)", tools: ["read_tagged", "edit_lines"], customTools: hashlineTools() },
+	{
+		arm: "hashline-lite (read_tagged + edit_lines)",
+		tools: ["read_tagged", "edit_lines"],
+		customTools: hashlineTools(),
+	},
 	{ arm: "apply_patch", tools: ["read", "apply_patch"], customTools: [createApplyPatchTool()] },
 ] as const;
 

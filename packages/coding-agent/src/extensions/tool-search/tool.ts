@@ -103,11 +103,11 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * definitions no property references are not read.
  */
 function schemaText(schema: unknown, root: unknown, parts: string[], seen: Set<unknown>): void {
-	if (!isObject(schema)) return;
+	if (!isObject(schema) || seen.has(schema)) return;
+	seen.add(schema);
 	if (typeof schema.$ref === "string") {
 		const target = resolveSchemaRef(schema.$ref, root);
-		if (isObject(target) && !seen.has(target)) {
-			seen.add(target);
+		if (isObject(target)) {
 			schemaText(target, root, parts, seen);
 		}
 	}
@@ -134,7 +134,7 @@ export function createToolSearchDocument(
 	namespace?: ToolNamespace,
 ): ToolSearchDocument {
 	const parts = [tool.description];
-	schemaText(tool.parameters, tool.parameters, parts, new Set([tool.parameters]));
+	schemaText(tool.parameters, tool.parameters, parts, new Set());
 	const namespaceText = namespace
 		? [namespace.name, namespace.description ?? "", namespace.instructions ?? ""].join(" ")
 		: "";
@@ -191,7 +191,7 @@ function indexDocument(document: ToolSearchDocument): IndexedDocument {
 	return {
 		name: document.name,
 		nameTerms: new Set(tokenize(document.name)),
-		localNameTerms: [...new Set(tokenize(segments[segments.length - 1]))],
+		localNameTerms: [...new Set(tokenize(segments[segments.length - 1] ?? ""))],
 		textCounts,
 		textLength: [...textCounts.values()].reduce((sum, count) => sum + count, 0),
 		namespaceTerms: new Set(tokenize(document.namespaceText ?? "")),
@@ -225,7 +225,13 @@ function documentsMatch(cached: readonly DocumentSignature[], documents: readonl
 	for (let i = 0; i < documents.length; i++) {
 		const sig = cached[i];
 		const doc = documents[i];
-		if (sig.name !== doc.name || sig.text !== doc.text || sig.namespaceText !== (doc.namespaceText ?? "")) {
+		if (
+			!sig ||
+			!doc ||
+			sig.name !== doc.name ||
+			sig.text !== doc.text ||
+			sig.namespaceText !== (doc.namespaceText ?? "")
+		) {
 			return false;
 		}
 	}
@@ -319,10 +325,11 @@ export class Bm25Ranker implements ToolRanker {
 			let covered = 0;
 			for (const term of queryTerms) {
 				const count = document.textCounts.get(term) ?? 0;
+				const tf = count > 0 && count + norm > 0 ? (count * (this.k1 + 1)) / (count + norm) : 0;
 				const weight =
 					(document.nameTerms.has(term) ? NAME_WEIGHT : 0) +
 					(document.namespaceTerms.has(term) ? NAMESPACE_WEIGHT : 0) +
-					(count * (this.k1 + 1)) / (count + norm);
+					tf;
 				if (weight > 0) covered++;
 				score += (index.idf.get(term) ?? index.missingTermIdf) * weight;
 			}
@@ -471,7 +478,7 @@ export function createToolSearchToolDefinition(
 				tools.length === 0
 					? `No matching tools found.${clampNote}`
 					: `Loaded ${tools.length} tool${tools.length === 1 ? "" : "s"}. They are available from your next call:\n${tools
-							.map((tool) => `- ${tool.name}: ${tool.description.trim().split(/\r?\n/)[0]}`)
+							.map((tool) => `- ${tool.name}: ${tool.description.trim().split(/\r?\n/)[0] ?? ""}`)
 							.join("\n")}${clampNote}`;
 			return { content: [{ type: "text", text }], details: { loaded: tools.map((tool) => tool.name) } };
 		},

@@ -50,7 +50,7 @@ export const elicitationHooksSlot = sharedSlot<ElicitationHookHandlers>("elicita
 
 /**
  * Session env delta from hook env files (`string` = set, `null` = unset). Only `recordSessionEnvDelta`
- * (hooks/bridge/env-file.ts) writes it, and it records accepted keys only.
+ * (claude-hooks/bridge/env-file.ts) writes it, and it records accepted keys only.
  */
 export const sessionEnvDeltaSlot = sharedSlot<Map<string, string | null>>("session-env-delta");
 

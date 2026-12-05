@@ -11,8 +11,8 @@
  */
 
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import type { Env } from "../../core/settings-nycode.ts";
-import { resolveNycodeSettings } from "../../core/settings-nycode.ts";
+import type { Env } from "../../core/settings/settings-nycode.ts";
+import { resolveNycodeSettings } from "../../core/settings/settings-nycode.ts";
 
 type Block = { cache_control?: { type?: string; ttl?: string } };
 

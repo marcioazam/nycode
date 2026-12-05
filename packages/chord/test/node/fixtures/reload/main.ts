@@ -19,8 +19,8 @@ type PageControl = {
 	/** What the page reported (`startPage`'s `onError`): the kind, and the plugins of a `plugins` report. */
 	errors: { readonly kind: string; readonly plugins: readonly string[] }[];
 	socket?: WebSocket;
-	/** While set, the page does not reconnect: the tests resolve it. */
-	gate?: Promise<boolean>;
+	/** While set, the page does not reconnect: the tests resolve it. `undefined` is as absent (`??` at its reader). */
+	gate?: Promise<boolean> | undefined;
 	release?: () => void;
 	/** Closes the page's socket (the connection loop reconnects, after `gate` if set). */
 	dropLink(): void;

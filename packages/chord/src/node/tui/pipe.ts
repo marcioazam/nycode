@@ -4,7 +4,7 @@
 // bytes of `bytes`, or the UTF-8 text of `data`). The sandbox's bootstrap has the same codec (`sandbox.ts`). What the
 // sandbox sends is untrusted: each frame is bounded, and each message checked here before the launcher acts on it.
 
-import type { BridgeRequest, LauncherMessage, SandboxMessage } from "../../tui/bridge.ts";
+import type { BridgeRequest, LauncherMessage, SandboxMessage } from "../../tui/launcher-link/bridge.ts";
 
 /** The largest frame either side takes: 17 MiB (an attached file of 16 MiB and its header). */
 export const MAX_PIPE_FRAME = 17 * 1024 * 1024;

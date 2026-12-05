@@ -138,7 +138,10 @@ describe("worker lifetime", () => {
 			expect(terminateSpy).toHaveBeenCalledTimes(1);
 			expect(unrefSpy).toHaveBeenCalledTimes(1);
 			expect(refSpy).toHaveBeenCalledTimes(1);
-			expect(unrefSpy.mock.invocationCallOrder[0]).toBeGreaterThan(refSpy.mock.invocationCallOrder[0]);
+			const [refOrder] = refSpy.mock.invocationCallOrder;
+			const [unrefOrder] = unrefSpy.mock.invocationCallOrder;
+			if (refOrder === undefined || unrefOrder === undefined) throw new Error("Expected one ref() and one unref()");
+			expect(unrefOrder).toBeGreaterThan(refOrder);
 			expect(exited).toBeDefined();
 			expect(didExit).toBe(false);
 			if (how === "close") expect(didClose).toBe(true);
@@ -217,8 +220,10 @@ describe.each(runtimes)("$name process lifetime", ({ name, command, available })
 			const { stdout } = await promisify(execFile)(command, [fixture, how], { timeout: 20000 });
 			const lines = stdout.trim().split(/\r?\n/);
 			expect(lines).toHaveLength(2);
-			const result = JSON.parse(lines[0]) as { type: string; kind: string; elapsedMs: number };
-			const exit = JSON.parse(lines[1]) as { type: string; elapsedMs: number };
+			const [resultLine, exitLine] = lines;
+			if (resultLine === undefined || exitLine === undefined) throw new Error("Expected a result and an exit line");
+			const result = JSON.parse(resultLine) as { type: string; kind: string; elapsedMs: number };
+			const exit = JSON.parse(exitLine) as { type: string; elapsedMs: number };
 			expect(result).toMatchObject({ type: "result", kind: how === "timeout" ? "timeout" : "aborted" });
 			expect(exit.type).toBe("exit");
 			expect(result.elapsedMs).toBeLessThan(1000);

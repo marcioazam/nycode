@@ -13,7 +13,6 @@ import {
 	type CallToolResult,
 	type ElicitationHandler,
 	type GetPromptResult,
-	JSON_RPC_ERROR_CODES,
 	type ListResourcesResult,
 	type ListResourceTemplatesResult,
 	McpAuthRequiredError,
@@ -40,8 +39,8 @@ import {
 	type OAuthChallenge,
 } from "@nycode/mcp/oauth";
 import { VERSION } from "../../../config.ts";
-import { mcpEnvFilterEnabled, sanitizeCliChildEnv } from "../../../core/cli-bridge/env.ts";
-import { resolveConfigValueOrThrow, resolveHeadersOrThrow } from "../../../core/resolve-config-value.ts";
+import { resolveConfigValueOrThrow, resolveHeadersOrThrow } from "../../../core/auth/resolve-config-value.ts";
+import { mcpEnvFilterEnabled, sanitizeCliChildEnv } from "../../../core/exec/child-env.ts";
 import { TOOL_TIMEOUTS_MS } from "../../../core/tools/timeouts.ts";
 import type { McpServerEntry } from "../config.ts";
 import type { McpServerLog } from "../log.ts";
@@ -55,6 +54,8 @@ import {
 	isExpiredMcpSession,
 	isRecoverableMcpSessionError,
 	isTransientError,
+	signInRequiredMessage,
+	withoutMethodNotFound,
 } from "./session-errors.ts";
 import { RESTART_CONNECT_TIMEOUT_MS, shouldRestartStateless, watchToolChanges } from "./stateless.ts";
 import { canonicalizeMcpTools, mcpToolsFingerprint } from "./tool-canonical.ts";
@@ -108,11 +109,6 @@ export type McpTransportFactory = (
 	authProvider: AuthProvider | undefined,
 ) => McpTransport;
 
-function signInRequiredMessage(entry: McpServerEntry): string {
-	const provider = "url" in entry.config ? entry.config.auth?.provider : undefined;
-	return `MCP server "${entry.name}" requires sign-in. Run ${provider ? `/login ${provider}` : "/mcp"} to sign in.`;
-}
-
 /** HTTP servers authenticate with OAuth unless the config supplies an `Authorization` header or `auth`. */
 function usesOAuth(entry: McpServerEntry): boolean {
 	const { config } = entry;
@@ -144,10 +140,12 @@ export function createDefaultTransport(
 		const secrets = collectMcpSecrets([...Object.values(resolvedHeaders ?? {}), clientSecret]);
 		return new StreamableHttpTransport({
 			url: config.url,
-			headers: resolvedHeaders,
-			authProvider,
+			...(resolvedHeaders !== undefined ? { headers: resolvedHeaders } : {}),
+			...(authProvider !== undefined ? { authProvider } : {}),
 			sanitizeError: (text) => redactMcpText(text, secrets),
-			allowCrossOriginRedirects: config.allowCrossOriginRedirects,
+			...(config.allowCrossOriginRedirects !== undefined
+				? { allowCrossOriginRedirects: config.allowCrossOriginRedirects }
+				: {}),
 		});
 	}
 	const env: Record<string, string> = {};
@@ -158,7 +156,7 @@ export function createDefaultTransport(
 	const filtered = mcpEnvFilterEnabled();
 	return new StdioTransport({
 		command: expandHome(config.command),
-		args: config.args?.map(expandHome),
+		...(config.args !== undefined ? { args: config.args.map(expandHome) } : {}),
 		cwd: resolve(cwd, expandHome(config.cwd ?? ".")),
 		env: filtered ? { ...sanitizeCliChildEnv(process.env), ...env } : env,
 		...(filtered ? { inheritEnv: false } : {}),
@@ -166,18 +164,8 @@ export function createDefaultTransport(
 	});
 }
 
-/** Servers that do not implement `resources/templates/list` have no templates. */
-async function withoutTemplates<T>(list: () => Promise<T>, empty: T): Promise<T> {
-	try {
-		return await list();
-	} catch (error) {
-		if (error instanceof McpError && error.code === JSON_RPC_ERROR_CODES.methodNotFound) return empty;
-		throw error;
-	}
-}
-
 function listTemplates(client: McpClient, options: McpRequestOptions = {}): Promise<ResourceTemplate[]> {
-	return withoutTemplates(() => client.listResourceTemplates(options), []);
+	return withoutMethodNotFound(() => client.listResourceTemplates(options), []);
 }
 
 /** One configured server. Reconnects lazily when a call finds the connection gone. */
@@ -351,18 +339,19 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 	oauthSettings(): McpOAuthSettings {
 		const oauth = "url" in this.entry.config ? this.entry.config.oauth : undefined;
 		if (!oauth) return {};
+		const secret =
+			oauth.clientSecret === undefined
+				? undefined
+				: resolveConfigValueOrThrow(oauth.clientSecret, `MCP server "${this.entry.name}" oauth.clientSecret`);
 		return {
-			clientId: oauth.clientId,
-			clientSecret:
-				oauth.clientSecret === undefined
-					? undefined
-					: resolveConfigValueOrThrow(oauth.clientSecret, `MCP server "${this.entry.name}" oauth.clientSecret`),
-			callbackPort: oauth.callbackPort,
-			callbackUrl: oauth.callbackUrl,
-			scope: oauth.scope,
-			clientName: oauth.clientName,
-			clientRegistration: oauth.clientRegistration,
-			authServerMetadataUrl: oauth.authServerMetadataUrl ? new URL(oauth.authServerMetadataUrl) : undefined,
+			...(oauth.clientId !== undefined ? { clientId: oauth.clientId } : {}),
+			...(secret !== undefined ? { clientSecret: secret } : {}),
+			...(oauth.callbackPort !== undefined ? { callbackPort: oauth.callbackPort } : {}),
+			...(oauth.callbackUrl !== undefined ? { callbackUrl: oauth.callbackUrl } : {}),
+			...(oauth.scope !== undefined ? { scope: oauth.scope } : {}),
+			...(oauth.clientName !== undefined ? { clientName: oauth.clientName } : {}),
+			...(oauth.clientRegistration !== undefined ? { clientRegistration: oauth.clientRegistration } : {}),
+			...(oauth.authServerMetadataUrl ? { authServerMetadataUrl: new URL(oauth.authServerMetadataUrl) } : {}),
 		};
 	}
 
@@ -402,7 +391,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 	resourceTemplatesPage(cursor: string | undefined, options: McpRequestOptions): Promise<ListResourceTemplatesResult> {
 		return this.withClient(
 			(client) =>
-				withoutTemplates(() => client.listResourceTemplatesPage(cursor, options), { resourceTemplates: [] }),
+				withoutMethodNotFound(() => client.listResourceTemplatesPage(cursor, options), { resourceTemplates: [] }),
 			true,
 		);
 	}
@@ -450,7 +439,10 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 				return await run(client);
 			} catch (error) {
 				if (allowRetry && attempt === 1 && error instanceof McpHttpError && isTransientError(error)) {
-					await new Promise((resolve) => setTimeout(resolve, CONNECT_RETRY_DELAYS_MS[0]));
+					await sleep(CONNECT_RETRY_DELAYS_MS[0] ?? 250, undefined, { signal: this.shutdown.signal }).catch(
+						() => undefined,
+					);
+					if (this.closed) throw error;
 					continue;
 				}
 				if (
@@ -602,10 +594,11 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 		let transport: McpTransport | undefined;
 		let startupTimer: ReturnType<typeof setTimeout> | undefined;
 		try {
-			transport = this.createTransport(this.entry, this.cwd, this.authProvider);
+			const createdTransport = this.createTransport(this.entry, this.cwd, this.authProvider);
+			transport = createdTransport;
 			let finishInitialList = () => {};
 			const runHandshake = async () => {
-				await client.connect(transport!);
+				await client.connect(createdTransport);
 				refreshState.running = new Promise<void>((resolve) => {
 					finishInitialList = resolve;
 				});
@@ -638,7 +631,7 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 				: await runHandshake();
 			const prompts =
 				client.serverCapabilities?.prompts && this.onPrompts
-					? await withoutTemplates(() => client.listPrompts(), []).catch(() => [])
+					? await withoutMethodNotFound(() => client.listPrompts(), []).catch(() => [])
 					: [];
 			if (this.closed) throw new Error("shut down while connecting");
 			if (client.connectionState !== "connected") throw new Error("connection closed during setup");
@@ -767,12 +760,13 @@ export class McpServerConnection implements McpToolCaller, McpResourceServer {
 
 	private async refreshPrompts(client: McpClient): Promise<void> {
 		try {
-			const prompts = await withoutTemplates(() => client.listPrompts(), []);
+			const prompts = await withoutMethodNotFound(() => client.listPrompts(), []);
 			if (this.client !== client || this.closed) return;
 			this.prompts = prompts;
 			this.onPrompts?.(this);
 		} catch (error) {
-			this.error = `Failed to refresh prompts: ${errorMessage(error)}`;
+			if (this.client !== client || this.closed) return;
+			this.error = `Failed to refresh prompts: ${this.redactErrorText(errorMessage(error))}`;
 		}
 		this.changed();
 	}

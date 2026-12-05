@@ -38,16 +38,17 @@
  * Failure: if the RPC call rejects (the remote isolate crashed, hit its CPU limit, or was
  * redeployed) or returns without a terminal message, the execution fails with `kind: "sandbox"`.
  */
-import type { CodemodeError, CodemodeSandboxBaseOptions } from "../types.ts";
+
 import type { CodemodeWasmModule } from "../wasm.ts";
-import { CodemodeSandboxBase, errorMessage, type VmChannel, type VmLauncher } from "./execution.ts";
+import { CodemodeSandboxBase, errorMessage, isMemoryLimit, type VmChannel, type VmLauncher } from "./execution.ts";
 import { DEFAULT_INTERRUPT_BUDGET, inlineLauncher } from "./inline.ts";
 import {
 	type HostToWorkerMessage,
 	isWorkerToHostMessage,
 	type VmStartData,
 	type WorkerToHostMessage,
-} from "./protocol.ts";
+} from "./quickjs/protocol.ts";
+import type { CodemodeError, CodemodeSandboxBaseOptions } from "./sandbox-api.ts";
 
 export interface CodemodeRemoteRequest {
 	data: VmStartData;
@@ -108,7 +109,10 @@ export function serveCodemodeRemote(
 ): Promise<void> {
 	const maxBudget = options.maxInterruptBudget ?? DEFAULT_INTERRUPT_BUDGET;
 	const budget = Math.min(request.interruptBudget ?? maxBudget, maxBudget);
-	const requestedMemory = request.data.memoryLimitBytes;
+	// A request names a limit only with a number QuickJS reads as given: 0, NaN and 0.5 would lift the remote's own,
+	// and a negative number or one past 32 bits would wrap around (see `isMemoryLimit`).
+	const requested = request.data.memoryLimitBytes;
+	const requestedMemory = requested !== undefined && isMemoryLimit(requested) ? requested : undefined;
 	const maxMemory = options.maxMemoryLimitBytes;
 	const memoryLimitBytes =
 		requestedMemory === undefined
@@ -153,6 +157,7 @@ export function serveCodemodeRemote(
 		};
 		const onMessage = (message: unknown): void => {
 			if (ended) return;
+			// The in-thread launcher reports only the messages of vm.ts, which are WorkerToHostMessage.
 			const typed = message as WorkerToHostMessage;
 			switch (typed.type) {
 				case "output": {

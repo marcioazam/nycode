@@ -5,7 +5,7 @@
  */
 
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { experimentalEnabled } from "../../core/settings-nycode.ts";
+import { experimentalEnabled } from "../../core/settings/settings-nycode.ts";
 import { createApplyPatchTool } from "./tool.ts";
 
 const TOOL = "apply_patch";

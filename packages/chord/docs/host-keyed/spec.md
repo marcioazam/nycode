@@ -83,7 +83,7 @@ tx.put(labels, { session: Session({ id }), label: "red" });
 await labels.page(query(Labels).where((t) => eq(t.session, Session({ id }))), 50, ctx);   // rows read back as Address
 ```
 
-- `host(kind)` (new file `store/host-column.ts`) returns a column schema whose values are `Address<K>`. Stored as a
+- `host(kind)` (new file `store/columns/host-column.ts`) returns a column schema whose values are `Address<K>`. Stored as a
   non-`opt` `TEXT` cell holding the address key; for the store engine it is a `str` column (SQL, applier, evaluator,
   export need no new type). Its `ColumnRecord` is `{ type: "str", host: "<kind name>" }`; the `table` write and the
   catalog carry `host`, so the table fingerprint includes it (archive `column` schema: `host: opt(str())`).
@@ -98,7 +98,7 @@ await labels.page(query(Labels).where((t) => eq(t.session, Session({ id }))), 50
   and expressions over a host column are refused `invalid/args`.
 - The applier checks a recorded `host` only on a non-`opt` `str` column without a default, at most one per table.
 
-## 4. Store operations (`store/host-data.ts`)
+## 4. Store operations (`store/archive/host-data.ts`)
 
 Public (`store/index.ts`), read-only:
 
@@ -285,34 +285,34 @@ directory in place and the old one aside. After (4) succeeded, `server.archive` 
 - `contracts/host-kind.test.ts`: `addressOfKey` round trip (str, int, bool, oneOf, escaped `|` and `\`, no params,
   another kind refused); `keyOfAddress` refuses strings, another kind, missing, extra or mistyped fields, and recomputes
   a forged `.key`.
-- `contracts/declare.test.ts`, `contracts/accepts.test.ts`: host-keyed keyed members (kind in the data and the
+- `test/contracts/contract/declare.test.ts`, `contracts/versions/accepts.test.ts`: host-keyed keyed members (kind in the data and the
   fingerprint, an undeclared kind refused; a changed key kind only refused).
 - `documents/definition.test.ts`: `keyed: Session` sets `host`; types; an undeclared kind refused.
 - `documents/handles.test.ts`: a host-keyed handle's `change`/`get`/`keys`/`watch`/`at`/`retire` with addresses (in
   memory); strings, the empty string and an omitted key refused.
 - `documents/slot.test.ts`: re-declaring with another key kind fails.
-- `documents/keyed-slot.test.ts`: a host data change's documents read in the step (`readChanged`: absent, unchanged,
+- `documents/keyed/keyed-slot/cold-loads-and-eviction.test.ts`: a host data change's documents read in the step (`readChanged`: absent, unchanged,
   present) and adopted (`adoptChanged`: a pinned key's creation and retirement, a resident's); a `failed` one leaves
   the resident and the pinned key at their previous (non-`initial()`) value.
 - `documents/persistence.test.ts`: host-keyed records store `host = key`, string-keyed `NULL`; the discriminator.
-- `host/members.test.ts`: a host-keyed member read by address through a same-host reference and pinned by
+- `host/members/members.test.ts`: a host-keyed member read by address through a same-host reference and pinned by
   `at(address)` in another factory, strings refused; a handle keyed otherwise refused.
-- `store/store.test.ts`: a schema 2 store migrates to 3 with its records.
+- `store/store/lifecycle-and-commits.test.ts`: a schema 2 store migrates to 3 with its records.
 - `store/engine.test.ts`: `host` written, read, listed by host; the partial index.
-- `store/host-column.test.ts`: the helper, encode/decode, the canonical key (lone surrogate, NUL), refusals.
-- `store/table.test.ts`, `store/columns.test.ts`: one host column, no `opt`, the automatic index (and none when the
+- `store/columns/host-column.test.ts`: the helper, encode/decode, the canonical key (lone surrogate, NUL), refusals.
+- `store/tables/table.test.ts`, `store/columns/columns.test.ts`: one host column, no `opt`, the automatic index (and none when the
   key starts with it), a declared `host` index, fingerprint changes with the kind, key and row types.
-- `store/rows.test.ts`, `store/expression.test.ts`: puts, keys, `stored`/`addressed`, set, `eq`/`ne`/`inArray` with
+- `store/columns/rows.test.ts`, `store/expression/expression.test.ts`: puts, keys, `stored`/`addressed`, set, `eq`/`ne`/`inArray` with
   addresses; order comparisons, `isNull`, `prefix` and expressions refused.
-- `store/table-changes.test.ts`: the `tx.get` overlay of a host column. `store/applier.test.ts`: host column records.
-- `store/export.test.ts`: the host selection. `store/import.test.ts`: `importStore` refuses a host archive.
-- `store/host-data.test.ts`: export; import into an empty store, into one with data (refuse, replace), a copy under a
+- `store/tables/table-changes.test.ts`: the `tx.get` overlay of a host column. `store/commits/applier.test.ts`: host column records.
+- `store/archive/export.test.ts`: the host selection. `store/archive/import.test.ts`: `importStore` refuses a host archive.
+- `store/archive/host-data.test.ts`: export; import into an empty store, into one with data (refuse, replace), a copy under a
   new address (keys and cells rewritten, JSON untouched); another kind, an older table without its owner's history
   and a key collision refused; forged archives refused (no host, no end, no host column, a foreign host cell or record,
   another history, no base); a base with deltas folded; rows checked by the recorded host column (a moved host
   annotation); a `migrating` table without history refused; selection by the canonical key; import and delete off
   the public surface; delete and its outbox writes.
-- `store/import-migration.test.ts`: rows through edits and `rows`/`update` steps with `$v` exact, stopping at the
+- `store/archive/import-migration.test.ts`: rows through edits and `rows`/`update` steps with `$v` exact, stopping at the
   recorded version, a `migrating` archive resumed, a `json(...)` cell a step sets taking the column's version (an
   untouched one keeping its own), a version outside the history refused.
 - `host/host-data.test.ts`: the gate (exclusive sections, turns passed on when given up); pinned keys, residents and
@@ -322,11 +322,11 @@ directory in place and the old one aside. After (4) succeeded, `server.archive` 
   newer one refused; an activation (a view pinning the board's key) waiting during an import; a reload during an
   import, with a queued import seeing the table its successor migrated; activated owners released when the import is
   refused; no store.
-- `node/app/archive.test.ts`: the server part packed and unpacked into staging; refusals leave nothing.
-- `node/app/app.test.ts`: export, import (copy, refuse, replace) and delete carry the server's records and rows; the
+- `node/app/archive/archive.test.ts`: the server part packed and unpacked into staging; refusals leave nothing.
+- `node/app/app/installs-and-transfer.test.ts`: export, import (copy, refuse, replace) and delete carry the server's records and rows; the
   ordering (undone before the commit, kept after an unknown outcome, delete on the server first, an orphan directory
   removed by a repeated delete).
-- Example `test/examples/66-host-data.ts`: a server document and table rows keyed by a worker host address travel
+- Example `test/examples/63-68-answers-files-and-events/66-host-data.ts`: a server document and table rows keyed by a worker host address travel
   with that host's export and import (Chord level: `exportHostData`, `importHostData` as a copy, the refusal,
   `deleteHostData`; the kit does the same per address).
 

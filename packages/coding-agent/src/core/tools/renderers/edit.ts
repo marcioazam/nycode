@@ -7,12 +7,12 @@
  */
 
 import { Box, Container, Spacer, Text } from "@nycode/tui";
-import { renderDiff } from "../../../modes/interactive/components/diff.ts";
+import { renderDiff } from "../../../modes/interactive/components/tool-output/diff.ts";
 import type { Theme } from "../../../modes/interactive/theme/theme.ts";
-import type { ToolDefinition } from "../../extensions/types.ts";
-import type { EditToolDetails } from "../edit.ts";
-import { computeEditsDiff, type Edit, type EditDiffError, type EditDiffResult } from "../edit-diff.ts";
-import { renderToolPath, str } from "../render-utils.ts";
+import type { ToolRenderers } from "../../extensions/types.ts";
+import type { EditToolDetails } from "../file-mutation/edit.ts";
+import { computeEditsDiff, type Edit, type EditDiffError, type EditDiffResult } from "../file-mutation/edit-diff.ts";
+import { renderToolPath, sanitizeInline, sanitizeMultiline, str } from "./format.ts";
 
 type EditPreview = EditDiffResult | EditDiffError;
 export type EditRenderState = {
@@ -29,16 +29,17 @@ type EditToolResultLike = {
 	content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
 	details?: EditToolDetails;
 };
+// Internal and read only here, so `undefined` stands for absent (ADR-0037).
 type EditCallRenderComponent = Box & {
-	preview?: EditPreview;
-	previewArgsKey?: string;
+	preview?: EditPreview | undefined;
+	previewArgsKey?: string | undefined;
 	previewPending?: boolean;
 	settledError?: boolean;
 };
 function createEditCallRenderComponent(): EditCallRenderComponent {
 	return Object.assign(new Box(1, 1, (text: string) => text), {
-		preview: undefined as EditPreview | undefined,
-		previewArgsKey: undefined as string | undefined,
+		preview: undefined,
+		previewArgsKey: undefined,
 		previewPending: false,
 		settledError: false,
 	});
@@ -86,7 +87,7 @@ function formatEditCall(args: RenderableEditArgs | undefined, theme: Theme, cwd:
 	try {
 		pathDisplay = renderToolPath(rawPath, theme, cwd);
 	} catch {
-		pathDisplay = rawPath ? theme.fg("accent", rawPath) : theme.fg("toolOutput", "...");
+		pathDisplay = rawPath ? theme.fg("accent", sanitizeInline(rawPath)) : theme.fg("toolOutput", "...");
 	}
 	return `${theme.fg("toolTitle", theme.bold("edit"))} ${pathDisplay}`;
 }
@@ -108,12 +109,12 @@ function formatEditResult(
 		if (!errorText || errorText === previewError) {
 			return undefined;
 		}
-		return theme.fg("error", errorText);
+		return theme.fg("error", sanitizeMultiline(errorText));
 	}
 
 	const resultDiff = result.details?.diff;
 	if (resultDiff && resultDiff !== previewDiff) {
-		return renderDiff(resultDiff, { filePath: rawPath ?? undefined });
+		return renderDiff(resultDiff, rawPath === null ? {} : { filePath: rawPath });
 	}
 
 	return undefined;
@@ -151,7 +152,9 @@ function buildEditCallComponent(
 	}
 
 	const body =
-		"error" in component.preview ? theme.fg("error", component.preview.error) : renderDiff(component.preview.diff);
+		"error" in component.preview
+			? theme.fg("error", sanitizeMultiline(component.preview.error))
+			: renderDiff(component.preview.diff);
 	component.addChild(new Spacer(1));
 	component.addChild(new Text(body, 0, 0));
 	return component;
@@ -176,7 +179,7 @@ function setEditPreview(
 	return changed;
 }
 
-export const editRenderers: Pick<ToolDefinition<any, any>, "renderCall" | "renderResult"> = {
+export const editRenderers: ToolRenderers = {
 	renderCall(args, theme, context) {
 		const component = getEditCallRenderComponent(context.state, context.lastComponent);
 		const previewInput = getRenderablePreviewInput(args as RenderableEditArgs | undefined);

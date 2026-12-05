@@ -104,7 +104,7 @@ export function telemetryStoreConformance(name: string, factory: () => Promise<S
 			await f.flush();
 			const first = await f.store.findTraces();
 			expect(first.traces).toHaveLength(20);
-			expect(first.cursor).toBeDefined();
+			if (first.cursor === undefined) throw new Error("Expected a cursor after a full first page");
 			const rest = await f.store.findTraces({ cursor: first.cursor });
 			expect(rest.traces).toHaveLength(5);
 			expect(rest.cursor).toBeUndefined();
@@ -114,7 +114,11 @@ export function telemetryStoreConformance(name: string, factory: () => Promise<S
 			const ids: string[] = [];
 			let cursor: string | undefined;
 			do {
-				const page = await f.store.findTraces({ name: "root", limit: 3, cursor });
+				const page = await f.store.findTraces({
+					name: "root",
+					limit: 3,
+					...(cursor === undefined ? {} : { cursor }),
+				});
 				ids.push(...page.traces.map((trace) => trace.traceId));
 				cursor = page.cursor;
 			} while (cursor);

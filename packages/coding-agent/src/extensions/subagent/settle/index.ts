@@ -21,19 +21,20 @@ export function registerHeadlessSettle(nycode: ExtensionAPI): void {
 	if (!headlessSettleEnabled()) return;
 	/** Background runs started in this session whose completion notice has not been delivered yet. */
 	const awaiting = new Set<string>();
-	let wake: (() => void) | undefined;
+	const waiters = new Set<() => void>();
 	let shutdown = false;
 	const nudge = (): void => {
-		const resolve = wake;
-		wake = undefined;
-		resolve?.();
+		const pending = [...waiters];
+		waiters.clear();
+		for (const resolve of pending) resolve();
 	};
 	// The stop event goes out in the same delivery as the completion message, just before it is queued; the waiter
 	// resumes in a later microtask, after the message is in the queue.
-	nycode.events.on(SUBAGENT_CHANNEL, (data) => {
+	const unsubscribe = nycode.events.on(SUBAGENT_CHANNEL, (data) => {
 		if (!isSubagentPhaseEvent(data)) return;
 		if (data.phase === "start") {
-			if (backgroundRun(data.agentId)) awaiting.add(data.agentId);
+			const run = backgroundRun(data.agentId);
+			if (run?.state === "running") awaiting.add(data.agentId);
 			return;
 		}
 		awaiting.delete(data.agentId);
@@ -42,13 +43,15 @@ export function registerHeadlessSettle(nycode: ExtensionAPI): void {
 	// A signal disposes the session: quitting cancels the children, and the wait must not outlive the session.
 	nycode.on("session_shutdown", () => {
 		shutdown = true;
+		awaiting.clear();
+		unsubscribe?.();
 		nudge();
 	});
 	nycode.on("agent_before_settle", async (_event, ctx) => {
 		if (ctx.hasUI || (ctx.mode !== "print" && ctx.mode !== "json")) return;
 		while (!shutdown && awaiting.size > 0) {
 			await new Promise<void>((resolve) => {
-				wake = resolve;
+				waiters.add(resolve);
 			});
 		}
 	});

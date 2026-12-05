@@ -1,7 +1,7 @@
 // Session sync as decided (decisions S3, S5, S7, W9, "The outbox is optional, internal and versioned", "p3 meeting,
 // 2026-11-02"), played with Chord's real pieces: a laptop store with an outbox, `store.outbox.read`/`trim`,
 // `store.export` with `encodeJsonl`, `importStore`, and batch apply, `applyBatch` (internal: exported from
-// `chord` marked internal, imported here from `src/store/apply-batch.ts`; it takes the `ChordStore` behind
+// `chord` marked internal, imported here from `src/store/commits/apply-batch.ts`; it takes the `ChordStore` behind
 // `openStore`'s `Store`). Radius and the laptop's sync client are stand-ins written for this example (`radius.ts`,
 // `sync.ts`), not Chord APIs: the sync layer is not built yet (slices.md, "The sync layer").
 // Steps: 1. a session on the laptop; 2. the handshake and a first upload; 3. a second sync moves only the tail;

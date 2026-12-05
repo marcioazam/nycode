@@ -9,9 +9,9 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { withFileMutationQueue } from "../../core/tools/file-mutation-queue.ts";
-import { resolveToCwd } from "../../core/tools/path-utils.ts";
-import type { ReadToolDetails } from "../../core/tools/read.ts";
+import { withFileMutationQueue } from "../../core/tools/file-mutation/file-mutation-queue.ts";
+import { resolveToCwd } from "../../core/tools/path-resolution.ts";
+import type { ReadToolDetails } from "../../core/tools/read/read.ts";
 import { applyLineEdit, formatTagged, TAG_PREFIX } from "./hashline.ts";
 
 /** True when the hashline edit mode is on. */

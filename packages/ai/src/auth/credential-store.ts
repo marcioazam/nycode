@@ -1,4 +1,4 @@
-import { operationSignal, raceWithAbortSignal } from "../utils/abort.ts";
+import { operationSignal, raceWithAbortSignal } from "../utils/abort/abort.ts";
 import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "./types.ts";
 
 /**

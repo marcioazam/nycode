@@ -4,7 +4,7 @@
 
 export type { LiveRef } from "../surfaces/live.ts";
 export type { PageState } from "../surfaces/page-state.ts";
-export type { Bridge, BridgeRequest, BridgeStart, LauncherMessage, SandboxMessage } from "./bridge.ts";
+export type { Bridge, BridgeRequest, BridgeStart, LauncherMessage, SandboxMessage } from "./launcher-link/bridge.ts";
 export {
 	type AttachedFile,
 	startTerminalRuntime,

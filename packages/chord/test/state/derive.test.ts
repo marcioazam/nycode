@@ -1,24 +1,17 @@
+// Tests of derives (`state/derive.ts`): the pull model, one frame per batch diffed from what the watches had, failures and healing, `mapShared`.
 import { describe, expect, it, vi } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../src/context/index.ts";
 import { arr, int, local, method, obj, str } from "../../src/contracts/index.ts";
 import { applyImmutable, type Op } from "../../src/delta/index.ts";
 import { defineDocument, type SingletonHandle } from "../../src/documents/index.ts";
 import type { Self } from "../../src/host/index.ts";
-import { ChordObject } from "../../src/host/object.ts";
+import { ChordObject } from "../../src/host/object/object.ts";
 import type { JsonValue } from "../../src/json.ts";
 import { mapShared } from "../../src/state/index.ts";
 import { Batch, Derive, type FramedOwner, FramedSource, Source, type Subscriber } from "../../src/state/internal.ts";
 import type { Watchable, WatchCall } from "../../src/watch.ts";
-import {
-	changesOf,
-	delivered,
-	expectCollected,
-	framesOf,
-	instancesOf,
-	loaded,
-	metered,
-	restartable,
-} from "../support.ts";
+import { loaded, restartable } from "../support/hosts.ts";
+import { changesOf, delivered, expectCollected, framesOf, instancesOf, metered } from "../support/observation.ts";
 
 const objects = instancesOf(ChordObject, "attempt");
 

@@ -73,11 +73,11 @@ address's path). The key is an injective tuple built with Chord's escaped key jo
 
 ```ts
 key = joinKey([
-	Type.name, String(Type.version), Type.fingerprint,
-	params.key,                                                     // CheckedParams' identity key
-	joinKey([address.kind, canonicalJson(address.params)]),         // the WireAddress the placement computed
-	caller.principal === undefined ? "-" : `+${principalJson(caller.principal)}`, // the principal's own JSON
-	caller.incarnation,
+ Type.name, String(Type.version), Type.fingerprint,
+ params.key,                                                     // CheckedParams' identity key
+ joinKey([address.kind, canonicalJson(address.params)]),         // the WireAddress the placement computed
+ caller.principal === undefined ? "-" : `+${principalJson(caller.principal)}`, // the principal's own JSON
+ caller.incarnation,
 ]);
 ```
 
@@ -185,17 +185,17 @@ failure (a provider's `failed { broken }` too) before anything is told (teardown
 
 ## 6. Build
 
-- `host/host.ts` `bind`: for a `path` placement without a dependent on a path that is not suspended or unreachable,
+- `host/hosting/placement.ts` `bind`: for a `path` placement without a dependent on a path that is not suspended or unreachable,
   compute the key and look it up in the path's table; join the `RemoteObject` found (and call `path.requested()` if it
   is failed waiting on an unlinked path), else create it, store it, then attach it. Otherwise as today.
-- `remote/path.ts`, `host/route.ts`: `Path.requested()`, a route handles it like an attach; the path tells whether it
+- `remote/path.ts`, `host/routing/route.ts`: `Path.requested()`, a route handles it like an attach; the path tells whether it
   is suspended or unreachable.
-- `remote/remote-object.ts`: a set of bindings; `hold` adds (a live object retargets and tells the new binding at
+- `remote/consumer/remote-object.ts`: a set of bindings; `hold` adds (a live object retargets and tells the new binding at
   once); `unhold` removes: not the last, cancels that binding's calls on the current hold; the last, `release`.
   `#move`, `lost`, `revoke`, `tooLarge`, `#end` tell every binding (retarget all in one batch, then `moved()` each).
   Table removal by identity through a callback the host gives. `Binding.bind` already retargets and tells a new
   binding; `hold` does not repeat it.
-- **Retry transfer** (`host/reference.ts`, `remote/remote-object.ts`, `host/object.ts`): `Binding.retry` passes itself
+- **Retry transfer** (`host/reference/reference.ts`, `remote/consumer/remote-object.ts`, `host/object/object.ts`): `Binding.retry` passes itself
   (`Target.retry(walk, binding)`); `ChordObject.retry` ignores the binding and keeps its walk-based behaviour (its other
   callers unchanged). `RemoteObject.retry` after `too_large/part` creates a private `RemoteObject` (never indexed),
   places it, and moves the binding with an internal atomic `Binding.transfer(target)`: removed from the old target,
@@ -206,15 +206,15 @@ failure (a provider's `failed { broken }` too) before anything is told (teardown
   public reference, never runs the old object's `#end` on the moved binding, a throwing placement fails only that
   binding, the private object never enters or evicts a table entry, and a `self.get` binding's private object keeps
   its dependent's chain.
-- **Seen members** (`remote/replica.ts`, `host/reference.ts`, `host/reference-source.ts`): each replica counts the values
+- **Seen members** (`remote/consumer/replica.ts`, `host/reference/reference.ts`, `host/reference/reference-source.ts`): each replica counts the values
   it adopts (`generation`, one integer). A joining binding records, only for members failed or missing at the join,
   the generation it saw (a sparse map); such a member is seen once the replica's generation passes it, whether the
   binding read it or not. An unseen member's watch opens as on a fresh failed snapshot. Per amendment 2, a join to an
   object that is not live records every state member of the contract (one pass over its members at the join, none
   per read); a join to a live one only the failed or missing ones; a binding's sources made before a join (a binding
   that followed another object) keep the members they hold values of.
-- **Call owners** (`host/reference.ts` `Binding.#send`, `Target.call`, `remote/remote-object.ts` `call`,
-  `remote/consumer.ts` `call` and `OutgoingCall`, `remote/calls.ts` `CallWindow`): an internal owner token (the binding)
+- **Call owners** (`host/reference/reference.ts` `Binding.#send`, `Target.call`, `remote/consumer/remote-object.ts` `call`,
+  `remote/consumer/consumer.ts` `call` and `OutgoingCall`, `remote/calls.ts` `CallWindow`): an internal owner token (the binding)
   travels from `Binding.#send` to the consumer's call record; never on the wire. `CallWindow` gains owner-scoped removal
   of queued calls (hold-wide removal stays for loading, failure and release; relay windows unchanged).
   `ConsumerSide.cancelCalls(hold, owner, label)` removes and rejects every queued call of the owner first, then sends

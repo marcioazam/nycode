@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../src/context/index.ts";
 import { createHost } from "../../src/index.ts";
 import { pageState } from "../../src/surfaces/page-state.ts";
-import { expectCollected } from "../support.ts";
+import { expectCollected } from "../support/observation.ts";
 
 /** A client host with nothing to load. */
 async function client() {

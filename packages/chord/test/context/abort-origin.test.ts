@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { abortFrom, abortOrigin } from "../../src/context/abort-origin.ts";
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from "../../src/context/index.ts";
-import { withLinkedAbortSignal } from "../../src/host/ctx.ts";
-import { expectCollected } from "../support.ts";
+import { withLinkedAbortSignal } from "../../src/host/call-context/ctx.ts";
+import { expectCollected } from "../support/observation.ts";
 
 describe("the origin of an abort", () => {
 	it("is the signal itself when nothing linked it, and the first source of a linked signal", () => {

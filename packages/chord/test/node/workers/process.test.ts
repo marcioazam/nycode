@@ -6,7 +6,7 @@ import type * as childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FromWorker } from "../../../src/node/workers/control.ts";
+import type { FromWorker } from "../../../src/node/workers/coordination/control.ts";
 import { WorkerProcess } from "../../../src/node/workers/process.ts";
 import { until } from "./support.ts";
 

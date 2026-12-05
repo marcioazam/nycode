@@ -17,7 +17,20 @@
 
 ### Fixed
 
+- Host data operations (export, import, delete) refuse a closed host instead of writing to a store that may already serve another host
+- A reload no longer throws when an object's fate starts after plugin code of an earlier fate released its last reference: it reports the object `ended`
+- An admission `allow` value with no canonical JSON (a BigInt, a cycle) breaks the decision instead of leaving an unhandled rejection
+- A late result of an aborted call no longer answers, nor removes from the call table, a new call that reused its id (which ran uncounted and unabortable)
+- Decoding a JSONL archive line split across many chunks is linear instead of quadratic
 - A relay forwards a `bound` or `state` it filtered down to no entry (its holds released or not relayed over that link) empty, as it forwards a filtered `event`, instead of acknowledging it upstream at once: behind another relay that `ack` credited the oldest message of the origin there, another provider's, which then pushed past its window ([ERNDL-1477 Chord: a hold's first answer goes past the flow-control window](https://linear.app/earendil/issue/ERNDL-1477)).
+- A relay acknowledged a `bound`/`state` left without entries before the earlier unacknowledged messages of the same upstream link, so a worker could drop a binding fence early and decode calls by the new binding too soon; the empty ack now goes right after the ack of the last earlier message of its link still in flight
+- Counted the heartbeat's ping and pong bytes in `chord.link.bytes`, as the instrument documents for every encoded message (they were the only messages sent uncounted, unlike fence pings)
+- The member check reported a raw `TypeError: Cannot convert undefined or null to object` when a factory returns nothing; it now reports each missing member by name (for example `app.store: go: a method is a function`)
+- The client update path called `outdated` with the connection loop still running when a scripts set with another base arrived; the loop now stops first, as documented and as the reconnect path already did
+- `sameCause` compares error `details` by value instead of serialization: key order no longer makes the same cause look different
+- A `waiting` failure's root cause is found through the cause chain, so blocker labels containing `": "` no longer corrupt it
+- The plugin sandbox's runtime `require` refuses the bare API name, as the build does, instead of latching an empty API version that broke later versioned requires
+- Plugin dependency installation keeps only the 64 KiB tail of npm and git output for its error message instead of all of it
 
 ## [2.0.3] - 2026-11-26
 

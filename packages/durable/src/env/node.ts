@@ -1,6 +1,6 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { constants, createWriteStream, type Dir, type Stats, type WriteStream } from "node:fs";
+import { constants, createWriteStream, type WriteStream } from "node:fs";
 import {
 	access,
 	appendFile,
@@ -18,9 +18,8 @@ import {
 	stat,
 	writeFile,
 } from "node:fs/promises";
-import { homedir, constants as osConstants, tmpdir } from "node:os";
-import { basename, isAbsolute, join, resolve, win32 } from "node:path";
-import { fileURLToPath } from "node:url";
+import { constants as osConstants, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import type { Context } from "@nycode/chord/context";
 import { StreamDecoder } from "./decode.ts";
 import {
@@ -32,28 +31,39 @@ import {
 	type FileChange,
 	FileError,
 	type FileInfo,
-	type FileKind,
 	type FileWatcher,
-	type LineScan,
 	ok,
 	type Result,
 	type ShellExecOptions,
 	type ShellExecResult,
 	type ShellOutputInfo,
-	type TextLine,
 	type TextLineReader,
 	toError,
 	type WatchTarget,
 } from "./index.ts";
-import { LineScanner } from "./line-scan.ts";
+import {
+	abortResult,
+	fileInfoFromStats,
+	isNodeError,
+	NodeBinaryReader,
+	NodeDirReader,
+	NodeTextLineReader,
+	resolvePath,
+	symlinkRefused,
+	toFileError,
+} from "./node-files.ts";
+import {
+	getShellConfig,
+	getShellEnv,
+	killProcessTree,
+	SHELL_COMMAND_ENV_VAR,
+	waitForChildProcess,
+} from "./node-shell.ts";
 import { NodeFileWatcher, type NodeWatchOptions } from "./node-watch.ts";
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_TIMEOUT_SECONDS = MAX_TIMEOUT_MS / 1000;
-const EXIT_STDIO_GRACE_MS = 100;
 const SPILL_HIGH_WATER_MARK = 1024 * 1024;
-/** Largest single read of a `BinaryReader`, so a huge `length` allocates only as much as the file yields. */
-const BINARY_READ_CHUNK = 1024 * 1024;
 
 type SpillChunk = string | Uint8Array;
 
@@ -70,594 +80,12 @@ function resolveTimeoutMs(timeout: number | undefined): Result<number | undefine
 	return ok(timeoutMs);
 }
 
-function resolvePath(cwd: string, path: string): string {
-	let normalized = path;
-	if (normalized === "~") {
-		normalized = homedir();
-	} else if (normalized.startsWith("~/") || (process.platform === "win32" && normalized.startsWith("~\\"))) {
-		normalized = join(homedir(), normalized.slice(2));
-	} else if (normalized.startsWith("file://")) {
-		try {
-			normalized = fileURLToPath(normalized);
-		} catch {
-			// Keep malformed URLs as ordinary paths so filesystem methods preserve their non-throwing contract.
-		}
-	}
-	return isAbsolute(normalized) ? resolve(normalized) : resolve(cwd, normalized);
-}
-
-function fileKindFromStats(stats: {
-	isFile(): boolean;
-	isDirectory(): boolean;
-	isSymbolicLink(): boolean;
-}): FileKind | undefined {
-	if (stats.isFile()) return "file";
-	if (stats.isDirectory()) return "directory";
-	if (stats.isSymbolicLink()) return "symlink";
-	return undefined;
-}
-
-function fileInfoFromStats(
-	path: string,
-	stats: { isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean; size: number; mtimeMs: number },
-): Result<FileInfo, FileError> {
-	const kind = fileKindFromStats(stats);
-	if (!kind) return err(new FileError("invalid", "Unsupported file type", path));
-	return ok({
-		name: basename(path),
-		path,
-		kind,
-		size: stats.size,
-		mtimeMs: stats.mtimeMs,
-	});
-}
-
-function isNodeError(error: unknown): error is NodeJS.ErrnoException {
-	return error instanceof Error && "code" in error;
-}
-
-function toFileError(error: unknown, fallbackPath?: string): FileError {
-	if (error instanceof FileError) return error;
-	const cause = toError(error);
-	const nodeError = isNodeError(error) ? error : undefined;
-	const path = typeof nodeError?.path === "string" ? nodeError.path : fallbackPath;
-	if (nodeError) {
-		const message = nodeError.message;
-		switch (nodeError.code) {
-			case "ABORT_ERR":
-				return new FileError("aborted", message, path, cause);
-			case "ENOENT":
-				return new FileError("not_found", message, path, cause);
-			case "EACCES":
-			case "EPERM":
-				return new FileError("permission_denied", message, path, cause);
-			case "ENOTDIR":
-				return new FileError("not_directory", message, path, cause);
-			case "EISDIR":
-				return new FileError("is_directory", message, path, cause);
-			case "EINVAL":
-				return new FileError("invalid", message, path, cause);
-		}
-	}
-	return new FileError("unknown", cause.message, path, cause);
-}
-
-function abortResult<TValue>(signal: AbortSignal | undefined, path?: string): Result<TValue, FileError> | undefined {
-	return signal?.aborted ? err(new FileError("aborted", "aborted", path)) : undefined;
-}
-
-async function pathExists(path: string): Promise<boolean> {
-	try {
-		await access(path, constants.F_OK);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-async function runCommand(
-	command: string,
-	args: string[],
-	timeoutMs: number,
-): Promise<{ stdout: string; status: number | null }> {
-	return await new Promise((resolve) => {
-		let stdout = "";
-		let child: ReturnType<typeof spawn>;
-		try {
-			child = spawn(command, args, {
-				stdio: ["ignore", "pipe", "ignore"],
-				windowsHide: true,
-			});
-		} catch {
-			resolve({ stdout: "", status: null });
-			return;
-		}
-		const timeout = setTimeout(() => {
-			if (child.pid) killProcessTree(child.pid);
-		}, timeoutMs);
-		child.stdout?.setEncoding("utf8");
-		child.stdout?.on("data", (chunk: string) => {
-			stdout += chunk;
-		});
-		child.on("error", () => {
-			clearTimeout(timeout);
-			resolve({ stdout: "", status: null });
-		});
-		child.on("close", (status) => {
-			clearTimeout(timeout);
-			resolve({ stdout, status });
-		});
-	});
-}
-
-async function findExecutableOnPath(executable: string): Promise<string | null> {
-	const result = await runCommand(process.platform === "win32" ? "where" : "which", [executable], 5000);
-	if (result.status !== 0 || !result.stdout) return null;
-	const firstMatch = result.stdout.trim().split(/\r?\n/)[0];
-	return firstMatch && (await pathExists(firstMatch)) ? firstMatch : null;
-}
-
-// Keep in sync with packages/coding-agent/src/utils/shell.ts.
-// Git for Windows reports its POSIX shell as `<root>/usr/bin/sh.exe`.
-const GIT_FOR_WINDOWS_SHELL_SUFFIX = win32.join("usr", "bin", "sh.exe");
-
-// Git Bash of the Git for Windows installation whose git.exe is on PATH, wherever it is installed.
-// Returns the `<root>\bin\bash.exe` launcher, which sets up MSYSTEM and PATH for `usr\bin\bash.exe`.
-async function findGitBashOfGitOnPath(): Promise<string | null> {
-	const git = await findExecutableOnPath("git.exe");
-	if (!git) return null;
-	const result = await runCommand(git, ["var", "GIT_SHELL_PATH"], 5000);
-	if (result.status !== 0) return null;
-	const gitShell = win32.normalize(result.stdout.trim());
-	if (!gitShell.toLowerCase().endsWith(`\\${GIT_FOR_WINDOWS_SHELL_SUFFIX}`)) return null;
-	const bash = win32.join(gitShell.slice(0, -GIT_FOR_WINDOWS_SHELL_SUFFIX.length), "bin", "bash.exe");
-	return (await pathExists(bash)) ? bash : null;
-}
-
-interface ShellConfig {
-	shell: string;
-	args: string[];
-	commandTransport?: "argv" | "stdin" | "env";
-}
-
-const SHELL_COMMAND_ENV_VAR = "NYCODE_BASH_COMMAND";
-
-// Keep in sync with packages/coding-agent/src/utils/shell.ts.
-function isLegacyWslBashPath(path: string): boolean {
-	const normalized = win32.normalize(path).toLowerCase();
-	const systemRoot = process.env.SystemRoot;
-	if (systemRoot) {
-		if (!/^[a-z]:[\\/]/i.test(systemRoot)) return false;
-		return ["System32", "Sysnative"].some(
-			(directory) => normalized === win32.join(systemRoot, directory, "bash.exe").toLowerCase(),
-		);
-	}
-	// Fall back to conventional launcher paths only when the Windows directory is unknown.
-	return /^[a-z]:\\windows\\(?:system32|sysnative)\\bash\.exe$/.test(normalized);
-}
-
-// Keep in sync with packages/coding-agent/src/utils/shell.ts.
-// Bash builds for Windows (Git Bash, MSYS2, Cygwin) parse their command line with the Cygwin
-// runtime, which silently cuts quoted arguments after about 8 KB and splits unquoted ones at
-// newlines (#12340), so `bash -c <command>` can run only part of a command. The command goes in
-// an environment variable instead, which arrives whole or not at all. The runner drops the
-// variable before the command runs so child processes do not inherit it, and fails if it is
-// missing, for callers that still append the command to `args`. The `unset` shares the
-// command's first line, so `$LINENO` and error line numbers match `bash -c`; `--` keeps a
-// command that starts with `-` from being read as an option of `eval`.
-const WINDOWS_ENV_COMMAND_RUNNER = `: "\${${SHELL_COMMAND_ENV_VAR}?nycode: the command was not passed in ${SHELL_COMMAND_ENV_VAR}}"; eval -- "unset ${SHELL_COMMAND_ENV_VAR}; $${SHELL_COMMAND_ENV_VAR}"`;
-
-function getBashShellConfig(shell: string): ShellConfig {
-	if (isLegacyWslBashPath(shell)) return { shell, args: ["-s"], commandTransport: "stdin" };
-	if (process.platform === "win32" && isWindowsBashPath(shell)) {
-		return { shell, args: ["-c", WINDOWS_ENV_COMMAND_RUNNER], commandTransport: "env" };
-	}
-	return { shell, args: ["-c"] };
-}
-
-// Other custom shells keep argv. Launchers under WindowsApps (the `bash.exe` alias and its
-// package directories) start WSL, which does not receive Windows environment variables.
-function isWindowsBashPath(path: string): boolean {
-	const segments = win32.normalize(path).toLowerCase().split("\\");
-	const name = segments.pop();
-	return (name === "bash.exe" || name === "bash") && !segments.includes("windowsapps");
-}
-
-async function getShellConfig(customShellPath?: string): Promise<Result<ShellConfig, ExecutionError>> {
-	if (customShellPath) {
-		if (await pathExists(customShellPath)) {
-			return ok(getBashShellConfig(customShellPath));
-		}
-		return err(new ExecutionError("shell_unavailable", `Custom shell path not found: ${customShellPath}`));
-	}
-	if (process.platform === "win32") {
-		const candidates: string[] = [];
-		const programFiles = process.env.ProgramFiles;
-		if (programFiles) candidates.push(`${programFiles}\\Git\\bin\\bash.exe`);
-		const programFilesX86 = process.env["ProgramFiles(x86)"];
-		if (programFilesX86) candidates.push(`${programFilesX86}\\Git\\bin\\bash.exe`);
-		for (const candidate of candidates) {
-			if (await pathExists(candidate)) {
-				return ok(getBashShellConfig(candidate));
-			}
-		}
-		// Must precede the generic bash.exe lookup, which usually finds the WSL launcher in System32 first.
-		const gitBash = await findGitBashOfGitOnPath();
-		if (gitBash) {
-			return ok(getBashShellConfig(gitBash));
-		}
-		const bashOnPath = await findExecutableOnPath("bash.exe");
-		if (bashOnPath) {
-			return ok(getBashShellConfig(bashOnPath));
-		}
-		return err(
-			new ExecutionError(
-				"shell_unavailable",
-				`No bash shell found. Options:\n` +
-					`  1. Install Git for Windows: https://git-scm.com/download/win\n` +
-					`  2. Add your bash to PATH (Cygwin, MSYS2, etc.)\n` +
-					"  3. Configure an explicit shellPath\n\n" +
-					`Searched Git Bash in:\n${candidates.map((path) => `  ${path}`).join("\n")}\n` +
-					"  the Git for Windows installation of git.exe on PATH",
-			),
-		);
-	}
-
-	if (await pathExists("/bin/bash")) {
-		return ok(getBashShellConfig("/bin/bash"));
-	}
-	const bashOnPath = await findExecutableOnPath("bash");
-	if (bashOnPath) {
-		return ok(getBashShellConfig(bashOnPath));
-	}
-	return ok({ shell: "sh", args: ["-c"] });
-}
-
-function getShellEnv(
-	baseEnv?: NodeJS.ProcessEnv,
-	extraEnv?: Record<string, string>,
-	inheritEnv = true,
-): NodeJS.ProcessEnv {
-	if (!inheritEnv) return { ...extraEnv };
-	return {
-		...process.env,
-		...baseEnv,
-		...extraEnv,
-	};
-}
-
-function killProcessTree(pid: number): void {
-	if (process.platform === "win32") {
-		try {
-			const child = spawn(
-				join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe"),
-				["/F", "/T", "/PID", String(pid)],
-				{
-					stdio: "ignore",
-					detached: true,
-					windowsHide: true,
-				},
-			);
-			// A failed spawn emits "error" asynchronously; consume it to avoid crashing Node.
-			child.once("error", () => {});
-		} catch {
-			// Ignore errors.
-		}
-		return;
-	}
-
-	try {
-		process.kill(-pid, "SIGKILL");
-	} catch {
-		try {
-			process.kill(pid, "SIGKILL");
-		} catch {
-			// Process already dead.
-		}
-	}
-}
-
-function waitForChildProcess(
-	child: ChildProcess,
-	spillIsDraining: () => boolean,
-): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
-	return new Promise((resolvePromise, reject) => {
-		let settled = false;
-		let exited = false;
-		let exitCode: number | null = null;
-		let exitSignal: NodeJS.Signals | null = null;
-		let postExitTimer: ReturnType<typeof setTimeout> | undefined;
-		let stdoutEnded = child.stdout === null;
-		let stderrEnded = child.stderr === null;
-
-		const cleanup = (): void => {
-			if (postExitTimer) clearTimeout(postExitTimer);
-			child.removeListener("error", onError);
-			child.removeListener("exit", onExit);
-			child.removeListener("close", onClose);
-			child.stdout?.removeListener("end", onStdoutEnd);
-			child.stderr?.removeListener("end", onStderrEnd);
-			child.stdout?.removeListener("data", onData);
-			child.stderr?.removeListener("data", onData);
-		};
-		const finalize = (): void => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-			child.stdout?.destroy();
-			child.stderr?.destroy();
-			resolvePromise({ code: exitCode, signal: exitSignal });
-		};
-		const maybeFinalizeAfterExit = (): void => {
-			if (exited && stdoutEnded && stderrEnded) finalize();
-		};
-		const armIdleTimer = (): void => {
-			if (postExitTimer) clearTimeout(postExitTimer);
-			postExitTimer = setTimeout(() => {
-				if (spillIsDraining()) armIdleTimer();
-				else finalize();
-			}, EXIT_STDIO_GRACE_MS);
-		};
-		const onData = (): void => {
-			if (exited && !settled) armIdleTimer();
-		};
-		const onStdoutEnd = (): void => {
-			stdoutEnded = true;
-			maybeFinalizeAfterExit();
-		};
-		const onStderrEnd = (): void => {
-			stderrEnded = true;
-			maybeFinalizeAfterExit();
-		};
-		const onError = (error: Error): void => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-			reject(error);
-		};
-		const onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
-			exited = true;
-			exitCode = code;
-			exitSignal = signal;
-			maybeFinalizeAfterExit();
-			if (!settled) armIdleTimer();
-		};
-		const onClose = (code: number | null, signal: NodeJS.Signals | null): void => {
-			exitCode = code;
-			exitSignal = signal;
-			finalize();
-		};
-
-		child.stdout?.once("end", onStdoutEnd);
-		child.stderr?.once("end", onStderrEnd);
-		child.stdout?.on("data", onData);
-		child.stderr?.on("data", onData);
-		child.once("error", onError);
-		child.once("exit", onExit);
-		child.once("close", onClose);
-	});
-}
-
-/** Strict LF reader; Node readline does not report whether its final line was newline-terminated. */
-class NodeTextLineReader implements TextLineReader {
-	private readonly file: Awaited<ReturnType<typeof openFile>>;
-	private readonly path: string;
-	private readonly decoder = new StreamDecoder();
-	private readonly chunk = new Uint8Array(64 * 1024);
-	private byteOffset = 0;
-	private buffered = "";
-	private ended = false;
-	private closed = false;
-
-	constructor(file: Awaited<ReturnType<typeof openFile>>, path: string) {
-		this.file = file;
-		this.path = path;
-	}
-
-	async readLine(context: Context): Promise<Result<TextLine | undefined, FileError>> {
-		const aborted = abortResult<TextLine | undefined>(context.abortSignal, this.path);
-		if (aborted) return aborted;
-		if (this.closed) return err(new FileError("invalid", "Text line reader is closed", this.path));
-
-		try {
-			let newline = this.buffered.indexOf("\n");
-			while (newline === -1 && !this.ended) {
-				// Explicit positions allow an aborted read to be retried without skipping bytes.
-				const { bytesRead } = await this.file.read(this.chunk, 0, this.chunk.length, this.byteOffset);
-				const afterReadAbort = abortResult<TextLine | undefined>(context.abortSignal, this.path);
-				if (afterReadAbort) return afterReadAbort;
-				this.byteOffset += bytesRead;
-				this.ended = bytesRead === 0;
-				const text = this.ended ? this.decoder.decode() : this.decoder.decode(this.chunk.subarray(0, bytesRead));
-				// Only the new text is scanned, so a line longer than one read is not rescanned per read.
-				const found = text.indexOf("\n");
-				if (found !== -1) newline = this.buffered.length + found;
-				this.buffered += text;
-			}
-			if (newline !== -1) {
-				const text = this.buffered.slice(0, newline);
-				this.buffered = this.buffered.slice(newline + 1);
-				return ok({ text, terminated: true });
-			}
-			if (this.buffered.length === 0) return ok(undefined);
-			const text = this.buffered;
-			this.buffered = "";
-			return ok({ text, terminated: false });
-		} catch (error) {
-			return err(toFileError(error, this.path));
-		}
-	}
-
-	async close(_context: Context): Promise<void> {
-		if (this.closed) return;
-		this.closed = true;
-		this.buffered = "";
-		try {
-			await this.file.close();
-		} catch {
-			// Closing is best-effort, including after cancellation or an earlier I/O failure.
-		}
-	}
-}
-
-function closedResult<TValue>(what: string, path: string): Result<TValue, FileError> {
-	return err(new FileError("invalid", `${what} is closed`, path));
-}
-
-class NodeBinaryReader implements BinaryReader {
-	private readonly file: FileHandle;
-	private readonly path: string;
-	private closed = false;
-
-	constructor(file: FileHandle, path: string) {
-		this.file = file;
-		this.path = path;
-	}
-
-	async info(context: Context): Promise<Result<FileInfo, FileError>> {
-		const aborted = abortResult<FileInfo>(context.abortSignal, this.path);
-		if (aborted) return aborted;
-		if (this.closed) return closedResult("Binary reader", this.path);
-		try {
-			return fileInfoFromStats(this.path, await this.file.stat());
-		} catch (error) {
-			return err(toFileError(error, this.path));
-		}
-	}
-
-	async read(offset: number, length: number, context: Context): Promise<Result<Uint8Array, FileError>> {
-		const aborted = abortResult<Uint8Array>(context.abortSignal, this.path);
-		if (aborted) return aborted;
-		if (this.closed) return closedResult("Binary reader", this.path);
-		if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 0) {
-			return err(new FileError("invalid", "Offset and length must be non-negative safe integers", this.path));
-		}
-		const chunks: Uint8Array[] = [];
-		let total = 0;
-		try {
-			while (total < length) {
-				const chunk = new Uint8Array(Math.min(length - total, BINARY_READ_CHUNK));
-				const { bytesRead } = await this.file.read(chunk, 0, chunk.length, offset + total);
-				const afterReadAbort = abortResult<Uint8Array>(context.abortSignal, this.path);
-				if (afterReadAbort) return afterReadAbort;
-				if (bytesRead === 0) break;
-				chunks.push(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
-				total += bytesRead;
-			}
-		} catch (error) {
-			return err(toFileError(error, this.path));
-		}
-		if (chunks.length === 1) return ok(chunks[0]!);
-		const bytes = new Uint8Array(total);
-		let position = 0;
-		for (const chunk of chunks) {
-			bytes.set(chunk, position);
-			position += chunk.length;
-		}
-		return ok(bytes);
-	}
-
-	async scanLines(
-		options: { startLine: number; endLine?: number },
-		context: Context,
-	): Promise<Result<LineScan, FileError>> {
-		const aborted = abortResult<LineScan>(context.abortSignal, this.path);
-		if (aborted) return aborted;
-		if (this.closed) return closedResult("Binary reader", this.path);
-		let scanner: LineScanner;
-		try {
-			scanner = new LineScanner(options.startLine, options.endLine);
-		} catch {
-			return err(new FileError("invalid", "Invalid line range", this.path));
-		}
-		const chunk = new Uint8Array(64 * 1024);
-		try {
-			for (let position = 0; ; ) {
-				const { bytesRead } = await this.file.read(chunk, 0, chunk.length, position);
-				const afterReadAbort = abortResult<LineScan>(context.abortSignal, this.path);
-				if (afterReadAbort) return afterReadAbort;
-				if (bytesRead === 0) return ok(scanner.finish());
-				scanner.push(chunk.subarray(0, bytesRead));
-				position += bytesRead;
-			}
-		} catch (error) {
-			return err(toFileError(error, this.path));
-		}
-	}
-
-	async close(_context: Context): Promise<void> {
-		if (this.closed) return;
-		this.closed = true;
-		await this.file.close().catch(() => undefined);
-	}
-}
-
-class NodeDirReader implements DirReader {
-	private readonly dir: Dir;
-	private readonly path: string;
-	private done = false;
-	private closed = false;
-
-	constructor(dir: Dir, path: string) {
-		this.dir = dir;
-		this.path = path;
-	}
-
-	async next(
-		maxEntries: number,
-		context: Context,
-	): Promise<Result<{ entries: FileInfo[]; done: boolean }, FileError>> {
-		const aborted = abortResult<{ entries: FileInfo[]; done: boolean }>(context.abortSignal, this.path);
-		if (aborted) return aborted;
-		if (this.closed) return closedResult("Directory reader", this.path);
-		if (!Number.isSafeInteger(maxEntries) || maxEntries <= 0) {
-			return err(new FileError("invalid", "maxEntries must be a positive safe integer", this.path));
-		}
-		const entries: FileInfo[] = [];
-		try {
-			while (!this.done && entries.length < maxEntries) {
-				const entry = await this.dir.read();
-				if (entry === null) {
-					this.done = true;
-					break;
-				}
-				const loopAbort = abortResult<{ entries: FileInfo[]; done: boolean }>(context.abortSignal, this.path);
-				if (loopAbort) return loopAbort;
-				const entryPath = resolve(this.path, entry.name);
-				let stats: Stats;
-				try {
-					stats = await lstat(entryPath);
-				} catch (error) {
-					// Removed between enumeration and lstat: not part of the listing any more.
-					if (isNodeError(error) && error.code === "ENOENT") continue;
-					return err(toFileError(error, entryPath));
-				}
-				const info = fileInfoFromStats(entryPath, stats);
-				if (info.ok) entries.push(info.value);
-			}
-			return ok({ entries, done: this.done });
-		} catch (error) {
-			return err(toFileError(error, this.path));
-		}
-	}
-
-	async close(_context: Context): Promise<void> {
-		if (this.closed) return;
-		this.closed = true;
-		await this.dir.close().catch(() => undefined);
-	}
-}
-
-function symlinkRefused(path: string, cause?: Error): FileError {
-	return new FileError("invalid", "Refusing to follow a symbolic link", path, cause);
-}
-
 export class NodeExecutionEnv implements ExecutionEnv {
 	/** Every local environment sees the same files. */
 	readonly id: string = "node:local";
 	cwd: string;
-	private shellPath?: string;
-	private shellEnv?: NodeJS.ProcessEnv;
+	private shellPath: string | undefined;
+	private shellEnv: NodeJS.ProcessEnv | undefined;
 	private watchOptions: NodeWatchOptions;
 	private activeChildPids = new Set<number>();
 

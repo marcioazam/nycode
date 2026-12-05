@@ -27,13 +27,13 @@ member or a flag, never both (the types refuse it, and the declaration).
 
 ```ts
 export const Canvas = remote("canvas.board", {
-	version: 1,
-	params: { canvas: str() },
-	hostAddress: () => Server(),
-	state: { shapes: arr(ShapeRow), history: grantable(arr(Change)) },
-	events: { motion: Motion, reported: grantable(obj({ shape: str(), by: str() })) },
-	methods: { point: method(Point), add: grantable(method(obj({ shapes: arr(Shape) }), arr(str()))), clear: grantable(method()) },
-	flags: { export: messages.message("flagExport") },
+ version: 1,
+ params: { canvas: str() },
+ hostAddress: () => Server(),
+ state: { shapes: arr(ShapeRow), history: grantable(arr(Change)) },
+ events: { motion: Motion, reported: grantable(obj({ shape: str(), by: str() })) },
+ methods: { point: method(Point), add: grantable(method(obj({ shapes: arr(Shape) }), arr(str()))), clear: grantable(method()) },
+ flags: { export: messages.message("flagExport") },
 });
 type Names = GrantableName<typeof Canvas>; // "history" | "reported" | "add" | "clear" | "export"
 ```
@@ -100,8 +100,8 @@ type Names = GrantableName<typeof Canvas>; // "history" | "reported" | "add" | "
 
 ```ts
 type Reference<C> = PlainMembers<C> & { readonly [M in Grantable]?: Member<M> } & {
-	readonly granted: ReadonlySet<GrantableName<C>>;
-	readonly state: NativeWatchable<RefState>; retry(): void; release(): void;
+ readonly granted: ReadonlySet<GrantableName<C>>;
+ readonly state: NativeWatchable<RefState>; retry(): void; release(): void;
 };
 ```
 
@@ -152,11 +152,11 @@ type Reference<C> = PlainMembers<C> & { readonly [M in Grantable]?: Member<M> } 
 ## 3. The commit index for live reads
 
 **The problem.** After a commit, Chord tests every open read of every written table against every written row
-(`store/reads.ts`, `#refresh`). Bench round 1: 0.3 µs per (read, row), a commit of 3,549 rows with 4,020 reads blocked
+(`store/reads/reads.ts`, `#refresh`). Bench round 1: 0.3 µs per (read, row), a commit of 3,549 rows with 4,020 reads blocked
 4 s; a session state change skip-tested about 20,000 reads of other sessions.
 
 **The rule.** A pure speedup: a commit tests a read only if a written row could be in its result before or after the
-write; every candidate still goes through `skips()` as today. Per table, an index (`store/read-index.ts`, used only by
+write; every candidate still goes through `skips()` as today. Per table, an index (`store/live-reads/read-index.ts`, used only by
 `reads.ts`) keeps:
 
 1. **Equality buckets:** a read whose bound plan has, on this table, `column = value` conditions on a set of columns
@@ -200,7 +200,7 @@ none read, keeps no `ReferenceQuery`.
 ## 6. Benchmarks
 
 Before and after on the same machine, recorded in `benchmarks.md` ("Slice 15"): `links`, `shared-holds`, `events`,
-`live-query`, `slice-14`, `calls`, `derives`, `state-binding`, `store`; new: `test/bench/commit-index.ts` (one write
+`live-query`, `slice-14`, `calls`, `derives`, `state-binding`, `store`; new: `test/bench/store/commit-index.ts` (one write
 to one session's row with 10,000 open reads of other sessions: candidates, skips, probes, runs, ms) and the heap of a
 store reference (§5).
 
@@ -253,7 +253,7 @@ and `78-denial-messages.ts`.
   nothing (tested with `close` 600 and a stall of 300 ms). Not changed: `close` keeps its meaning (silence, the
   handshake included).
 - **§3, no `everyRead` switch:** the differential check is the skip test's oracle (every read equal to a fresh run
-  after every commit), shared with `skip.test.ts` (`test/store/read-world.ts`), over commits of 1 to 5,000 writes, with
+  after every commit), shared with `skip.test.ts` (`test/store/live-reads/read-world.ts`), over commits of 1 to 5,000 writes, with
   a mutation check (an index without its bucket lookups leaves reads stale). The old path also ran reads whose probe
   limit ran out on rows that could not concern them; the index does not (`skip.test.ts`' cost case now writes rows of
   the read's bucket).
@@ -261,7 +261,7 @@ and `78-denial-messages.ts`.
   weakly by its `QueriesData`), a getter per name on its prototype; the first read makes the `ReferenceQuery` and
   keeps it as an own property. Before any read the object has no own property: `Object.keys` lists nothing (`in` and
   `for…in` see the names). Heap per reference to a store of 23 named queries, none read: 6.35 KiB before, 1.30 KiB
-  after (`test/bench/reference-heap.ts`).
+  after (`test/bench/heap/reference-heap.ts`).
 - **Refusals are static per provider and version (B, review rounds 2 and 3):** a provider refuses an older version if
   that version has any refused member, whatever the caller was granted (main's rule); a consumer refused for a
   grantable member waits for a publication even if not granted it. Two designs that let refusals follow the grant

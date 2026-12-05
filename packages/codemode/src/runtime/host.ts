@@ -1,8 +1,8 @@
 import { Worker } from "node:worker_threads";
-import type { CodemodeSandboxOptions } from "../types.ts";
 import { type CodemodeWasmModule, loadQuickJSWasm } from "../wasm.ts";
 import { CodemodeSandboxBase, errorMessage, type VmLauncher } from "./execution.ts";
-import type { WorkerData } from "./protocol.ts";
+import type { WorkerData } from "./quickjs/protocol.ts";
+import type { CodemodeSandboxOptions } from "./sandbox-api.ts";
 
 function defaultWorkerUrl(): URL {
 	// `.ts` when running from source (tests, tsx), `.js` from the published dist.
@@ -49,7 +49,7 @@ function workerLauncher(options: CodemodeSandboxOptions): VmLauncher {
 		worker.on("error", (error: unknown) => {
 			events.failure({
 				kind: "sandbox",
-				name: error instanceof Error ? error.name : undefined,
+				...(error instanceof Error ? { name: error.name } : {}),
 				message: errorMessage(error),
 			});
 		});

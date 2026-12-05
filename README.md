@@ -207,7 +207,7 @@ Then configure an external project to consume one package and resolve all of
 its Nycode dependencies from the same artifact set. npm is the default:
 
 ```bash
-node scripts/use-local-packages.mjs \
+node scripts/package-install/use-local-packages.mjs \
   --manifest .artifacts/nycode-packages/manifest.json \
   --consumer ../my-project \
   --package @nycode/durable \
@@ -219,7 +219,7 @@ npm install --ignore-scripts
 For a pnpm project, point `--consumer` at the workspace root:
 
 ```bash
-node scripts/use-local-packages.mjs \
+node scripts/package-install/use-local-packages.mjs \
   --manifest .artifacts/nycode-packages/manifest.json \
   --consumer ../my-project \
   --package @nycode/agent-core \
@@ -244,7 +244,7 @@ npm run hydrate:model-data
 ./scripts/build-binaries.sh --skip-install --platform linux-x64 --out "$PWD/out"
 ```
 
-The script builds the executable with its runtime assets for the platform you name (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `windows-x64`, `windows-arm64`; all of them when `--platform` is omitted). Pass `--offline-model-data` to use the bundled model data instead of refreshing it. `./scripts/create-source-archive.sh --version <version> --ref <git-ref> --out <archive.tar.gz>` creates the deterministic source archive that releases carry.
+The script builds the executable with its runtime assets for the platform you name (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `windows-x64`, `windows-arm64`; all of them when `--platform` is omitted). Pass `--offline-model-data` to use the bundled model data instead of refreshing it. `./scripts/build/create-source-archive.sh --version <version> --ref <git-ref> --out <archive.tar.gz>` creates the deterministic source archive that releases carry.
 
 ## Security and quality gates
 

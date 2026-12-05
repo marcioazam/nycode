@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { MessageChannel, type MessagePort, Worker } from "node:worker_threads";
 import type { AgentToolResult } from "@nycode/agent-core";
 import type { TSchema } from "typebox";
-import { createSyntheticSourceInfo } from "../../source-info.ts";
+import { createSyntheticSourceInfo } from "../../resources/source-info.ts";
 import type {
 	Extension,
 	ExtensionContext,
@@ -23,6 +23,7 @@ import type {
 } from "../types.ts";
 import { createExtensionOrigin } from "./tiers.ts";
 import { WORKER_BOOTSTRAP_SOURCE } from "./worker-bootstrap.ts";
+import { parseWorkerMessage, type WorkerToHostRpc } from "./worker-messages.ts";
 
 export interface WorkerContextSnapshot {
 	cwd: string;
@@ -50,36 +51,8 @@ export interface LoadIsolatedExtensionOptions {
 	/** Startup and per-RPC timeout in ms. Default: 15000. */
 	timeoutMs?: number;
 	/** Host mediator for `op:*` and `ui.*` calls (can route through `prepend` policy). */
-	onOpCall?: WorkerOpInterceptor;
+	onOpCall?: WorkerOpInterceptor | undefined;
 }
-
-type WorkerToHostRpc =
-	| { kind: "ready" }
-	| { kind: "init_error"; message: string; stack?: string }
-	| { kind: "register_handler"; event: string; handlerId: string }
-	| { kind: "unregister_handler"; event: string; handlerId: string }
-	| {
-			kind: "register_tool";
-			name: string;
-			label: string;
-			description: string;
-			parameters: Record<string, unknown>;
-			exposure?: string;
-	  }
-	| { kind: "unregister_tool"; name: string }
-	| { kind: "register_command"; name: string; description?: string }
-	| { kind: "unregister_command"; name: string }
-	| {
-			kind: "register_flag";
-			name: string;
-			flagType: "boolean" | "string";
-			description?: string;
-			defaultValue?: boolean | string;
-	  }
-	| { kind: "unregister_flag"; name: string }
-	| { kind: "op_call"; callId: number; op: string; args: unknown }
-	| { kind: "rpc_result"; callId: number; ok: true; value: unknown }
-	| { kind: "rpc_result"; callId: number; ok: false; error: string; stack?: string };
 
 const DEFAULT_RPC_TIMEOUT_MS = 15_000;
 
@@ -295,6 +268,7 @@ export async function loadIsolatedExtension(options: LoadIsolatedExtensionOption
 				break;
 			}
 			case "register_tool": {
+				const exposure = parseExposure(msg.exposure);
 				extension.tools.set(msg.name, {
 					sourceInfo: extension.sourceInfo,
 					definition: {
@@ -302,7 +276,7 @@ export async function loadIsolatedExtension(options: LoadIsolatedExtensionOption
 						label: msg.label,
 						description: msg.description,
 						parameters: msg.parameters as unknown as TSchema,
-						exposure: parseExposure(msg.exposure),
+						...(exposure === undefined ? {} : { exposure }),
 						execute: async (toolCallId, params, _signal, _onUpdate, ctx) => {
 							const result = await sendRpc({
 								kind: "invoke_tool",
@@ -325,7 +299,7 @@ export async function loadIsolatedExtension(options: LoadIsolatedExtensionOption
 			case "register_command":
 				extension.commands.set(msg.name, {
 					name: msg.name,
-					description: msg.description,
+					...(msg.description === undefined ? {} : { description: msg.description }),
 					sourceInfo: extension.sourceInfo,
 					handler: async (args, ctx) => {
 						await sendRpc({
@@ -344,8 +318,8 @@ export async function loadIsolatedExtension(options: LoadIsolatedExtensionOption
 				extension.flags.set(msg.name, {
 					name: msg.name,
 					type: msg.flagType,
-					description: msg.description,
-					default: msg.defaultValue,
+					...(msg.description === undefined ? {} : { description: msg.description }),
+					...(msg.defaultValue === undefined ? {} : { default: msg.defaultValue }),
 					extensionPath: extension.path,
 				});
 				break;
@@ -359,8 +333,9 @@ export async function loadIsolatedExtension(options: LoadIsolatedExtensionOption
 				} catch {
 					currentCtx = undefined;
 				}
-				const runOp = options.onOpCall
-					? () => options.onOpCall!(origin, msg.op, msg.args, currentCtx)
+				const onOpCall = options.onOpCall;
+				const runOp = onOpCall
+					? () => onOpCall(origin, msg.op, msg.args, currentCtx)
 					: () => handleDefaultOp(msg.op, msg.args, options.runtime);
 				Promise.resolve()
 					.then(runOp)
@@ -409,8 +384,17 @@ export async function loadIsolatedExtension(options: LoadIsolatedExtensionOption
 		};
 
 		hostPort.on("message", (raw: unknown) => {
-			if (typeof raw !== "object" || raw === null) return;
-			handleHostMessage(hostPort, raw as WorkerToHostRpc, finishReady, finishFail);
+			const msg = parseWorkerMessage(raw);
+			if (!msg) {
+				// Ignored, not acted on: a malformed message must not register half a tool or crash the host.
+				options.runtime.reportError({
+					extensionPath: options.extensionPath,
+					event: "isolated_extension_message",
+					error: "Ignored a malformed message from the isolated extension",
+				});
+				return;
+			}
+			handleHostMessage(hostPort, msg, finishReady, finishFail);
 		});
 		worker.on("error", (err) => {
 			finishFail(err instanceof Error ? err : new Error(String(err)));

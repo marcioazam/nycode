@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { Type } from "typebox";
 import { CONFIG_DIR_NAME, getAgentDir } from "../../config.ts";
 import type { ExtensionAPI, ExtensionFactory } from "../../core/extensions/types.ts";
+import { sanitizarTextoPlano } from "../_shared/ui/a11y.ts";
 import { listWorkflowJournals } from "./journal.ts";
 import { runDeterministicWorkflow, type WorkflowAgentExecutor, type WorkflowAgentSpec } from "./runner.ts";
 
@@ -138,15 +139,34 @@ export function createWorkflowsExtension(options: WorkflowsExtensionOptions = {}
 							details: { ok: false },
 						};
 					}
+					const fileParam = params.file;
+					const normalizedFile = path.normalize(fileParam);
 					const discovered = discoverProjectWorkflows(ctx.cwd, true);
-					const matched = discovered.find((w) => w.name === params.file || w.filePath.endsWith(params.file!));
+					const matched = discovered.find(
+						(w) =>
+							w.name === fileParam ||
+							path.basename(w.filePath) === fileParam ||
+							path.relative(ctx.cwd, w.filePath) === normalizedFile,
+					);
 					if (!matched) {
 						return {
-							content: [{ type: "text", text: `Workflow file not found in trusted project: "${params.file}"` }],
+							content: [{ type: "text", text: `Workflow file not found in trusted project: "${fileParam}"` }],
 							details: { ok: false },
 						};
 					}
-					script = fs.readFileSync(matched.filePath, "utf-8");
+					try {
+						script = fs.readFileSync(matched.filePath, "utf-8");
+					} catch (err) {
+						return {
+							content: [
+								{
+									type: "text",
+									text: `Failed to read workflow file "${fileParam}": ${err instanceof Error ? err.message : String(err)}`,
+								},
+							],
+							details: { ok: false },
+						};
+					}
 				}
 
 				if (!script || script.trim().length === 0) {
@@ -159,14 +179,14 @@ export function createWorkflowsExtension(options: WorkflowsExtensionOptions = {}
 				const executor =
 					options.executeAgent ?? createDefaultExecutor((name, args, opts) => ctx.executeTool(name, args, opts));
 				const result = await runDeterministicWorkflow({
-					workflowId: params.workflowId,
+					...(params.workflowId !== undefined ? { workflowId: params.workflowId } : {}),
 					script,
-					args: params.args,
+					...(params.args !== undefined ? { args: params.args } : {}),
 					agentDir,
-					maxAgents: params.maxAgents,
-					maxConcurrency: params.maxConcurrency,
-					maxBudgetUsd: params.maxBudgetUsd,
-					signal,
+					...(params.maxAgents !== undefined ? { maxAgents: params.maxAgents } : {}),
+					...(params.maxConcurrency !== undefined ? { maxConcurrency: params.maxConcurrency } : {}),
+					...(params.maxBudgetUsd !== undefined ? { maxBudgetUsd: params.maxBudgetUsd } : {}),
+					...(signal !== undefined ? { signal } : {}),
 					executeAgent: executor,
 				});
 
@@ -200,7 +220,7 @@ export function createWorkflowsExtension(options: WorkflowsExtensionOptions = {}
 					}
 					const lines = journals.map(
 						(j) =>
-							`  ${j.workflowId} [${j.state}] agents=${j.recordedAgentCalls} cost=$${j.totalCostUsd.toFixed(4)}`,
+							`  ${sanitizarTextoPlano(j.workflowId)} [${sanitizarTextoPlano(j.state)}] agents=${j.recordedAgentCalls} cost=$${j.totalCostUsd.toFixed(4)}`,
 					);
 					ctx.ui.notify(`Workflow runs (${journals.length}):\n${lines.join("\n")}`, "info");
 					return;
@@ -215,7 +235,9 @@ export function createWorkflowsExtension(options: WorkflowsExtensionOptions = {}
 					);
 					return;
 				}
-				const lines = discovered.map((w) => `  ${w.name} (${w.filePath})`);
+				const lines = discovered.map(
+					(w) => `  ${sanitizarTextoPlano(w.name)} (${sanitizarTextoPlano(w.filePath)})`,
+				);
 				ctx.ui.notify(`Discovered workflows (${discovered.length}):\n${lines.join("\n")}`, "info");
 			},
 		});

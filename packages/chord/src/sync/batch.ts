@@ -2,9 +2,9 @@
 // gzip-compressed JSON lines, one outbox commit (a batch) or one archive part (a snapshot) per line. gzip, because
 // `CompressionStream` offers it in Node, Workers, and browsers alike, and a browser viewer reads batches too.
 
-import type { ArchivePart } from "../store/archive.ts";
-import { decodeJsonl, encodeJsonl } from "../store/jsonl.ts";
-import type { OutboxCommit } from "../store/outbox.ts";
+import type { ArchivePart } from "../store/archive/archive.ts";
+import { decodeJsonl, encodeJsonl } from "../store/archive/jsonl.ts";
+import type { OutboxCommit } from "../store/commits/outbox.ts";
 import { decodeLogLine, encodeLogLine, LogFormatError } from "./lines.ts";
 
 /** A body on the remote: its bytes in chunks, read once. */

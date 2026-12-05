@@ -25,8 +25,8 @@ import {
 	themesFacet,
 	translationsFacet,
 } from "../surfaces/index.ts";
-import { BRIDGE, type Bridge } from "./bridge.ts";
-import { SandboxChannel } from "./channel.ts";
+import { BRIDGE, type Bridge } from "./launcher-link/bridge.ts";
+import { SandboxChannel } from "./launcher-link/channel.ts";
 import { BridgeTerminal } from "./terminal.ts";
 import { TerminalTheme } from "./theme.ts";
 
@@ -89,6 +89,7 @@ export async function startTerminalRuntime<P extends Principal>(
 		core,
 		open: (events) => channel.openSocket(events),
 		fetchScript: async (entry) => {
+			// `as string`: the bridge types every reply `unknown`; the launcher answers a fetch with the file's text.
 			const text = (await channel.request({ kind: "fetch", path: entry.url })) as string;
 			const registered = scripts
 				.run(text)
@@ -98,6 +99,7 @@ export async function startTerminalRuntime<P extends Principal>(
 		},
 		serverBase: () =>
 			channel.request({ kind: "base" }).then(
+				// `as string`: the launcher answers a base request with the server's base hash.
 				(base) => base as string,
 				() => undefined,
 			),
@@ -124,6 +126,7 @@ export async function startTerminalRuntime<P extends Principal>(
 		open: (url) => channel.request({ kind: "open", url }).then(Boolean),
 		// The launcher's reply: its own data, `null` when declined.
 		attach: (path) =>
+			// `as AttachedFile | null`: the launcher answers an attach with the file confirmed, or null.
 			channel.request({ kind: "attach", path }).then((file) => (file as AttachedFile | null) ?? undefined),
 		exit: (code) => channel.exit(code),
 	};

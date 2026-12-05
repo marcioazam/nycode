@@ -1,0 +1,4 @@
+packages/coding-agent/src/extensions/contexto/archive-tool.ts	packages/coding-agent/src/extensions/compaction-controls/archive-tool.ts
+packages/coding-agent/src/extensions/contexto/context-index.ts	packages/coding-agent/src/extensions/compaction-controls/context-index.ts
+packages/coding-agent/src/extensions/contexto/index.ts	packages/coding-agent/src/extensions/compaction-controls/index.ts
+packages/coding-agent/test/harness/extensions/contexto/index.test.ts	packages/coding-agent/test/harness/extensions/compaction-controls/index.test.ts

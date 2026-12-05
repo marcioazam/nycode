@@ -1,6 +1,6 @@
 // Google Gemini and Gemma models.
 
-import type { ThinkingLevelMap } from "../../src/types.ts";
+import type { ThinkingLevelMap } from "../../src/providers/models/model-schema.ts";
 import { getEffortThinkingLevelMap } from "../reasoning.ts";
 import type { ModelsDevReasoningOption } from "../sources/models-dev.ts";
 

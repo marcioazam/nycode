@@ -5,9 +5,9 @@ import { stat } from "node:fs/promises";
 import { Type } from "typebox";
 import { defineTool, type ExtensionContext } from "../../core/extensions/types.ts";
 import { gateToolCall } from "../../core/permissions/gate.ts";
-import { withFileMutationQueue } from "../../core/tools/file-mutation-queue.ts";
-import { readBeforeEditEnabled, recordWrite, staleReadReason } from "../../core/tools/file-read-state.ts";
-import { assertSafeLocalFilePath } from "../../utils/safe-file-io.ts";
+import { withFileMutationQueue } from "../../core/tools/file-mutation/file-mutation-queue.ts";
+import { readBeforeEditEnabled, recordWrite, staleReadReason } from "../../core/tools/read/file-read-state.ts";
+import { assertSafeLocalFilePath } from "../../fs/safe-file-io.ts";
 import { canonical, fileCalls, type ResolvedOp, resolveOp } from "../_shared/patch/calls.ts";
 import { parsePatch } from "../_shared/patch/parser.ts";
 import { commitChanges, planPatch } from "./apply.ts";
@@ -50,7 +50,8 @@ export function createApplyPatchTool() {
 		concurrency: "exclusive",
 		// Registered only to stand in for edit/write on models trained on this format (see index.ts).
 		defaultActive: false,
-		async execute(_id, params, _signal, _onUpdate, ctx) {
+		async execute(_id, params, signal, _onUpdate, ctx) {
+			if (signal?.aborted) throw new Error("Patch aborted");
 			const cwd = await canonical(ctx.cwd);
 			const ops = await Promise.all(parsePatch(params.patchText).map((op) => resolveOp(op, ctx.cwd, cwd)));
 			for (const { abs, moveAbs } of ops) {
@@ -65,7 +66,9 @@ export function createApplyPatchTool() {
 				requireRead ? staleReadReason(sessionManager, abs, stamp) : undefined;
 			const targets = ops.flatMap(({ abs, moveAbs }) => (moveAbs === undefined ? [abs] : [abs, moveAbs]));
 			const plan = await withMutationQueues(targets, async () => {
+				if (signal?.aborted) throw new Error("Patch aborted");
 				const planned = await planPatch(ops, staleReason);
+				if (signal?.aborted) throw new Error("Patch aborted");
 				await commitChanges(planned.changes);
 				return planned;
 			});

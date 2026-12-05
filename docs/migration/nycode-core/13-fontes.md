@@ -16,7 +16,7 @@ data indicada, ou está marcado como não verificado.
 | pi-code | `npm view pi-code version license repository.url` | 1.10.1 (a mais nova), MIT, `github.com/ilovepixelart/pi-code`; instalada: 1.7.0 |
 | pi-code instalado | `find ~/.pi/agent/npm/node_modules/pi-code/extensions -type f \| wc -l` | 159 arquivos |
 | Extensões embutidas do fork | `packages/coding-agent/src/extensions/index.ts:8-13` | `llama.cpp`, `codemode`, `tool-search`, `mcp` |
-| Costura K1 | `rg -n "messages\.every" packages/coding-agent/src/core/sdk.ts` | linha 370 |
+| Costura K1 | `rg -n "messages\.every" packages/coding-agent/src/core/agent-session/sdk.ts` | linha 370 |
 | Costura K2 | `rg -n STDIN_CLOSE_GRACE_MS packages/mcp/src/transports/stdio.ts` | linha 10, valor 500 |
 | Escopo npm (D-17: descartado) | `npm view @nycode/coding-agent version` | 404 em 2026-11-20; o plano não usa mais o npm |
 | Arquivos acima de 800 linhas no fork | `git ls-files 'packages/*/src/**/*.ts' \| xargs wc -l \| awk '$1>800'` | 50 de 939 |

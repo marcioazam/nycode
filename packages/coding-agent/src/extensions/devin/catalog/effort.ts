@@ -10,8 +10,9 @@ const EFFORTS: readonly string[] = ["none", "minimal", "low", "medium", "high", 
 export function splitEffortSuffix(modelUid: string): { baseUid: string; effort?: string } {
 	const segments = modelUid.split("-");
 	for (let i = segments.length - 1; i > 0; i--) {
-		if (EFFORTS.includes(segments[i])) {
-			return { baseUid: [...segments.slice(0, i), ...segments.slice(i + 1)].join("-"), effort: segments[i] };
+		const segment = segments[i];
+		if (segment !== undefined && EFFORTS.includes(segment)) {
+			return { baseUid: [...segments.slice(0, i), ...segments.slice(i + 1)].join("-"), effort: segment };
 		}
 	}
 	return { baseUid: modelUid };

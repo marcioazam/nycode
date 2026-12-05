@@ -28,11 +28,21 @@ export interface ToolOutput {
 /** The receipt line `postReplace` appends; a result that already ends with one must not be indexed again. */
 const RECEIPT_LINE_RE = /\[context index: \d+ bytes of [^\n]* output indexed as ctx-\d+;[^\n]*\]$/;
 
-const head = (text: string, bytes: number) => Buffer.from(text).subarray(0, bytes).toString("utf8");
-const tail = (text: string, bytes: number) => {
-	const buf = Buffer.from(text);
-	return buf.subarray(Math.max(0, buf.length - bytes)).toString("utf8");
-};
+function head(text: string, maxBytes: number): string {
+	const buf = Buffer.from(text, "utf8");
+	if (buf.length <= maxBytes) return text;
+	let end = Math.max(0, maxBytes);
+	while (end > 0 && ((buf[end] ?? 0) & 0xc0) === 0x80) end--;
+	return buf.subarray(0, end).toString("utf8");
+}
+
+function tail(text: string, maxBytes: number): string {
+	const buf = Buffer.from(text, "utf8");
+	if (buf.length <= maxBytes) return text;
+	let start = Math.max(0, buf.length - maxBytes);
+	while (start < buf.length && ((buf[start] ?? 0) & 0xc0) === 0x80) start++;
+	return buf.subarray(start).toString("utf8");
+}
 
 /** Whether to replace the output, and with what. `intent` is the user's latest request (ranks the excerpts). */
 export function postReplace(index: ContextIndex, output: ToolOutput, intent: string): ReplaceDecision {

@@ -38,12 +38,18 @@ const facet = defineFacet((host) => {
 		const messages = self.table(Messages);
 		const title = self.document(Title);
 		const all = query(Messages).orderBy((m) => m.n, "asc");
+		const newest = query(Messages).orderBy((m) => m.n, "desc");
 		return {
 			title,
 			say: async ({ role, text }, ctx) => {
-				const n = (await messages.count(all, ctx)) + 1;
-				await self.tx(async (tx) => tx.put(messages, { n, role, text }), ctx);
-				return n;
+				return self.tx(async (tx) => {
+					// The number after the newest message's, read inside the transaction: read outside, two concurrent
+					// calls would take the same number and one put would overwrite the other.
+					const { items: last } = await tx.page(messages, newest, 1);
+					const n = (last[0]?.n ?? 0) + 1;
+					tx.put(messages, { n, role, text });
+					return n;
+				}, ctx);
 			},
 			rename: async (text, ctx) => {
 				await title.change((draft) => {

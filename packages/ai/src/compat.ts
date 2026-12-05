@@ -10,55 +10,53 @@
  * ModelManager migration.
  */
 
-export * from "./api/anthropic-messages.lazy.ts";
-export * from "./api/azure-openai-responses.lazy.ts";
-export * from "./api/bedrock-converse-stream.lazy.ts";
-export * from "./api/google-generative-ai.lazy.ts";
-export * from "./api/google-vertex.lazy.ts";
-export * from "./api/mistral-conversations.lazy.ts";
-export * from "./api/nycode-messages.lazy.ts";
-export * from "./api/openai-codex-responses.lazy.ts";
-export * from "./api/openai-completions.lazy.ts";
-export * from "./api/openai-responses.lazy.ts";
-export * from "./env-api-keys.ts";
-export * from "./image-models.ts";
-export * from "./images.ts";
-export * from "./images-api-registry.ts";
+export * from "./api/anthropic/anthropic-messages.lazy.ts";
+export * from "./api/azure/azure-openai-responses.lazy.ts";
+export * from "./api/bedrock/bedrock-converse-stream.lazy.ts";
+export * from "./api/google/google-generative-ai.lazy.ts";
+export * from "./api/google/google-vertex.lazy.ts";
+export * from "./api/mistral/mistral-conversations.lazy.ts";
+export * from "./api/nycode/nycode-messages.lazy.ts";
+export * from "./api/openai/openai-completions.lazy.ts";
+export * from "./api/openai/openai-responses.lazy.ts";
+export * from "./api/openai-codex/openai-codex-responses.lazy.ts";
+export * from "./compat/env-api-keys.ts";
+export * from "./compat/legacy-api-aliases.ts";
+export * from "./images/image-models.ts";
+export * from "./images/images.ts";
+export * from "./images/images-api-registry.ts";
 export * from "./index.ts";
-export * from "./legacy-api-aliases.ts";
 export * from "./providers/images/register-builtins.ts";
 
-import { anthropicMessagesApi } from "./api/anthropic-messages.lazy.ts";
-import { azureOpenAIResponsesApi } from "./api/azure-openai-responses.lazy.ts";
-import { bedrockConverseStreamApi } from "./api/bedrock-converse-stream.lazy.ts";
-import { googleGenerativeAIApi } from "./api/google-generative-ai.lazy.ts";
-import { googleVertexApi } from "./api/google-vertex.lazy.ts";
-import { mistralConversationsApi } from "./api/mistral-conversations.lazy.ts";
-import { nycodeMessagesApi } from "./api/nycode-messages.lazy.ts";
-import { openAICodexResponsesApi } from "./api/openai-codex-responses.lazy.ts";
-import { openAICompletionsApi } from "./api/openai-completions.lazy.ts";
-import { openAIResponsesApi } from "./api/openai-responses.lazy.ts";
-import { getEnvApiKey } from "./env-api-keys.ts";
-import type { ModelsApiStreamOptions } from "./models.ts";
+import { anthropicMessagesApi } from "./api/anthropic/anthropic-messages.lazy.ts";
+import { azureOpenAIResponsesApi } from "./api/azure/azure-openai-responses.lazy.ts";
+import { bedrockConverseStreamApi } from "./api/bedrock/bedrock-converse-stream.lazy.ts";
+import { googleGenerativeAIApi } from "./api/google/google-generative-ai.lazy.ts";
+import { googleVertexApi } from "./api/google/google-vertex.lazy.ts";
+import { mistralConversationsApi } from "./api/mistral/mistral-conversations.lazy.ts";
+import { nycodeMessagesApi } from "./api/nycode/nycode-messages.lazy.ts";
+import { openAICompletionsApi } from "./api/openai/openai-completions.lazy.ts";
+import { openAIResponsesApi } from "./api/openai/openai-responses.lazy.ts";
+import { openAICodexResponsesApi } from "./api/openai-codex/openai-codex-responses.lazy.ts";
+import { getEnvApiKey } from "./compat/env-api-keys.ts";
+import type { ModelsApiStreamOptions } from "./models/models.ts";
 import { builtinModels, getBuiltinModel, getBuiltinModels, getBuiltinProviders } from "./providers/all.ts";
 
 export type { BuiltinProvider } from "./providers/all.ts";
 
 import { createFauxCore, type FauxProviderRegistration, type RegisterFauxProviderOptions } from "./providers/faux.ts";
+import type { AssistantMessage } from "./types/messages.ts";
+import type { Api, Model } from "./types/model-types.ts";
 import type {
-	Api,
 	ApiStreamOptions,
-	AssistantMessage,
-	AssistantMessageEventStream,
-	Context,
-	Model,
 	ProviderStreamOptions,
 	ProviderStreams,
 	SimpleStreamOptions,
 	StreamFunction,
 	StreamOptions,
-	TranscriptContext,
-} from "./types.ts";
+} from "./types/request-options.ts";
+import type { Context, TranscriptContext } from "./types/tools-and-context.ts";
+import type { AssistantMessageEventStream } from "./utils/stream/event-stream.ts";
 import { normalizeContext } from "./utils/transcript.ts";
 
 /** @deprecated Static catalog read. Use `getBuiltinModel` from "@nycode/ai/providers/all" or `Models.getModel()`. */
@@ -96,7 +94,7 @@ interface ApiProviderInternal {
 
 type RegisteredApiProvider = {
 	provider: ApiProviderInternal;
-	sourceId?: string;
+	sourceId?: string | undefined; // read only by === (ADR-0037)
 };
 
 const apiProviderRegistry = new Map<string, RegisteredApiProvider>();

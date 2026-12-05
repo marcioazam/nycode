@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parked · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="states.html">&larr; Loading or Waiting</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="wakes.html">What Wakes Whom &rarr;</a></nav>
+<section class="chapter" id="parked"><header class="opener"><div class="numeral">IV</div><h2>Parked</h2><p class="lede">An object whose dependencies are not all live waits, with no timer, and goes on the moment they are.</p></header>
+<p class="dropcap">The owner&#39;s instinct was that an object is parked until its dependencies all cleanly resolve. This chapter makes that
+exact: what a dependency is, what the parked object shows, what it keeps, and where parking ends.</p>
+<h3 id="what-counts-as-a-dependency">What counts as a dependency</h3>
+<p>A <strong>dependency</strong> is a request an attempt makes in its factory and needs live before the object may go live:</p>
+<ul>
+<li><code>self.get(Type, params)</code>, local or remote: one rule for both;</li>
+<li><code>self.registry(R)</code>: a registry at the reader&#39;s version (chapter X);</li>
+<li>a keyed pin, <code>ref.notes.at(key)</code> on another object&#39;s keyed member: the key must be loaded.</li>
+</ul>
+<p>Two things are not dependencies. <code>self.follow(attach)</code> is the attempt&#39;s own step: its <code>attach</code> runs Durable&#39;s code
+and may fail like an <code>open</code>, with the object&#39;s own <code>transient</code> failure and backoff (a follower that wants to recover
+the moment a new harness appears declares <code>self.retryOn</code> on the registry it reads the harness through). And a
+<code>ctx.get</code> in a method is not part of the object&#39;s activation at all: it is the call&#39;s request.</p>
+<h3 id="the-dependency-check">The dependency check</h3>
+<p>An attempt runs its factory, hydrates its persisted singletons (they are the object&#39;s documents, kept across
+attempts, as today), makes its requests, and is <strong>parked</strong> while any dependency is not live (and hydrated). What it
+shows follows its dependencies:</p>
+<table>
+<thead>
+<tr>
+<th>Its dependencies</th>
+<th>The parked object shows</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>any <code>loading</code>, none failed</td>
+<td><code>loading</code></td>
+</tr>
+<tr>
+<td>any <code>failed</code></td>
+<td><code>failed { waiting, &quot;waiting for X: &lt;X&#39;s cause&gt;&quot; }</code>, no <code>retryAt</code>; the message keeps the nearest blocker and the root cause within the 500-character rule</td>
+</tr>
+<tr>
+<td>one failed with <code>invalid/cycle</code> (a dependent off the ring)</td>
+<td><code>broken</code> with the same error: it would wait on a ring that never heals by itself</td>
+</tr>
+<tr>
+<td>one <code>ended</code> (revoked, or its host closed)</td>
+<td><code>broken</code> with that error: the request cannot come back; <code>retry()</code> or a reload makes new requests</td>
+</tr>
+</tbody></table>
+<p>When every dependency is live, the attempt passes the <strong>dependency check</strong> and runs its own steps: its natives in
+declaration order, its follow attaches, the member checks, its derives. Those are
+bounded by its own <code>readyTimeout</code> deadline, as today. Then it goes live.</p>
+<p>The dependency check is the boundary between waiting and working (Astra&#39;s F3). Before it, the attempt holds no
+natives; after it, a dependency that leaves <code>live</code> is treated as after live (R18): the attempt goes on, and its calls
+through that reference meet the reference&#39;s state. So a parked attempt never holds a native, and an attempt that
+opened a native is never parked. It is not a rule of its own: it is R18&#39;s rule for live objects (a dependency that
+goes away leaves the object live; same-host calls in flight finish, remote ones fail, new calls meet the reference&#39;s
+state), applied from the dependency check on. Without that boundary a contributor unloading while the attempt opens its natives
+would leave it half open and parked, or force a seal, a drain and a fresh attempt for a dependency the object may not
+even use at once.</p>
+<figure class="fig anim"><svg viewBox="0 0 720 331" width="100%" role="img" aria-label="Code mode on W parks on the harness and goes on the moment it is live." xmlns="http://www.w3.org/2000/svg" style="font-family:'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif;max-width:760px"><defs><marker id="f3m" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#7b7468"/></marker><marker id="f3a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b4472f"/></marker><marker id="f3b" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2e6a8a"/></marker></defs><line x1="130.7" y1="52" x2="130.7" y2="323" stroke="#c9bfae" stroke-dasharray="3 3"/><rect x="45.7" y="10" width="170" height="42" rx="4" fill="#fff" stroke="#c9bfae"/><text x="130.7" y="27" font-size="11" fill="#2a2723" text-anchor="middle">CodeMode</text><text x="130.7" y="41" font-size="9.5" fill="#7b7468" text-anchor="middle">host-lifetime, local</text><line x1="360" y1="52" x2="360" y2="323" stroke="#c9bfae" stroke-dasharray="3 3"/><rect x="275" y="10" width="170" height="42" rx="4" fill="#fff" stroke="#c9bfae"/><text x="360" y="27" font-size="11" fill="#2a2723" text-anchor="middle">Harness</text><text x="360" y="41" font-size="9.5" fill="#7b7468" text-anchor="middle">host-lifetime, local</text><line x1="589.3" y1="52" x2="589.3" y2="323" stroke="#c9bfae" stroke-dasharray="3 3"/><rect x="504.3" y="10" width="170" height="42" rx="4" fill="#fff" stroke="#c9bfae"/><text x="589.3" y="27" font-size="11" fill="#2a2723" text-anchor="middle">HarnessModels</text><text x="589.3" y="41" font-size="9.5" fill="#7b7468" text-anchor="middle">registry</text><g class="step edge" style="--i:1"><line x1="130.7" y1="78" x2="357" y2="78" stroke="#7b7468" marker-end="url(#f3m)"/><text x="245.3" y="72" font-size="10" fill="#2a2723" text-anchor="middle">self.get(Harness): loading</text></g><g class="step" style="--i:2"><rect x="26" y="96" width="209.3" height="23" rx="3" fill="#f4eee2" stroke="#c2b18c"/><text x="130.7" y="110" font-size="10" fill="#5b5549" text-anchor="middle">parked: shows loading, no timer</text></g><g class="step edge" style="--i:3"><line x1="360" y1="147" x2="586.3" y2="147" stroke="#7b7468" marker-end="url(#f3m)"/><text x="474.7" y="141" font-size="10" fill="#2a2723" text-anchor="middle">self.registry(HarnessModels): usable</text></g><g class="step edge" style="--i:4"><path d="M360 173 h34 v14 h-32" fill="none" stroke="#7b7468" marker-end="url(#f3m)"/><text x="402" y="183" font-size="10" fill="#2a2723" text-anchor="start">own steps: open Durable</text></g><g class="step edge" style="--i:5"><line x1="360" y1="219" x2="133.7" y2="219" stroke="#b4472f" marker-end="url(#f3a)"/><text x="245.3" y="213" font-size="10" fill="#b4472f" text-anchor="middle">Harness live: a state change</text></g><g class="step edge" style="--i:6"><path d="M130.7 245 h34 v14 h-32" fill="none" stroke="#7b7468" marker-end="url(#f3m)"/><text x="172.7" y="255" font-size="10" fill="#2a2723" text-anchor="start">dependency check passes; open the sandbox</text></g><g class="step edge" style="--i:7"><path d="M130.7 285 h34 v14 h-32" fill="none" stroke="#7b7468" marker-end="url(#f3m)"/><text x="172.7" y="295" font-size="10" fill="#2a2723" text-anchor="start">live; contribute tools</text></g></svg><figcaption><button class="replay" type="button">Replay</button><span class="fignum">Figure 3.</span> Code mode on W parks on the harness and goes on the moment it is live.</figcaption></figure>
+<h3 id="no-clock-while-parked">No clock while parked</h3>
+<p>A parked attempt has no dependency deadline and no backoff. Its <code>readyTimeout</code> deadline is paused while it is
+parked, as eager migrations already pause it (<code>attempt.ts</code>, <code>deadline.pause()</code>), and resumes with the budget left when
+the attempt passes the check. Today a dependency that does not go live within 60 seconds fails its dependent
+<code>transient</code>, which then retries with backoff from 1 to 60 seconds. Both go: the dependent is woken when the dependency
+changes, and the time a dependency takes is bounded where it runs, by that dependency&#39;s own steps.</p>
+<h3 id="what-a-parked-attempt-keeps">What a parked attempt keeps</h3>
+<p>It keeps its documents (the object&#39;s), its declarations and its requests (R18&#39;s holding today), and its seal token.
+It keeps no native. It ends with its object: when its last holder releases it, or, for a host-lifetime object, when
+its plugin is removed or the host closes. A parked object
+with params that nobody holds any more ends and releases its requests, so a whole parked chain goes when its top is
+released.</p>
+<h3 id="broken-is-the-object-39-s-own-fault"><code>broken</code> is the object&#39;s own fault</h3>
+<p>After the model, <code>broken</code> means exactly three things: the object&#39;s own code failed (a throwing factory, a derive that
+throws at activation, a hydration or <code>migrate</code> that fails, a document fingerprint mismatch, an <code>open</code> that throws
+<code>broken(...)</code>), the object is on a cycle, or it lost its authority (<code>forbidden</code>, a dependency that ended). Everything an object waits for, including a provider that is itself
+broken, makes it <code>waiting</code>. The difference matters for recovery: a broken object needs <code>ref.retry()</code> or a reload of its
+own plugin; a waiting one recovers by itself when what it waits for recovers.</p>
+<h3 id="retry-passes-on">Retry passes on</h3>
+<p>A Retry button on a waiting object should do something. Opus&#39;s trace: the tab&#39;s <code>Panel</code> waits for the server&#39;s <code>Dash</code>,
+which waits for <code>Catalog</code>, which is broken by a factory bug that a configuration fix would heal at the next attempt.
+The user sees &quot;waiting for Dash: waiting for Catalog: …&quot; and presses Retry. Today <code>Panel</code> would re-check, find <code>Dash</code>
+still failed and do nothing.</p>
+<p>So <code>ref.retry()</code> on a <code>failed { waiting }</code> object retries its failed blockers, hop by hop, with the existing <code>retry</code>
+message over links: it retries the blockers that are <code>broken</code> or <code>transient</code> (the only ones a retry can change),
+passes through the <code>waiting</code> ones, and leaves the rest alone. Each retry carries an operation id, so a diamond of
+dependencies retries a shared leaf once. Retry of a <code>broken</code> or <code>transient</code> object starts a new attempt, as today. A
+<code>retryOn</code> value call still retries a failed object as slice 8 decided; while the object is parked <code>waiting</code>, it does
+nothing: its dependencies decide.</p>
+<h3 id="a-reload-of-the-parked-object-itself">A reload of the parked object itself</h3>
+<p>The parked attempt&#39;s factory never runs again while it is parked, with one exception: a reload of the object&#39;s own
+plugin replaces the parked attempt with the new factory&#39;s attempt, as one handover: the new requests are made and
+bound first, then the old ones released (Astra: a dependency held only by this object, unchanged by the reload, must
+not end in between; today&#39;s <code>#activate</code> already binds before <code>#releasePrevious</code>). If the new code no longer declares
+the missing dependency, the object can go live at once.</p>
+<h3 id="after-live-nothing-changes">After live, nothing changes</h3>
+<p>R18&#39;s second half stays: once an object is live, a dependency that leaves <code>live</code> (a link drop, a removal) leaves the
+object live. Its calls that use the dependency get the dependency&#39;s state: they park while it is <code>loading</code> and reject
+while it is <code>failed</code>. Reactivating every live consumer on every dependency loss would turn one worker disconnect into
+closed natives, withdrawn contributions and aborted jobs on the server; the reviewers agreed it should not.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="states.html">&larr; Loading or Waiting</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="wakes.html">What Wakes Whom &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

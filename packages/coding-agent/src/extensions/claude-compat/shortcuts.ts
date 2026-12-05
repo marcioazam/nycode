@@ -13,7 +13,7 @@ export const CLAUDE_KEYBINDINGS: Readonly<Record<string, string | string[]>> = {
 	"app.tools.expand": "alt+o", // Ctrl+O abre o transcript (interface/transcript.ts); a expansão de ferramentas muda de tecla
 	"app.tree.filter.cycleForward": "alt+shift+o", // Ctrl+O é o transcript; sem isto o Nycode avisa conflito de atalho a cada início (o filtro da árvore usa ctrl+o por padrão)
 	"app.thinking.save": [], // Ctrl+S já é o rascunho do UiEditor (captura antes); sem isto /atalhos mostra conflito
-	"tui.editor.cursorLineEnd": ["end"], // Ctrl+E abre o diagnóstico (diagnostico/base.ts); sem isto o Nycode avisa conflito a cada início
+	"tui.editor.cursorLineEnd": ["end"], // Ctrl+E abre o diagnóstico (diagnostics/base.ts); sem isto o Nycode avisa conflito a cada início
 };
 
 /** Padrões do Nycode 1.5.2 (docs/keybindings.md) das ações de escopo global/editor, para checar colisões. */
@@ -68,7 +68,8 @@ export function keyConflicts(
 ): string[] {
 	const scope = new Set(Object.keys(PI_DEFAULTS));
 	const eff: Record<string, string[]> = { ...PI_DEFAULTS };
-	for (const [id, v] of Object.entries({ ...user, ...added })) if (scope.has(id) || id in added) eff[id] = [v].flat();
+	for (const [id, v] of Object.entries({ ...user, ...added }))
+		if (scope.has(id) || Object.hasOwn(added, id)) eff[id] = [v].flat();
 	const out: string[] = [];
 	for (const [id, v] of Object.entries(added)) {
 		for (const key of [v].flat()) {
@@ -97,7 +98,21 @@ export function mergeKeybindings(existing: Record<string, unknown>): Record<stri
 	const out = { ...existing, ...CLAUDE_KEYBINDINGS };
 	for (const [id, defaults] of Object.entries(KEEP_USER_CUSTOM)) {
 		const u = [existing[id]].flat().filter((k): k is string => typeof k === "string");
-		if (id in existing && !matchesDefaultKeys(u, defaults)) out[id] = existing[id];
+		if (Object.hasOwn(existing, id) && !matchesDefaultKeys(u, defaults)) out[id] = existing[id];
+	}
+	return out;
+}
+
+/**
+ * Só em memória (nunca grava keybindings.json): acrescenta a `user` os atalhos do claude-compat que faltam nele.
+ * Ids que o usuário já definiu ficam como estão; a exceção são os de `KEEP_USER_CUSTOM` com o padrão do nycode,
+ * trocados como em `mergeKeybindings`. Idempotente.
+ */
+export function addMissingClaudeKeybindings(user: Readonly<Record<string, unknown>>): Record<string, unknown> {
+	const merged = mergeKeybindings(user);
+	const out: Record<string, unknown> = { ...user };
+	for (const id of Object.keys(CLAUDE_KEYBINDINGS)) {
+		if (!Object.hasOwn(user, id) || Object.hasOwn(KEEP_USER_CUSTOM, id)) out[id] = merged[id];
 	}
 	return out;
 }

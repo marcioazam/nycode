@@ -3,15 +3,15 @@
 `node catalog/generate.ts` (`npm run generate-models`) fetches upstream catalogs and writes the built-in model catalog:
 
 - `src/providers/data/<provider>.json`: model values, grouped by API (gitignored)
-- `src/providers/<provider>.models.ts` and `src/models.generated.ts`: typed wrappers (committed)
-- with `--json-output <dir>`: the public catalog JSON for a configured catalog server
+- `src/providers/models/<family>/<provider>.models.ts` and `src/models.generated.ts`: typed wrappers (committed)
+- with `--json-output <dir>`: the public catalog JSON for a configured catalog server. It replaces `models.json`, `models.all.json`, `providers.json` and the `providers/*.json` files and leaves everything else in `<dir>` alone
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `sources/` | Upstream fetchers. `models-dev.ts` normalizes the [models.dev v2](https://models.dev/experimental/v2.0/api.json) catalog; OpenRouter, Vercel AI Gateway, and NVIDIA NIM have their own modules. All sources are fetched before anything is built. |
-| `providers/<id>.ts` | One file per built-in provider: where its models come from, its API and base URL, compat defaults, corrections, and models upstream does not list. Register new files in `providers/index.ts`. |
+| `sources/` | Upstream fetchers. `models-dev.ts` normalizes the [models.dev v2](https://models.dev/experimental/v2.0/api.json) catalog; OpenRouter, Vercel AI Gateway, and NVIDIA NIM have their own modules. All sources are fetched before anything is built, each with a 60 second timeout (`fetch-json.ts`). |
+| `providers/<group>/<id>.ts` | One file per built-in provider: where its models come from, its API and base URL, compat defaults, corrections, and models upstream does not list. Groups: `labs/` and `labs-cn/` (labs serving their own API), `openai/` (OpenAI, Codex, Azure), `clouds/` (cloud platforms), `gateways/` (routers and aggregators), `open-model-hosts/` (hosts of open-weight models), and one directory per vendor with several plans (`moonshot/`, `qwen/`, `xiaomi/`). Register new files in `providers/index.ts`. |
 | `families/` | Facts about a model family that hold on every host, such as Claude effort levels or GPT-6 thinking levels. They apply to every provider's models. |
 | `define.ts` | `defineProvider()` and the helpers provider files use. |
 | `build.ts` | Runs the provider definitions in a fixed order. |
@@ -30,7 +30,7 @@ For each provider:
 Most providers are a models.dev provider served on one API:
 
 ```ts
-import { defineProvider, modelsDevModels } from "../define.ts";
+import { defineProvider, modelsDevModels } from "../../define.ts";
 
 export default defineProvider({
  id: "example",
@@ -44,7 +44,7 @@ export default defineProvider({
 
 ## Released clients
 
-A configured catalog server serves each published catalog to every released Nycode at or above `MINIMUM_PI_VERSION` (`scripts/model-catalog-minimum-version.mjs` in the repository root). Released clients use it within hours, without updating Nycode, and combine it with their own code's defaults, such as `detectCompat()` in `src/api/openai-completions.ts`.
+A configured catalog server serves each published catalog to every released Nycode at or above `MINIMUM_PI_VERSION` (`scripts/model-catalog/model-catalog-minimum-version.mjs` in the repository root). Released clients use it within hours, without updating Nycode, and combine it with their own code's defaults, such as `detectCompat()` in `src/api/openai/openai-completions.ts`.
 
 A catalog change must therefore work with the latest release's code, not only with the code in the same commit. Example: a new code default makes `supportsDeveloperRole: false` redundant for a provider, so the line is removed from the catalog. Released clients still default to `true` and start sending the `developer` role, which the provider rejects.
 

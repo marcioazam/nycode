@@ -1,6 +1,6 @@
 // Prompt templates and skill invocation, copied from earendil-works/pi (MIT, see third-party/pi.LICENSE):
-// coding-agent core/prompt-templates.ts (parseCommandArgs, substituteArgs, the template file format and
-// expandPromptTemplate), utils/frontmatter.ts, and core/agent-session.ts (`_expandSkillCommand`, `parseSkillBlock`).
+// coding-agent core/prompts/prompt-templates.ts (parseCommandArgs, substituteArgs, the template file format and
+// expandPromptTemplate), text/frontmatter.ts, and core/agent-session/agent-session.ts (`_expandSkillCommand`, `parseSkillBlock`).
 // No filesystem here: files are read by the caller through the session's environment.
 import { parse } from "yaml";
 

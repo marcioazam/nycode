@@ -3,7 +3,7 @@ import type { Dirent } from "node:fs";
 import { existsSync } from "node:fs";
 import { chmod, chown, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { contentText, InMemoryCredentialStore } from "@nycode/ai";
 import { getCurrentSystemPrompt } from "@nycode/ai/utils/transcript";
@@ -31,6 +31,7 @@ import {
 	toJsonValue,
 	type UsageSummary,
 } from "vitest-evals/harness";
+import { parseId, relativeInside } from "./input-validation.ts";
 import type { DocumentationVariant } from "./plan.ts";
 import { NYCODE_SESSION_SNAPSHOT_ARTIFACT } from "./report.ts";
 
@@ -56,9 +57,14 @@ export type NycodeCodingAgentHarnessOptions = {
 	workspaceFiles?: Readonly<Record<string, string>>;
 	transformSystemPrompt?: (defaultPrompt: string) => string;
 	expectedNycodeDocumentation?: boolean;
+	/** Absent: the harness output is the last assistant text. */
+	output?: undefined;
 };
 
-export type NycodeCodingAgentHarnessWithOutput<TOutput extends JsonValue> = NycodeCodingAgentHarnessOptions & {
+export type NycodeCodingAgentHarnessWithOutput<TOutput extends JsonValue> = Omit<
+	NycodeCodingAgentHarnessOptions,
+	"output"
+> & {
 	output: (args: {
 		response: string;
 		session: AgentSession;
@@ -102,11 +108,7 @@ export function applyIsolatedEnvironment(home: string, agentDir: string): () => 
 type SandboxIdentity = { uid: number; gid: number };
 
 function parseSandboxId(name: "NYCODE_EVAL_SANDBOX_UID" | "NYCODE_EVAL_SANDBOX_GID"): number | undefined {
-	const value = process.env[name];
-	if (value === undefined) return undefined;
-	const id = Number(value);
-	if (!Number.isSafeInteger(id) || id < 1) throw new Error(`${name} must be a positive integer.`);
-	return id;
+	return process.env[name] === undefined ? undefined : parseId(name);
 }
 
 function resolveSandboxIdentity(): SandboxIdentity | undefined {
@@ -115,6 +117,10 @@ function resolveSandboxIdentity(): SandboxIdentity | undefined {
 	if (uid === undefined && gid === undefined) return undefined;
 	if (uid === undefined || gid === undefined) {
 		throw new Error("Set both NYCODE_EVAL_SANDBOX_UID and NYCODE_EVAL_SANDBOX_GID, or neither.");
+	}
+	// The sandbox deletes the agent directory's auth.json; on a host that would be the user's real credential file.
+	if (process.env.NYCODE_EVAL_CONTAINER !== "1") {
+		throw new Error("The eval tool sandbox runs only inside the eval container (NYCODE_EVAL_CONTAINER=1).");
 	}
 	return { uid, gid };
 }
@@ -214,7 +220,9 @@ function toTranscriptEvents(messages: AgentSession["messages"]): TranscriptEvent
 				type: "tool_result",
 				toolCallId: message.toolCallId,
 				name: message.toolName,
-				content: message.content.every((part) => part.type === "text") ? text : toJsonValue(message.content),
+				content: message.content.every((part) => part.type === "text")
+					? text
+					: (toJsonValue(message.content) ?? text),
 				...(message.isError ? { error: { message: text || "Tool failed" } } : {}),
 			});
 		}
@@ -222,12 +230,14 @@ function toTranscriptEvents(messages: AgentSession["messages"]): TranscriptEvent
 	return events;
 }
 
-async function seedWorkspace(workspace: string, files: Readonly<Record<string, string>> | undefined): Promise<void> {
+export async function seedWorkspace(
+	workspace: string,
+	files: Readonly<Record<string, string>> | undefined,
+): Promise<void> {
 	for (const [name, content] of Object.entries(files ?? {})) {
 		if (!name || isAbsolute(name)) throw new TypeError(`Invalid workspace fixture path: ${name}`);
 		const path = resolve(workspace, name);
-		const pathFromWorkspace = relative(workspace, path);
-		if (pathFromWorkspace === ".." || pathFromWorkspace.startsWith(`..${sep}`) || isAbsolute(pathFromWorkspace)) {
+		if (relativeInside(workspace, path) === undefined) {
 			throw new TypeError(`Workspace fixture escapes the workspace: ${name}`);
 		}
 		await mkdir(dirname(path), { recursive: true });
@@ -348,9 +358,9 @@ async function runNycodeCodingAgent<TOutput extends JsonValue>(
 				sessionManager,
 				model,
 				thinkingLevel: "off",
-				tools: options.tools,
-				noTools: options.noTools,
-				customTools: options.customTools,
+				...(options.tools ? { tools: options.tools } : {}),
+				...(options.noTools ? { noTools: options.noTools } : {}),
+				...(options.customTools ? { customTools: options.customTools } : {}),
 			})
 		).session;
 
@@ -366,8 +376,9 @@ async function runNycodeCodingAgent<TOutput extends JsonValue>(
 		let response: string | undefined;
 		const steps = typeof input === "string" ? [{ type: "prompt" as const, content: input }] : input;
 		let abortPromise: Promise<void> | undefined;
+		const activeSession = session;
 		const abort = () => {
-			abortPromise ??= session!.abort();
+			abortPromise ??= activeSession.abort();
 		};
 		signal?.addEventListener("abort", abort, { once: true });
 		try {
@@ -411,8 +422,7 @@ async function runNycodeCodingAgent<TOutput extends JsonValue>(
 			},
 		};
 		verifySystemPrompt(systemPrompt, options);
-		const output =
-			"output" in options ? await options.output({ response, session, systemPrompt, agentDir }) : response;
+		const output = options.output ? await options.output({ response, session, systemPrompt, agentDir }) : response;
 		result = { output, ...runDiagnostics };
 	} catch (error) {
 		runError = error;
@@ -530,11 +540,13 @@ export function createNycodeDocumentationEvalHarness<TOutput extends JsonValue>(
 		throw new Error("Documentation evals must run in the isolated container sandbox.");
 	}
 	const variant = resolveDocumentationVariant();
-	return createNycodeCodingAgentHarness({
-		...options,
+	const variantOptions = {
 		name: variant,
 		tools: options.tools ?? [...DOCUMENTATION_EVAL_TOOLS],
 		...(variant === "without_docs" ? { transformSystemPrompt: excludeNycodeDocumentation } : {}),
 		expectedNycodeDocumentation: variant === "with_docs",
-	});
+	};
+	return options.output
+		? createNycodeCodingAgentHarness({ ...options, ...variantOptions, output: options.output })
+		: createNycodeCodingAgentHarness({ ...options, ...variantOptions });
 }

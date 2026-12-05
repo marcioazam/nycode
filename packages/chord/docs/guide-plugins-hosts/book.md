@@ -16,7 +16,7 @@ note: |
 colophon: Hosts and Plugins · fourth edition · 2026-11-04 · Chord v2 slices 1-13, messages and languages, telemetry
 ---
 
-# Before we begin {.preface}
+## Before we begin {.preface}
 
 You want to build a notes app. You type a note in a browser tab, and every other tab sees it at once. Each project
 gets its own notes in its own process, so a project that misbehaves cannot take the others down. And you, or an agent
@@ -30,7 +30,7 @@ reloaded while the app runs.
 
 This book builds the app in that order. Each chapter adds one concept and shows complete code.
 
-## Seven things to know
+### Seven things to know
 
 :::findings
 1. **A host is one participant.** The server, each worker, each browser tab and each terminal UI is a host; hosts
@@ -68,7 +68,7 @@ arrow server -> w1 "start (worker scripts), relay"
 note "Each host loads only its own kind's facets. Plugins meet only through object types and registries."
 :::
 
-## Words used throughout
+### Words used throughout
 
 A **host** is one participant of the app, made with `createHost`. A **host kind** (`Server`, `Session`) describes
 addressable hosts; an **address** (`Session({ id: "p1" })`) names one. An **object type** is a contract: `local` (used
@@ -79,7 +79,7 @@ stores, changed in **transactions**; a **table** holds many records with queries
 resource an object opens and closes. A **registry** is an
 extension point: one plugin defines it, others contribute. A **rollout** applies a build to the hosts in order.
 
-# One Host {#host lede="The smallest app: one process, one object type, one call."}
+## One Host {#host lede="The smallest app: one process, one object type, one call."}
 
 Start without plugins. One host, one object that keeps notes:
 
@@ -90,12 +90,12 @@ const NoteList = obj({ items: arr(str()) });          // one schema, used by the
 
 // the contract: what a Notes object offers
 const Notes = local("notes.store", {
-	version: 1,
-	params: {},                                        // one object per host: no params
-	members: {
-		list: NoteList,                               // state anyone can read and watch
-		add: method(obj({ text: str() })),            // a method: arguments checked by Chord
-	},
+ version: 1,
+ params: {},                                        // one object per host: no params
+ members: {
+  list: NoteList,                               // state anyone can read and watch
+  add: method(obj({ text: str() })),            // a method: arguments checked by Chord
+ },
 });
 
 // the document the object stores (its own version: storage can change without changing the contract)
@@ -103,13 +103,13 @@ const NotesDoc = defineDocument("notes", { schema: NoteList, version: 1, initial
 
 // the facet: which types this host serves, and how to make each object
 const facet = defineFacet((host) => {
-	host.serve(Notes, (_params, self) => {
-		const doc = self.document(NotesDoc);
-		return {
-			list: doc,
-			add: async ({ text }, ctx) => self.tx(async (tx) => { (await tx.draft(doc)).items.push(text); }, ctx),
-		};
-	});
+ host.serve(Notes, (_params, self) => {
+  const doc = self.document(NotesDoc);
+  return {
+   list: doc,
+   add: async ({ text }, ctx) => self.tx(async (tx) => { (await tx.draft(doc)).items.push(text); }, ctx),
+  };
+ });
 });
 
 const server = createHost({ onError: console.error });
@@ -137,7 +137,7 @@ waiting for a type or registry nobody serves (`unbound_long`, after 5 s; it keep
 a registry with contributions and no provider (`registry_undeclared`, when `load` publishes), and a plugin name that is
 no npm name makes `load` throw.
 
-# An Object's Parts {#parts lede="Documents, tables, transactions, computed values, watching, and outside resources: the vocabulary of every factory."}
+## An Object's Parts {#parts lede="Documents, tables, transactions, computed values, watching, and outside resources: the vocabulary of every factory."}
 
 A factory builds an object from a handful of parts, each declared with one call on `self`. The notes object grows to
 show all of them.
@@ -149,8 +149,8 @@ if it throws.
 
 ```ts
 add: async ({ text }, ctx) => self.tx(async (tx) => {
-	const draft = await tx.draft(doc);          // the document's data, writable inside this transaction only
-	draft.items.push(text);                      // recorded as a change, committed when the function returns
+ const draft = await tx.draft(doc);          // the document's data, writable inside this transaction only
+ draft.items.push(text);                      // recorded as a change, committed when the function returns
 }, ctx),
 ```
 
@@ -160,19 +160,19 @@ object activates. For many records with queries, an object declares a **table**:
 
 ```ts
 const NoteRows = defineTable("notes", {
-	version: 1,
-	columns: { id: str(), text: str(), at: int() },
-	key: ["id"],
-	indexes: { by_time: ["at"] },
+ version: 1,
+ columns: { id: str(), text: str(), at: int() },
+ key: ["id"],
+ indexes: { by_time: ["at"] },
 });
 
 host.serve(NoteStore, (_params, self) => {               // a local type with empty params: it may persist
-	const rows = self.table(NoteRows);                    // created (or migrated) when the object activates
-	const recent = query(NoteRows).orderBy((n) => n.at, "desc");
-	return {
-		add: async ({ text }, ctx) => self.tx(async (tx) => tx.put(rows, { id: uuid(), text, at: Date.now() }), ctx),
-		page: async ({ after }, ctx) => rows.page(recent, 50, ctx, { after }),   // 50 at a time, with a cursor
-	};
+ const rows = self.table(NoteRows);                    // created (or migrated) when the object activates
+ const recent = query(NoteRows).orderBy((n) => n.at, "desc");
+ return {
+  add: async ({ text }, ctx) => self.tx(async (tx) => tx.put(rows, { id: uuid(), text, at: Date.now() }), ctx),
+  page: async ({ after }, ctx) => rows.page(recent, 50, ctx, { after }),   // 50 at a time, with a cursor
+ };
 });
 ```
 
@@ -208,7 +208,7 @@ gives the current value, then one call per change:
 ```ts
 const watch = await notes.count.watch(ctx);
 watch.start(async (call) => {
-	if (call.kind === "value") console.log("notes:", call.value);   // "failed" calls say a value cannot be computed now
+ if (call.kind === "value") console.log("notes:", call.value);   // "failed" calls say a value cannot be computed now
 });
 ```
 
@@ -221,7 +221,7 @@ child process. `self.open(open, close)` opens it while the object activates and 
 ```ts
 const inbox = self.open(async (ctx) => watchDirectory(inboxPath, ctx.abortSignal), (watcher) => watcher.close());
 self.onLive(async (ctx) => {                                  // a routine started once the object is live
-	for await (const file of inbox.value.files(ctx.abortSignal)) await importNote(file, ctx);
+ for await (const file of inbox.value.files(ctx.abortSignal)) await importNote(file, ctx);
 });
 ```
 
@@ -235,7 +235,7 @@ caller cancels or its object ends. A change still waiting when its context ends 
 
 ```ts
 await server.root(async (ctx) => {
-	void notes.add({ text: "lost" }, ctx).catch(() => {});   // fn returns, the scope seals: the call's change is cancelled
+ void notes.add({ text: "lost" }, ctx).catch(() => {});   // fn returns, the scope seals: the call's change is cancelled
 }, ctx);
 await server.root(async (ctx) => notes.add({ text: "kept" }, ctx), ctx);   // awaited: it commits
 ```
@@ -243,7 +243,7 @@ await server.root(async (ctx) => notes.add({ text: "kept" }, ctx), ctx);   // aw
 The cancelled change rejects, and since an empty `catch` would hide that it never happened, Chord also reports it
 through `onError` as `transaction_cancelled`, naming the object and, in its error, the scope that ended.
 
-# Several Hosts {#hosts lede="A server, a worker per project, browser tabs: how they find each other's objects."}
+## Several Hosts {#hosts lede="A server, a worker per project, browser tabs: how they find each other's objects."}
 
 Now give each project its own process. Declare the kinds of addressable host, and make notes a `remote` type that
 lives on its project's worker:
@@ -253,12 +253,12 @@ export const Server = hostKind("server");
 export const Project = hostKind("project", { id: str() });
 
 export const Notes = remote("notes", {
-	version: 1,
-	params: { project: str() },
-	hostAddress: ({ project }) => Project({ id: project }),   // where an object of these params lives
-	state: { list: NoteList },
-	methods: { add: method(obj({ text: str() })) },
-	ticks: { edit: { gives: ["add"] } },   // `add` only for callers whose admission grants `edit`
+ version: 1,
+ params: { project: str() },
+ hostAddress: ({ project }) => Project({ id: project }),   // where an object of these params lives
+ state: { list: NoteList },
+ methods: { add: method(obj({ text: str() })) },
+ ticks: { edit: { gives: ["add"] } },   // `add` only for callers whose admission grants `edit`
 });
 ```
 
@@ -303,7 +303,7 @@ tab.connect(webSocketLink(new WebSocket("/chord")), { principal: { kind: "server
 `P` is your app's type of **principal**, who is calling: an owner, a guest, the server, a worker. Links stamp it;
 a `remote` object is made per principal, so a guest can be granted less of the same notes: the list without `add`.
 
-## Who a reference acts as
+### Who a reference acts as
 
 A reference acts as whoever made it. `host.get` and `self.get` in a `local` object act as the host; `self.get` in a
 `remote` object acts as that object's principal; **`ctx.get` in a method acts as the method's caller**. That is what
@@ -316,14 +316,14 @@ It surprises one case: a server object that should act as itself towards a worke
 ```ts
 // server.ts: wrong, the worker sees the owner
 rebuildIndex: async ({ project }, ctx) => {
-	const scan = await ctx.get(IndexScan, { project });   // acts as ctx.principal: the owner, the method's caller
-	return scan.run(ctx);
+ const scan = await ctx.get(IndexScan, { project });   // acts as ctx.principal: the owner, the method's caller
+ return scan.run(ctx);
 },
 
 // worker.ts: the factory serves only the server
 host.serve(IndexScan, (params, principal, self) => {
-	if (principal.kind !== "server") throw new Error("IndexScan serves the server only");   // refuses the owner
-	…
+ if (principal.kind !== "server") throw new Error("IndexScan serves the server only");   // refuses the owner
+ …
 });
 ```
 
@@ -334,10 +334,10 @@ which acts as the host), or, in base code that has the host, a root of the serve
 ```ts
 // base code: a root acts as the host (the server), not as the method's caller
 rebuildIndex: async ({ project }, ctx) =>
-	server.root(async (own) => (await own.get(IndexScan, { project })).run(own), ctx),
+ server.root(async (own) => (await own.get(IndexScan, { project })).run(own), ctx),
 ```
 
-## Calls in progress
+### Calls in progress
 
 There is no limit on calls in progress per link. A tab sending 200 calls at once over its socket gets all 200 run:
 at most N (256 by default, announced in the handshake) are in flight per origin, the rest wait in order in the link's
@@ -350,7 +350,7 @@ Starting workers, routing a host kind to them, the WebSocket entry and authentic
 `startServer(...)` on the server and `startWorker(...)` in a worker's entry do.
 :::
 
-# Client Hosts {#clients lede="Browser tabs and terminal UIs are hosts too: what they can do, and what they cannot."}
+## Client Hosts {#clients lede="Browser tabs and terminal UIs are hosts too: what they can do, and what they cannot."}
 
 A browser tab and a terminal UI are hosts like the server, with one difference: they have **no address**. Nobody can
 send a request *to* a tab; a tab only connects to the server and asks for things. That is a deliberate rule: a tab
@@ -364,7 +364,7 @@ await tab.load([{ name: "@app/web", facet: webCore }, ...webFacets], ctx);
 
 const notes = tab.hold(Notes, { project: "p1" }, ctx);               // a reference at once, live soon
 (await notes.list.watch(ctx)).start(async (call) => {
-	if (call.kind === "value") render(call.value.items);              // every change, as it commits on the worker
+ if (call.kind === "value") render(call.value.items);              // every change, as it commits on the worker
 });
 await notes.add({ text: "from the tab" }, ctx);                        // a call: tab → server → worker
 ```
@@ -379,8 +379,8 @@ panels, a selection, a tab-local cache:
 ```ts
 // plugins/notes/web.tsx: the web facet serves a local type, and contributes a panel
 export default defineFacet((host, self) => {
-	host.serve(NoteDraft, (_params, self) => ({ text: self.document(DraftDoc) }));   // lives in this tab only
-	self.contribute(Panels, { title: "Notes", Component: NotesPanel });
+ host.serve(NoteDraft, (_params, self) => ({ text: self.document(DraftDoc) }));   // lives in this tab only
+ self.contribute(Panels, { title: "Notes", Component: NotesPanel });
 });
 ```
 
@@ -408,7 +408,7 @@ const { t } = useMessages(messages);                       // re-renders when th
 draft.notice = messages.message("empty");
 ```
 
-## Optimistic UI
+### Optimistic UI
 
 A user renames a session. The call goes from the tab through the server to the session's worker, which renames it and
 reports the new title to the server's index of sessions, then answers. That round trip takes a moment, and the title
@@ -417,16 +417,16 @@ should change at once. React's `useOptimistic` shows a value while a transition 
 ```tsx
 // plugins/sessions/web.tsx
 function SessionName({ id }: { id: string }) {
-	const sessions = useHold(Sessions, {});                       // the server's index, which every list shows
-	const session = useHold(SessionTitle, { id });                // on the session's worker
-	const title = useWatch(sessions?.titles)?.[id] ?? "";
-	const [shown, showOptimistic] = useOptimistic(title);
-	const rename = (next: string) =>
-		startTransition(async () => {
-			showOptimistic(next);                                    // drawn at once
-			await session?.rename(next, BACKGROUND_CONTEXT);         // settles once the index has `next`
-		});
-	return <TitleField value={shown} onRename={rename} />;
+ const sessions = useHold(Sessions, {});                       // the server's index, which every list shows
+ const session = useHold(SessionTitle, { id });                // on the session's worker
+ const title = useWatch(sessions?.titles)?.[id] ?? "";
+ const [shown, showOptimistic] = useOptimistic(title);
+ const rename = (next: string) =>
+  startTransition(async () => {
+   showOptimistic(next);                                    // drawn at once
+   await session?.rename(next, BACKGROUND_CONTEXT);         // settles once the index has `next`
+  });
+ return <TitleField value={shown} onRename={rename} />;
 }
 ```
 
@@ -462,9 +462,9 @@ const [rows, change] = scope.optimistic(() => list() ?? [], (rows, id: string) =
 change(id, store.remove({ id }, ctx)).catch(fail);        // gone at once; back with the error if refused
 ```
 
-`test/examples/63-optimistic-answers.ts` runs this with a stalled terminal client and prints what each redraw showed.
+`test/examples/63-68-answers-files-and-events/63-optimistic-answers.ts` runs this with a stalled terminal client and prints what each redraw showed.
 
-# Plugins {#plugins lede="Move the code into a directory that can be added, edited and removed while the app runs."}
+## Plugins {#plugins lede="Move the code into a directory that can be added, edited and removed while the app runs."}
 
 So far the facets were part of the app's own code. A **plugin** is the same code in its own directory:
 
@@ -487,14 +487,14 @@ import { defineFacet } from "@app/api/v1";
 import { Notes } from "./contract.ts";
 
 export default defineFacet((host) => {
-	host.serve(
-		Notes,
-		({ project }, principal, admitted, self) => {
-			const doc = self.document(NotesDoc);
-			return { list: doc, add: async ({ text }, ctx) => /* … */ };   // `add` reaches only callers granted it
-		},
-		{ admit: (_params, principal) => constant(principal.kind === "guest" ? allow({}) : allow({ granted: ["edit"] })) },
-	);
+ host.serve(
+  Notes,
+  ({ project }, principal, admitted, self) => {
+   const doc = self.document(NotesDoc);
+   return { list: doc, add: async ({ text }, ctx) => /* … */ };   // `add` reaches only callers granted it
+  },
+  { admit: (_params, principal) => constant(principal.kind === "guest" ? allow({}) : allow({ granted: ["edit"] })) },
+ );
 });
 ```
 
@@ -503,7 +503,7 @@ plugin's build leaves it out; every host passes its own copy in). It holds what 
 Chord's builders re-exported (`local`, `remote`, `obj`, `str`, ...), host kinds, the principal type, a `defineFacet`
 bound to it. A plugin never imports Chord itself; the version in the path says what it was written against.
 
-# Loading Plugins {#loading lede="Two steps in two places: building a plugin into a script happens once, on the server; evaluating it happens in every process that runs it."}
+## Loading Plugins {#loading lede="Two steps in two places: building a plugin into a script happens once, on the server; evaluating it happens in every process that runs it."}
 
 A plugin is source code on the server's disk: TypeScript files that import each other, import other plugins'
 contracts, import npm packages, and import things the app itself provides. None of the processes that run the plugin
@@ -519,7 +519,7 @@ versions. So loading a plugin is two separate steps:
 
 The two steps need different things, and that is why the API has two calls.
 
-## Host packages: what a script leaves out
+### Host packages: what a script leaves out
 
 Look at what `notes/worker.ts` imports:
 
@@ -539,18 +539,18 @@ Packages the process already has, and that every plugin must share, are its **ho
 out and asks for them by name when it runs. Building therefore needs only their **names**: "do not copy `@app/api/v1`
 into this script".
 
-## Building: `createPlugins`, on the server
+### Building: `createPlugins`, on the server
 
 ```ts
 const plugins = createPlugins({
-	roots: [{ path: "./plugins", required: true }],      // where the plugin directories are
-	api: { name: "@app/api", versions: ["v1"] },          // the app's API and the versions it provides
-	kinds: {
-		server: { platform: "node", hostPackages: ["@app/api/v1", "@app/api/v1/server"] },
-		worker: { platform: "node", hostPackages: ["@app/api/v1", "@app/api/v1/worker"] },
-		web: { platform: "browser", hostPackages: ["@app/api/v1", "@app/api/v1/web", "react", "react/jsx-runtime"] },
-	},
-	onError,
+ roots: [{ path: "./plugins", required: true }],      // where the plugin directories are
+ api: { name: "@app/api", versions: ["v1"] },          // the app's API and the versions it provides
+ kinds: {
+  server: { platform: "node", hostPackages: ["@app/api/v1", "@app/api/v1/server"] },
+  worker: { platform: "node", hostPackages: ["@app/api/v1", "@app/api/v1/worker"] },
+  web: { platform: "browser", hostPackages: ["@app/api/v1", "@app/api/v1/web", "react", "react/jsx-runtime"] },
+ },
+ onError,
 }, ctx);
 ```
 
@@ -562,7 +562,7 @@ kind, because a tab also shares React with its plugins and a worker does not, an
 does not list, another kind's module, two versions in one facet, or Chord imported directly is a build error naming
 the file and line. Nothing here runs a plugin.
 
-## Evaluating: `plugins.load`, in the process that hosts
+### Evaluating: `plugins.load`, in the process that hosts
 
 Evaluating is where the names become things. When the script runs and asks for `@app/api/v1`, someone has to hand
 it the actual module, the one this process imported when it started. Only the process itself has it:
@@ -574,9 +574,9 @@ import * as apiServer from "./api/v1/server.ts";
 import { serverFacet } from "./core.ts";
 
 const report = await plugins.load(server, {
-	kind: "server",                                          // evaluate the server kind's scripts
-	modules: { "@app/api/v1": api, "@app/api/v1/server": apiServer },   // this process's own instances
-	core: [{ name: "@app/core", facet: serverFacet }],       // base-code facets, loaded beside the plugins
+ kind: "server",                                          // evaluate the server kind's scripts
+ modules: { "@app/api/v1": api, "@app/api/v1/server": apiServer },   // this process's own instances
+ core: [{ name: "@app/core", facet: serverFacet }],       // base-code facets, loaded beside the plugins
 }, ctx);
 ```
 
@@ -589,7 +589,7 @@ process's own code, often from values only this process has (`core.workerFacet(s
 data and store), and it never reloads, because it defines what all plugins share. Passing it here loads it together
 with the plugins, so they are published in one step.
 
-## Why `plugins.load(host)`, not `host.load`
+### Why `plugins.load(host)`, not `host.load`
 
 A host has its own `load`, and `plugins.load` calls it. The host's `load` takes facets that already exist: functions
 in memory. It knows nothing about directories, builds, scripts or modules, on purpose: the same host runs in a test
@@ -619,7 +619,7 @@ arrow mods -> load
 arrow load -> facet
 :::
 
-## What happens, step by step
+### What happens, step by step
 
 :::steps | `plugins.load(server, { kind: "server", … })`
 +++ Discover
@@ -643,7 +643,7 @@ Only the server builds. Workers and clients (browser tabs, terminal UIs) only ev
 too, a worker gets its scripts in its start message, a tab or a TUI gets them from the server over HTTP, and each
 evaluates them with its own modules (a worker's from `workerMain`, a page's from its base bundle).
 
-# Plugins Using Plugins {#together lede="Two ways one plugin uses another, and the one it may not."}
+## Plugins Using Plugins {#together lede="Two ways one plugin uses another, and the one it may not."}
 
 A search plugin wants to search the notes. It **imports the contract** and asks for the object:
 
@@ -652,9 +652,9 @@ A search plugin wants to search the notes. It **imports the contract** and asks 
 import { Notes } from "../notes/contract.ts";   // a plugin of the same root, by relative path: copied into search's script
 
 host.serve(Search, ({ project }, principal, self) => {
-	const notes = self.get(Notes, { project });   // a dependency: Search goes live once Notes is
-	const index = self.derive([notes.list], ([list]) => buildIndex(list.items));
-	return { find: async ({ q }) => lookup(index.value, q) };
+ const notes = self.get(Notes, { project });   // a dependency: Search goes live once Notes is
+ const index = self.derive([notes.list], ([list]) => buildIndex(list.items));
+ return { find: async ({ q }) => lookup(index.value, q) };
 });
 ```
 
@@ -694,7 +694,7 @@ export default defineFacet((host, self) => self.contribute(Panels, { title: "Not
 What a plugin may not do is reach into another's data. Search never reads notes' documents; it uses the `Notes`
 object's state. That rule is what lets the notes plugin change its storage without breaking search.
 
-# Changing a Plugin {#reload lede="Edit, build, roll out: how new code takes over while every tab stays connected."}
+## Changing a Plugin {#reload lede="Edit, build, roll out: how new code takes over while every tab stays connected."}
 
 You change the notes plugin: notes now have a timestamp. The watcher sees the saved file and marks the plugin dirty.
 You (or an agent) build and roll out:
@@ -730,7 +730,7 @@ A change to a contract (a new field in `Notes`'s state) gets a new `version`. A 
 working if the provider maps the old version (`accepts`); otherwise it waits with "version mismatch" until it reloads.
 :::
 
-# Base Code and Plugins {#base lede="What goes into the app itself, what goes into plugins, and how an app ships plugins of its own."}
+## Base Code and Plugins {#base lede="What goes into the app itself, what goes into plugins, and how an app ships plugins of its own."}
 
 Every app has two kinds of code, and the line between them decides what can change while the app runs.
 
@@ -743,7 +743,7 @@ registries, and old and new plugins would no longer meet.
 **Plugins** are everything else: notes, search, export, a terminal, the harness, the providers of the app's core
 registries. They reload on an edit, a broken one is left out alone, and an agent can write one while the app runs.
 
-## The API, by version and by kind
+### The API, by version and by kind
 
 Plugins import their host only through the API, a version in the path:
 
@@ -762,17 +762,17 @@ kind's modules in `kinds.<kind>.hostPackages`. When the app changes its API in a
 uses one version. Contracts the app promises others are re-exported in the API (`export { Notes } from
 "../../plugins/notes/contract.ts"`), so a plugin built against `/v1` keeps v1's contract files.
 
-## Plugins the app ships
+### Plugins the app ships
 
 An app comes with plugins of its own. They follow the same rules as anyone's, in a root inside the app, next to the
 root where users and agents add theirs:
 
 ```ts
 const plugins = createPlugins({
-	roots: [{ path: "./plugins", required: true }, join(dataDir, "plugins")],   // the app's own, then the user's
-	api: { name: "@app/api", versions: ["v1"] },
-	kinds,
-	onError,
+ roots: [{ path: "./plugins", required: true }, join(dataDir, "plugins")],   // the app's own, then the user's
+ api: { name: "@app/api", versions: ["v1"] },
+ kinds,
+ onError,
 }, ctx);
 ```
 
@@ -782,7 +782,7 @@ alone when broken at a reload. The app's root is **required**: a plugin of it fa
 without its core. A failure in the user's root is reported and the app runs on. If two roots have a plugin with the
 same name, the first root wins, and the other is reported.
 
-## Small plugins, installed plugins, tested plugins
+### Small plugins, installed plugins, tested plugins
 
 - **A single file** at a root's top is a plugin: `plugins/hello.server.ts` and `plugins/hello.web.tsx` are the plugin
   `hello` with two facets. It has no `package.json` and imports only the API; when it needs a second file or a
@@ -794,36 +794,36 @@ same name, the first root wins, and the other is reported.
   as production does, loads it on an in-memory host beside stub facets serving what it uses, collects what it
   contributes to registries nobody serves, and lists the contracts it waits for (`docs/plugin-authoring.md`).
 
-# The App Kit {#kit lede="startServer and startWorker: the hosts, stores, sign-in, files and plugin roots every app needs, so an app is its API, its plugins and a start script."}
+## The App Kit {#kit lede="startServer and startWorker: the hosts, stores, sign-in, files and plugin roots every app needs, so an app is its API, its plugins and a start script."}
 
 The chapters so far wired an app by hand: a store, a host, `createHttp`, `createWorkers`, `createPlugins`, an
 authenticator, a worker entry connecting to its parent. Every app needs the same wiring, and most of it has one right
 answer. The **app kit** (`chord/app`) is that answer, opinionated on purpose: one data directory layout, one way
 to sign in, one place for files.
 
-## A whole app
+### A whole app
 
 The notes app of example 53 is four files of base code and two plugins:
 
 ```ts
 // start.ts
 const app = await startServer<NotesPrincipal>({
-	name: "notes",                                  // the data directory: ~/.notes unless dataDir says otherwise
-	root: "./plugins",                              // the app's own plugins: a required root
-	api: { name: "@notes/app", versions: ["v1"], modules: { "@notes/app/v1": v1, "@notes/app/v1/server": v1server } },
-	kinds: { server: { platform: "node" }, worker: { platform: "node" } },
-	principal: {
-		server: { kind: "server" },
-		worker: (address) => ({ kind: "worker", project: address.key }),
-		owner: { kind: "owner" },                   // whom the owner link, the token file and pairing sign in
-	},
-	workers: [{
-		kind: Project,                              // one worker per project
-		entry: "./worker.ts",
-		start: (address) => ({ project: address.key }),
-		authorize: (principal) => principal.kind === "owner" || principal.kind === "server",
-	}],
-	onError: (error) => log(error),
+ name: "notes",                                  // the data directory: ~/.notes unless dataDir says otherwise
+ root: "./plugins",                              // the app's own plugins: a required root
+ api: { name: "@notes/app", versions: ["v1"], modules: { "@notes/app/v1": v1, "@notes/app/v1/server": v1server } },
+ kinds: { server: { platform: "node" }, worker: { platform: "node" } },
+ principal: {
+  server: { kind: "server" },
+  worker: (address) => ({ kind: "worker", project: address.key }),
+  owner: { kind: "owner" },                   // whom the owner link, the token file and pairing sign in
+ },
+ workers: [{
+  kind: Project,                              // one worker per project
+  entry: "./worker.ts",
+  start: (address) => ({ project: address.key }),
+  authorize: (principal) => principal.kind === "owner" || principal.kind === "server",
+ }],
+ onError: (error) => log(error),
 }, ctx);
 console.log(`Open ${app.ownerLink()}`);
 
@@ -837,7 +837,7 @@ plugins component over two roots: the app's `plugins/` and the user's `<dataDir>
 plugins with the kit's own facets beside them and resolves. `startWorker` does the worker's half: the project's
 directory and store, the host at the project's address, the link to the server first, the worker's plugins.
 
-## What plugins get from the kit
+### What plugins get from the kit
 
 Plugins still import only the app's API; the API re-exports the kit's objects it offers:
 
@@ -851,7 +851,7 @@ This finishes what the previous chapter started. Base code is the API, the start
 providers of the app's own registries live in its required root: example 53's API declares a `Sections` registry, and
 its home plugin serves it and reads `AppInfo`, so it reloads like any other plugin.
 
-## Who may come in
+### Who may come in
 
 HTTP **denies by default**: a request without a principal gets 401 before any plugin code runs, unless the route says
 `public: true`. Someone gets a principal through a **sign-in** (one browser or device signed in as that principal): a
@@ -869,7 +869,7 @@ returns its token (example 54).
 Users other than the owner come from optional plugins the app adds: `defineUsers(profile)` for accounts,
 `inviteFacet()` for invite links, `ephemeralLoginFacet()` for "pick a name and you're in".
 
-## Applying changes, moving projects
+### Applying changes, moving projects
 
 The kit never reloads by itself. An edit or an install marks plugins dirty; `app.plugins.state` drives the app's
 "apply changes" button, and `app.applyChanges(ctx)` builds and rolls out to the server, then the workers.
@@ -879,7 +879,7 @@ writes them as one archive (a manifest, the store's export, the files) and stops
 own store at one consistent point. `app.importData(path, Project({ id: "copy" }), ctx)` makes a new project from it and
 refuses one that already has data (example 55).
 
-# Seeing a Request Across Hosts {#telemetry lede="One trace from a click in a client through the server's relay into a worker's method: adapters, carriers and spans."}
+## Seeing a Request Across Hosts {#telemetry lede="One trace from a click in a client through the server's relay into a worker's method: adapters, carriers and spans."}
 
 A tab calls `notes.add(…)`. The call leaves the tab, the server relays it, the project's worker runs the method, the
 method commits. When it is slow, where did the time go? Each host is a different process, so no single log has the
@@ -911,10 +911,10 @@ commits is parented under it, on its host or the next one. `ctx.trace(name, attr
 
 ```ts
 add: async (n, ctx) => {
-	await ctx.trace("tally.check", { n }, async () => {
-		if (!Number.isSafeInteger(n) || n <= 0) throw new Error("add a positive count");
-	});
-	return store.add(n, ctx);
+ await ctx.trace("tally.check", { n }, async () => {
+  if (!Number.isSafeInteger(n) || n <= 0) throw new Error("add a positive count");
+ });
+ return store.add(n, ctx);
 },
 ```
 
@@ -923,7 +923,7 @@ methods and the commit, an event of the method that made it); every span of Chor
 (`chord.host`: its address key, `client` without an address), and method and call spans whom they were for
 (`chord.principal`, the host's `principalAttributes` hook):
 
-```
+```text
 tally.click
   chord.hold chord.host="client" type="tally.counter" object="tally.counter(t1)" address.kind="tally" outcome="bound"
     chord.relay chord.host="server" type="tally.counter" member="hold" upstream.kind="tally" outcome="ok"
@@ -944,7 +944,7 @@ attributes. Without an adapter (the default), Chord starts no span and sends no 
 A script or a viewer reads the file with `openTelemetryStore(path)` (`@nycode/chord/telemetry-sqlite/node`),
 which opens it read-only and offers only the read interface (`findTraces`, `getTrace`, `findMetrics`).
 
-# Reference {.appendix}
+## Reference {.appendix}
 
 | Call | What it does |
 | --- | --- |

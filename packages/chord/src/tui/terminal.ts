@@ -2,7 +2,7 @@
 // input and resizes, all through the bridge; the launcher holds the real terminal. Library-agnostic: an app adapts it
 // to its terminal UI library (nycode-tui's `Terminal` in a few lines).
 
-import type { SandboxChannel } from "./channel.ts";
+import type { SandboxChannel } from "./launcher-link/channel.ts";
 
 /** The bridged terminal. */
 export class BridgeTerminal {

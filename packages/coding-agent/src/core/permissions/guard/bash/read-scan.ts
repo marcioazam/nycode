@@ -211,6 +211,17 @@ function stripRedirects(args: string[]): string[] {
 	return out;
 }
 
+/** The local path of a `file:` URL (curl reads it like `cat`), or undefined for any other word. */
+function fileUrlPath(value: string): string | undefined {
+	const path = /^file:(?:\/\/(?:localhost)?)?(\/.*)$/i.exec(value)?.[1];
+	if (path === undefined) return undefined;
+	try {
+		return decodeURIComponent(path);
+	} catch {
+		return path;
+	}
+}
+
 function scanCurl(args: string[], cwd: string): Finding[] {
 	const found: Finding[] = [];
 	const pushIfDenied = (candidate: string) => {
@@ -223,6 +234,12 @@ function scanCurl(args: string[], cwd: string): Finding[] {
 		const key = eq >= 0 ? a.slice(0, eq) : a;
 		const val = eq >= 0 ? a.slice(eq + 1) : args[i + 1];
 
+		const urlPath = fileUrlPath(key === "--url" && val !== undefined ? val : a);
+		if (urlPath !== undefined) {
+			pushIfDenied(urlPath);
+			if (key === "--url" && eq < 0) i++;
+			continue;
+		}
 		if (a.startsWith("-d@")) {
 			pushIfDenied(a.slice(3));
 			continue;

@@ -1,7 +1,7 @@
 /** /copy-code [N]: copia um bloco de código da última resposta do assistente. */
 
+import { copyToClipboard } from "../../clipboard/clipboard.ts";
 import type { ExtensionCommandContext } from "../../core/extensions/types.ts";
-import { copyToClipboard } from "../../utils/clipboard.ts";
 
 export interface CodeBlock {
 	lang: string;

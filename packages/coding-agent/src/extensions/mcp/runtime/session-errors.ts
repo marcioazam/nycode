@@ -1,15 +1,15 @@
 /** Classifies MCP call failures and formats stdio stderr diagnostics. */
 
 import { sanitizeErrorText } from "@nycode/ai";
-import { McpError, McpHttpError, McpSessionExpiredError } from "@nycode/mcp";
+import { JSON_RPC_ERROR_CODES, McpError, McpHttpError, McpSessionExpiredError } from "@nycode/mcp";
 import { sliceTail } from "../../../core/tools/truncate.ts";
-import { stripAnsi } from "../../../utils/ansi.ts";
+import { stripAnsi } from "../../../text/ansi.ts";
+import { errorMessage } from "../../_shared/util/values.ts";
+import type { McpServerEntry } from "../config.ts";
+
+export { errorMessage };
 
 const STDERR_TAIL_CHARS = 2_000;
-
-export function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
 
 /** Truncate, strip ANSI/VT escapes, drop a cut leading line, and mask credentials from stdio stderr. */
 export function formatSanitizedStderrTail(rawStderr: string, maxChars = STDERR_TAIL_CHARS): string | undefined {
@@ -51,4 +51,20 @@ export function isTransientError(error: unknown): boolean {
 		return error.status === 408 || error.status === 429 || (error.status >= 500 && error.status !== 501);
 	}
 	return error instanceof TypeError;
+}
+
+/** User-facing message when an MCP server rejects unauthenticated requests. */
+export function signInRequiredMessage(entry: McpServerEntry): string {
+	const provider = "url" in entry.config ? entry.config.auth?.provider : undefined;
+	return `MCP server "${entry.name}" requires sign-in. Run ${provider ? `/login ${provider}` : "/mcp"} to sign in.`;
+}
+
+/** Servers that do not implement optional listing methods return `methodNotFound`; map that to `empty`. */
+export async function withoutMethodNotFound<T>(list: () => Promise<T>, empty: T): Promise<T> {
+	try {
+		return await list();
+	} catch (error) {
+		if (error instanceof McpError && error.code === JSON_RPC_ERROR_CODES.methodNotFound) return empty;
+		throw error;
+	}
 }

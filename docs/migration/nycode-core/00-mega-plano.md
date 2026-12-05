@@ -64,8 +64,8 @@ Detalhe em [02-arquitetura-alvo.md](02-arquitetura-alvo.md).
 
 | Peça do harness Nycode | Destino no Nycode | Forma |
 |---|---|---|
-| `bin/pi` (wrapper) | `packages/coding-agent/src/cli/args.ts`, `settings-schema.ts`, `settings-defaults.ts` | Flags e padrões nativos; o wrapper deixa de existir |
-| 2 patches de dist do pi | `packages/coding-agent/src/core/sdk.ts:370`, `packages/mcp/src/transports/stdio.ts:10` | Edição direta do fonte, com teste |
+| `bin/pi` (wrapper) | `packages/coding-agent/src/cli/args/args.ts`, `settings-schema.ts`, `settings-defaults.ts` | Flags e padrões nativos; o wrapper deixa de existir |
+| 2 patches de dist do pi | `packages/coding-agent/src/core/agent-session/sdk.ts:370`, `packages/mcp/src/transports/stdio.ts:10` | Edição direta do fonte, com teste |
 | pi-code 1.7.0 + 19 patches | `packages/coding-agent/src/extensions/<nome>/` | Extensões embutidas (`builtin:<nome>`), fonte já com os patches aplicados |
 | 23 extensões próprias | `packages/coding-agent/src/extensions/<nome>/` ou core, conforme a peça | Embutidas; as que dependem de campo interno viram API nativa |
 | `claude-home/agents`, `skills`, `commands`, `rules*`, `CLAUDE.md` | `packages/coding-agent/resources/` (novo) | Recursos embarcados, carregados pelo `resource-loader` com a menor precedência |
@@ -150,11 +150,11 @@ Tamanho: P até 5 PRs, M até 15, G até 40, GG acima de 40. A ordem de grandeza
 ### F4. Core nativo
 
 - Trabalho: o que hoje é wrapper, variável de ambiente ou reescrita de `dist` vira código do core.
-  - `--bypass`, `--dangerously-skip-permissions`, `--safe`, `--no-bypass` em `cli/args.ts`.
+  - `--bypass`, `--dangerously-skip-permissions`, `--safe`, `--no-bypass` em `cli/args/args.ts`.
   - Confiança de projeto `never` e exclusão de `web_search` como padrões em `settings-defaults.ts`.
   - As 9 chaves do `local.env` e as demais variáveis `PI_*` viram chaves tipadas em `settings-schema.ts`, com a
     variável `NYCODE_*` equivalente ([tabela](02-arquitetura-alvo.md#5-configuracao-e-variaveis-de-ambiente)).
-  - `piSameContextMessage` em `core/sdk.ts` e `STDIN_CLOSE_GRACE_MS = 100` em `packages/mcp`.
+  - `piSameContextMessage` em `core/agent-session/sdk.ts` e `STDIN_CLOSE_GRACE_MS = 100` em `packages/mcp`.
   - Comando `nycode migrate from-pi` (importa `~/.pi/agent` para `~/.nycode/agent`).
 - Saída: os testes portados (`cache-warm-identity`, `mcp-close-grace`, `test_pi_env.sh` reescrito) passam; nenhuma
   leitura de `CLAUDE_CONFIG_DIR` ou `PI_*` resta no código migrado.

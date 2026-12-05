@@ -15,7 +15,7 @@ export default defineConfig({
 		// Run in workerd by their own config: `npm run test:workers`.
 		exclude: [...configDefaults.exclude, "test-workers/**"],
 		// The second prints the waits a failed case was stuck in.
-		setupFiles: ["./test/setup-document-retention.ts", "./test/pending-setup.ts"],
+		setupFiles: ["./test/setup/setup-document-retention.ts", "./test/setup/pending-setup.ts"],
 	},
 	resolve: {
 		conditions: ["source"],

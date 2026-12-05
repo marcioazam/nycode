@@ -6,7 +6,7 @@ export const MAX_CASCADE_FILES = 8;
 
 // The module specifier of an import, export-from or require; a fixed pattern, so no text of the file builds a regex.
 const IMPORT_SPEC = /(?:from|import|require\()\s*["']([^"']+)["']/g;
-const withoutExtension = (file: string): string => file.replace(/\.[^./]+$/, "");
+const withoutExtension = (file: string): string => file.replace(/\.[^./\\]+$/, "");
 
 /** Open documents (other than `edited`) whose text imports it by its path without extension. */
 export function dependentsOf(edited: string, open: readonly { file: string; text: string }[]): string[] {

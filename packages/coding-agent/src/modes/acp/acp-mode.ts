@@ -18,25 +18,25 @@
 
 import { isAbsolute } from "node:path";
 import { VERSION } from "../../config.ts";
-import type { AgentSession } from "../../core/agent-session.ts";
-import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
+import type { AgentSession } from "../../core/agent-session/agent-session.ts";
+import type { AgentSessionRuntime } from "../../core/agent-session/agent-session-runtime.ts";
 import {
 	type CreateAgentSessionServicesOptions,
-	createAgentSessionFromServices,
 	createAgentSessionServices,
-} from "../../core/agent-session-services.ts";
+} from "../../core/agent-session/agent-session-services.ts";
+import { createAgentSessionFromServices } from "../../core/agent-session/sdk.ts";
 import type { LoadExtensionsResult } from "../../core/extensions/types.ts";
-import { writeRawStdout } from "../../core/output-guard.ts";
+import { writeRawStdout } from "../../core/lifecycle/output-guard.ts";
 import { bumpPermissionEpoch } from "../../core/permissions/bypass-state.ts";
 import { currentMode } from "../../core/permissions/guard/modes/decide.ts";
-import { SessionManager } from "../../core/session-manager.ts";
-import { SettingsManager } from "../../core/settings-manager.ts";
+import { SessionManager } from "../../core/session/session-manager.ts";
+import { SettingsManager } from "../../core/settings/settings-manager.ts";
+import { MAX_INPUT_LINE_CHARS } from "../rpc/frame-limit.ts";
 import { attachJsonlLineReader } from "../rpc/jsonl.ts";
 import { acpUiContext, type OpenCall, permissionAllowed, permissionParams } from "./acp-permissions.ts";
 import {
 	ACP_MODES,
 	ACP_PROTOCOL_VERSION,
-	type AcpContentBlock,
 	type AcpModeState,
 	isAuthError,
 	mcpServersFromAcp,
@@ -63,6 +63,7 @@ type Incoming = {
 };
 
 /** JSON-RPC error codes used here. */
+const INVALID_REQUEST = -32600;
 const INVALID_PARAMS = -32602;
 const METHOD_NOT_FOUND = -32601;
 const INTERNAL_ERROR = -32603;
@@ -80,7 +81,7 @@ class AcpError extends Error {
 /** What ACP needs from the CLI that started it. */
 export interface AcpModeOptions {
 	/** The CLI's resource flags (`--no-extensions`, `--no-mcp`, `-e`, ...), applied to every session. */
-	resourceLoaderOptions?: CreateAgentSessionServicesOptions["resourceLoaderOptions"];
+	resourceLoaderOptions?: CreateAgentSessionServicesOptions["resourceLoaderOptions"] | undefined;
 	/** Project trust of a `session/new` cwd, decided as the CLI decides it for its own cwd. */
 	resolveProjectTrust(cwd: string, extensionsResult: LoadExtensionsResult): Promise<boolean>;
 }
@@ -108,10 +109,12 @@ export async function runAcpMode(runtime: AgentSessionRuntime, options: AcpModeO
 	/** session/load (audit finding 20): reopens a saved session of `cwd` and replays its conversation as updates. */
 	async function loadSession(params: Record<string, unknown>): Promise<{ modes: AcpModeState }> {
 		const cwd = absoluteCwd(params);
-		const file = typeof params.sessionId === "string" ? SessionManager.findById(cwd, params.sessionId) : undefined;
-		if (!file) throw new AcpError(INVALID_PARAMS, `unknown sessionId ${String(params.sessionId)} for ${cwd}`);
+		const requestedId = params.sessionId;
+		const file = typeof requestedId === "string" ? SessionManager.findById(cwd, requestedId) : undefined;
+		if (typeof requestedId !== "string" || !file)
+			throw new AcpError(INVALID_PARAMS, `unknown sessionId ${String(requestedId)} for ${cwd}`);
 		// Loading a session this process already serves replaces that copy (one writer per session file).
-		sessions.get(params.sessionId as string)?.session.dispose();
+		sessions.get(requestedId)?.session.dispose();
 		const sessionManager = SessionManager.open(file);
 		const { sessionId } = await openSession(cwd, params.mcpServers, sessionManager);
 		for (const update of replayUpdates(sessionManager.buildSessionContext().messages, cwd))
@@ -173,7 +176,7 @@ export async function runAcpMode(runtime: AgentSessionRuntime, options: AcpModeO
 		const { session } = await createAgentSessionFromServices({
 			services,
 			sessionManager,
-			model: runtime.session.model,
+			...(runtime.session.model !== undefined ? { model: runtime.session.model } : {}),
 			thinkingLevel: runtime.session.thinkingLevel,
 		});
 		const sessionId = session.sessionId;
@@ -204,7 +207,7 @@ export async function runAcpMode(runtime: AgentSessionRuntime, options: AcpModeO
 		if (!entry) throw new AcpError(INVALID_PARAMS, `unknown sessionId ${String(params.sessionId)}`);
 		if (!Array.isArray(params.prompt))
 			throw new AcpError(INVALID_PARAMS, "prompt must be an array of content blocks");
-		const { text, images } = promptFromBlocks(params.prompt as AcpContentBlock[]);
+		const { text, images } = promptFromBlocks(params.prompt);
 		entry.cancelled = false;
 		await entry.session.prompt(text, { images, source: "rpc" });
 		await entry.session.waitForIdle();
@@ -256,13 +259,19 @@ export async function runAcpMode(runtime: AgentSessionRuntime, options: AcpModeO
 
 	const handleLine = async (line: string) => {
 		if (!line.trim()) return;
-		let message: Incoming;
+		let parsed: unknown;
 		try {
-			message = JSON.parse(line) as Incoming;
+			parsed = JSON.parse(line);
 		} catch {
 			send({ id: null, error: { code: -32700, message: "parse error" } });
 			return;
 		}
+		// Wire input: a JSON-RPC message is an object (ACP uses no batches). Anything else would crash the reads below.
+		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+			send({ id: null, error: { code: INVALID_REQUEST, message: "invalid request: not a JSON object" } });
+			return;
+		}
+		const message = parsed as Incoming;
 		if (typeof message.method !== "string") {
 			// A response to session/request_permission; responses to anything else end here.
 			const waiting = message.id === undefined ? undefined : pending.get(String(message.id));
@@ -278,12 +287,19 @@ export async function runAcpMode(runtime: AgentSessionRuntime, options: AcpModeO
 		} catch (error) {
 			if (message.id === undefined) return;
 			const code = error instanceof AcpError ? error.code : INTERNAL_ERROR;
-			send({ id: message.id, error: { code, message: (error as Error).message } });
+			send({ id: message.id, error: { code, message: error instanceof Error ? error.message : String(error) } });
 		}
 	};
 
 	await new Promise<void>((resolve) => {
-		attachJsonlLineReader(process.stdin, (line) => void handleLine(line));
+		attachJsonlLineReader(process.stdin, (line) => void handleLine(line), {
+			maxLineChars: MAX_INPUT_LINE_CHARS,
+			onOverflow: (limit) =>
+				send({
+					id: null,
+					error: { code: INVALID_REQUEST, message: `invalid request: line exceeds ${limit} characters` },
+				}),
+		});
 		process.stdin.on("end", resolve);
 	});
 	// The client is gone: a confirmation still waiting is a denial.

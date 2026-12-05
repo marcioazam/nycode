@@ -57,14 +57,28 @@ export function parseNumericEnv(raw: string | undefined): number | undefined {
 	return Number.isFinite(value) ? value : undefined;
 }
 
+const MAX_SYMLINK_HOPS = 40;
+
 /** `target` with its nearest existing ancestor resolved through symlinks and the missing
- * rest appended, so a path that does not exist yet still compares against real roots. */
-export function realpathOr(target: string): string {
+ * rest appended, following dangling symlinks up to a hop limit so a link to a missing
+ * outside target still resolves against real roots without looping infinitely. */
+export function realpathOr(target: string, depth = 0): string {
+	if (depth > MAX_SYMLINK_HOPS) return path.resolve(target);
 	try {
 		return fs.realpathSync(target);
 	} catch {
+		let linkTarget: string | undefined;
+		try {
+			const stat = fs.lstatSync(target);
+			if (stat.isSymbolicLink()) linkTarget = fs.readlinkSync(target);
+		} catch {
+			// Path does not exist even as a dangling symlink; resolve its parent instead.
+		}
+		if (linkTarget !== undefined) {
+			return realpathOr(path.resolve(path.dirname(target), linkTarget), depth + 1);
+		}
 		const dir = path.dirname(target);
 		if (dir === target) return target;
-		return path.join(realpathOr(dir), path.basename(target));
+		return path.join(realpathOr(dir, depth), path.basename(target));
 	}
 }

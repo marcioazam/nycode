@@ -144,7 +144,7 @@ class Prepared:
 
 def prepare(name: str, root: Path, tag: str, port: int, creds: Path) -> Prepared:
     """Build the stage and cache directory of one arm; the provider is redirected to the fake server."""
-    arm = check.ARMS_DIR / name
+    arm = check.arm_script(name)
     spec = SPECS.get(name, ArmSpec())
     stage, cache = root / f"stage-{name}-{tag}", root / f"tmp-{name}-{tag}"
     cache.mkdir(parents=True)
@@ -159,8 +159,6 @@ def prepare(name: str, root: Path, tag: str, port: int, creds: Path) -> Prepared
         agent = check.prepare_stage(arm, stage, env)
         redirect = {"providers": {"anthropic": {"baseUrl": base}}}
         (agent / "models.json").write_text(json.dumps(redirect), encoding="utf-8")
-    elif not arm.is_file():
-        raise EnvError(f"braço inexistente: {name}")
     else:
         env["ANTHROPIC_BASE_URL"] = base
     return Prepared(arm, spec, env, (stage, cache))
@@ -241,9 +239,8 @@ def measure(
     creds.write_text(json.dumps(FAKE_CREDENTIALS), encoding="utf-8")
     runs: dict[str, list[dict[str, float]]] = {arm: [] for arm in arms}
     api_scripts: dict[str, list[Step]] = {}
-    for arm in arms:  # fail on a missing arm before any run
-        if not (check.ARMS_DIR / arm).is_file():
-            raise EnvError(f"braço inexistente: {arm}")
+    for arm in arms:  # fail on a missing or malformed arm name before any run
+        check.arm_script(arm)
         api_scripts.update(scripts(work, SPECS.get(arm, ArmSpec())))
     with FakeApi(api_scripts) as api:
         ready: dict[str, Prepared] = {}

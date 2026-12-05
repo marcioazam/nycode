@@ -115,8 +115,8 @@ export function firstAdditions(
 		// a header itself never starts with one.
 		if (!raw.startsWith("\n")) {
 			const header = COMMIT_HEADER.exec(raw);
-			if (header) {
-				commit = { sha: header[1]!, baseline: header[2] === BASELINE_MESSAGE };
+			if (header && header[1] !== undefined) {
+				commit = { sha: header[1], baseline: header[2] === BASELINE_MESSAGE };
 				expectFirstFile = true;
 				continue;
 			}
@@ -167,7 +167,8 @@ export function pruneCheckpointRepos(root: string, retentionDays: number, keepDi
 		const dir = path.join(root, entry.name);
 		if (keepDir && path.resolve(dir) === path.resolve(keepDir)) continue;
 		try {
-			if (fs.statSync(dir).mtimeMs >= cutoff) continue;
+			const st = fs.lstatSync(dir);
+			if (!st.isDirectory() || st.mtimeMs >= cutoff) continue;
 			fs.rmSync(dir, { recursive: true, force: true });
 		} catch {
 			// a repo we cannot stat or remove stays; housekeeping must not break startup
@@ -177,7 +178,24 @@ export function pruneCheckpointRepos(root: string, retentionDays: number, keepDi
 
 export function sessionSlug(sessionFile: string | undefined): string {
 	if (!sessionFile) return `ephemeral-${process.pid}`;
-	return path.basename(sessionFile).replace(/[^\w.-]+/g, "_");
+	const slug = path.basename(sessionFile).replace(/[^\w.-]+/g, "_");
+	return slug === "" || slug === "." || slug === ".." ? `ephemeral-${process.pid}` : slug;
+}
+
+/** Whether a `path.relative(...)` result points outside its base directory (without rejecting valid names like `..env`). */
+export function isOutsideBase(rel: string): boolean {
+	return rel === ".." || rel.startsWith(`..${path.sep}`) || rel.startsWith("../") || path.isAbsolute(rel);
+}
+
+/** Whether `rel` is a safe, strictly relative POSIX path confined inside a work tree. */
+export function isSafeWorkTreeRelPath(rel: string): boolean {
+	if (rel === "" || rel.includes("\0") || rel.includes("\\") || rel.startsWith("/") || path.isAbsolute(rel)) {
+		return false;
+	}
+	for (const segment of rel.split("/")) {
+		if (segment === "" || segment === "." || segment === "..") return false;
+	}
+	return true;
 }
 
 /** A stable per-directory key, so a session resumed elsewhere gets its own shadow. */
@@ -224,19 +242,50 @@ export function findLastUserMessage(ctx: ExtensionContext): { entryId: string; p
 
 /** A stored ref is empty (no code snapshot), a commit id, or one of this extension's checkpoint refs. */
 const STORED_REF = new RegExp(`^(?:[0-9a-f]{40}(?:[0-9a-f]{24})?|${CHECKPOINT_REF_PREFIX}/[a-z0-9-]+)$`);
-const isStoredRef = (ref: unknown): boolean => typeof ref === "string" && (ref === "" || STORED_REF.test(ref));
+const isStoredRef = (ref: unknown): ref is string => typeof ref === "string" && (ref === "" || STORED_REF.test(ref));
+
+function parseStoredCheckpoint(raw: unknown): Checkpoint | undefined {
+	if (typeof raw !== "object" || raw === null) return undefined;
+	const record = raw as Record<string, unknown>;
+	const { entryId, ref, endRef, prompt, createdAt, shellCreated, shellStamps } = record;
+	if (typeof entryId !== "string" || entryId === "" || !isStoredRef(ref)) return undefined;
+	if (endRef !== undefined && !isStoredRef(endRef)) return undefined;
+	const parsed: Checkpoint = {
+		entryId,
+		ref,
+		prompt: typeof prompt === "string" ? prompt : "",
+		createdAt: typeof createdAt === "string" ? createdAt : "",
+	};
+	if (endRef !== undefined && endRef !== "") parsed.endRef = endRef;
+	if (Array.isArray(shellCreated)) {
+		const safeCreated = shellCreated.filter(
+			(item): item is string => typeof item === "string" && isSafeWorkTreeRelPath(item),
+		);
+		if (safeCreated.length > 0) parsed.shellCreated = safeCreated;
+	}
+	if (typeof shellStamps === "object" && shellStamps !== null && !Array.isArray(shellStamps)) {
+		const safeEntries: Array<[string, string]> = [];
+		for (const [key, value] of Object.entries(shellStamps)) {
+			if (isSafeWorkTreeRelPath(key) && typeof value === "string") safeEntries.push([key, value]);
+		}
+		if (safeEntries.length > 0) parsed.shellStamps = Object.fromEntries(safeEntries);
+	}
+	return parsed;
+}
 
 /** The checkpoints recorded in the session, in entry order. A session file is untrusted input: a checkpoint whose
- * `ref` or `endRef` is not a commit id or checkpoint ref is dropped, so it can never reach a git command line. */
-export function storedCheckpoints(ctx: ExtensionContext): Checkpoint[] {
+ * `ref` or `endRef` is not a commit id or checkpoint ref is dropped, and unsafe `shellCreated`/`shellStamps` paths
+ * are stripped so they can never reach git or disk deletion outside the work tree. */
+export function storedCheckpoints(ctx: {
+	sessionManager: Pick<ExtensionContext["sessionManager"], "getEntries">;
+}): Checkpoint[] {
 	// A run's checkpoint is appended again when its end snapshot or shell changes arrive: the later entry wins, so
 	// the cap counts runs (pairs), not entries.
 	const stored = new Map<string, Checkpoint>();
 	for (const entry of ctx.sessionManager.getEntries()) {
 		if (entry.type !== "custom" || entry.customType !== CUSTOM_TYPE) continue;
-		const checkpoint = entry.data as Checkpoint | undefined;
-		if (checkpoint?.entryId && isStoredRef(checkpoint.ref) && (!checkpoint.endRef || isStoredRef(checkpoint.endRef)))
-			stored.set(checkpoint.entryId, checkpoint);
+		const checkpoint = parseStoredCheckpoint(entry.data);
+		if (checkpoint) stored.set(checkpoint.entryId, checkpoint);
 	}
 	return [...stored.values()];
 }
@@ -303,7 +352,7 @@ export async function summarizeUpToCheckpoint(
 		if (typeof ctx.compact === "function") {
 			await new Promise<void>((resolve, reject) => {
 				const options: CompactUpToOptions = {
-					customInstructions,
+					...(customInstructions !== undefined ? { customInstructions } : {}),
 					firstKeptEntryId: checkpoint.entryId,
 					onComplete: () => resolve(),
 					onError: (error) => reject(error),
@@ -343,7 +392,10 @@ export async function restoreConversation(
  * 1. Explicit disable env vars (`CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING=1` or `NYCODE_DISABLE_FILE_CHECKPOINTING=1`)
  * 2. Managed settings (`managed-settings.json` / `managed-settings.d`)
  * 3. Settings chain (user -> project/local when trusted -> `--settings` flag)
- * 4. In-memory fallback settings, defaulting to `true`.
+ * 4. In-memory fallback settings.
+ * Without any declaration the default is `true` with a UI. In a session without UI (print/json/rpc
+ * `-p`), where /rewind cannot be used, checkpointing stays off unless explicitly opted in: a declared
+ * `fileCheckpointingEnabled: true` in any layer above, or `NYCODE_ENABLE_SDK_FILE_CHECKPOINTING=1`.
  */
 export function isFileCheckpointingEnabled(
 	cwd: string,
@@ -351,6 +403,7 @@ export function isFileCheckpointingEnabled(
 	trusted = false,
 	fallbackSettings?: Record<string, unknown>,
 	env: NodeJS.ProcessEnv = process.env,
+	hasUI = true,
 ): boolean {
 	if (env.CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING === "1" || env.NYCODE_DISABLE_FILE_CHECKPOINTING === "1") {
 		return false;
@@ -383,6 +436,7 @@ export function isFileCheckpointingEnabled(
 	if (typeof fallbackSettings?.fileCheckpointingEnabled === "boolean") {
 		return fallbackSettings.fileCheckpointingEnabled;
 	}
+	if (!hasUI && env.NYCODE_ENABLE_SDK_FILE_CHECKPOINTING !== "1") return false;
 	return true;
 }
 
@@ -395,7 +449,13 @@ export function isUnsafeCheckpointTarget(
 	workTree: string,
 	rel: string,
 	rawAbsPath?: string,
-): "symlink" | "hard link" | undefined {
+): "symlink" | "hard link" | "caminho fora da árvore de trabalho" | undefined {
+	if (!isSafeWorkTreeRelPath(rel)) return "caminho fora da árvore de trabalho";
+	const resolvedWorkTree = path.resolve(workTree);
+	const resolvedTarget = path.resolve(resolvedWorkTree, rel);
+	const confined = path.relative(resolvedWorkTree, resolvedTarget);
+	if (confined === "" || isOutsideBase(confined)) return "caminho fora da árvore de trabalho";
+
 	if (rawAbsPath) {
 		try {
 			const rawStat = fs.lstatSync(rawAbsPath);
@@ -406,10 +466,10 @@ export function isUnsafeCheckpointTarget(
 		}
 	}
 
-	const segments = rel.split("/").filter(Boolean);
+	const segments = rel.split("/");
 	let current = workTree;
-	for (let i = 0; i < segments.length; i++) {
-		current = path.join(current, segments[i]!);
+	for (const [i, segment] of segments.entries()) {
+		current = path.join(current, segment);
 		try {
 			const st = fs.lstatSync(current);
 			if (st.isSymbolicLink()) return "symlink";
@@ -432,10 +492,13 @@ export function parseNumstatSummary(stdout: string): {
 	let deletions = 0;
 	for (const line of stdout.split("\n")) {
 		const match = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
-		if (!match) continue;
-		files.push(match[3]!);
-		if (match[1] !== "-") insertions += Number(match[1]) || 0;
-		if (match[2] !== "-") deletions += Number(match[2]) || 0;
+		const added = match?.[1];
+		const deleted = match?.[2];
+		const file = match?.[3];
+		if (added === undefined || deleted === undefined || file === undefined) continue;
+		files.push(file);
+		if (added !== "-") insertions += Number(added) || 0;
+		if (deleted !== "-") deletions += Number(deleted) || 0;
 	}
 	return { files, insertions, deletions };
 }

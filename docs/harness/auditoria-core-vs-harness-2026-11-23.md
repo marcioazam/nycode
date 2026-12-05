@@ -42,7 +42,7 @@ agentes que só existem em `~/.nycode/agent`. Itens marcados **novo** não estav
 
 | Onde | O quê |
 |---|---|
-| `src/core/settings-defaults.ts:118` | Status line padrão é o launcher do claude-hud. |
+| `src/core/settings/settings-defaults.ts:118` | Status line padrão é o launcher do claude-hud. |
 | **novo** `src/extensions/auto-resume/index.ts:349` | Lê `plugins/claude-hud/usage-cache.json`. |
 | **novo** `src/extensions/subagent/fleet-ui/style/palette.ts:36` | Lê cores de `plugins/claude-hud/config.json`. |
 | **novo** `src/extensions/status-line/config.ts:31` | Trata o claude-hud como piso padrão. |
@@ -53,9 +53,9 @@ agentes que só existem em `~/.nycode/agent`. Itens marcados **novo** não estav
 
 | Onde | O quê |
 |---|---|
-| `src/core/settings-nycode-schema.ts:103`, `settings-nycode.ts:176`, `local-env.ts:20` | Bloco `codegraph`. |
-| **novo** `src/core/settings-nycode-schema.ts:99-100`, `settings-nycode.ts:173-174`, `local-env.ts:18-19` | `knowledge.vault` e `knowledge.graphsVault` (`NYCODE_KNOWLEDGE_VAULT`, `NYCODE_GRAPHS_VAULT`): seus cofres pessoais (notas e grafos). |
-| `src/extensions/hooks/internal/{codegraph,graph-context,knowledge}.ts` | Hooks padrão de SessionStart e SubagentStart. |
+| `src/core/settings/settings-nycode-schema.ts:103`, `settings-nycode.ts:176`, `local-env.ts:20` | Bloco `codegraph`. |
+| **novo** `src/core/settings/settings-nycode-schema.ts:99-100`, `settings-nycode.ts:173-174`, `local-env.ts:18-19` | `knowledge.vault` e `knowledge.graphsVault` (`NYCODE_KNOWLEDGE_VAULT`, `NYCODE_GRAPHS_VAULT`): seus cofres pessoais (notas e grafos). |
+| `src/extensions/claude-hooks/internal/{codegraph,graph-context,knowledge}.ts` | Hooks padrão de SessionStart e SubagentStart. |
 | `resources/rules/ref/docs-and-knowledge.md`, **novo** `skills/engineering-standards/references/documentation.md:16` | Exigem `obsidian-cli`. |
 
 ### 0.4 Seus MCPs e ferramentas, fixos no código
@@ -63,11 +63,11 @@ agentes que só existem em `~/.nycode/agent`. Itens marcados **novo** não estav
 | Onde | O quê |
 |---|---|
 | `src/extensions/plan-mode/utils.ts:120`, `:563`, `:569`; `messages.ts:22` | Lista de MCPs de busca, `kb.py`, `perplexity-scout`. |
-| **novo** `src/extensions/ui-visual/icons.ts:146` | Regex de ícone com `perplexity`, `keenable`, `firecrawl`, `youcom`, `octen`. Inofensivo, mas é a sua lista. |
+| **novo** `src/extensions/transcript-rendering/icons.ts:146` | Regex de ícone com `perplexity`, `keenable`, `firecrawl`, `youcom`, `octen`. Inofensivo, mas é a sua lista. |
 | **novo** `resources/bin/telemetry/nycode_telemetry.py:38-46` | Lista dos seus MCPs de busca. |
 | **novo** `resources/bin/checks/check-agents.py:53`, `:184` | Exceção para `mcp__keenable__search_web_pages`. |
 | `resources/hooks/dispatch/hook-dispatch.sh:195`, `:227`, `:237` | Cofre, matcher do Perplexity, detecção de injeção em português. |
-| **novo** `src/extensions/hook-msgs/index.ts:149-199` | Parser dedicado à saída do `impeccable` (skill pessoal). |
+| **novo** `src/extensions/hook-message-view/index.ts:149-199` | Parser dedicado à saída do `impeccable` (skill pessoal). |
 | **novo** `resources/bin/structure/structure.py:99-101` | Exceção para o `impeccable`. |
 | **novo** `resources/bin/nycode-image.mjs:3` | Substituto do `impeccable generate-image`. |
 | `resources/hooks/impeccable_gate.sh` | Gate do `impeccable`. |
@@ -83,7 +83,7 @@ agentes que só existem em `~/.nycode/agent`. Itens marcados **novo** não estav
 | `resources/agents/*.md` (17) | Modelo fixo `anthropic/claude-sonnet-5-5` ou `claude-haiku-5-5`. |
 | `resources/agents/{swarm-worker,lane-integrator,test-author,research-scout}.md` | Tools dos seus MCPs (`computer_use_linux`, `linear`, `nimble`, `exa`, `firecrawl`). |
 | `resources/skills/swarm-orchestration/SKILL.md:16-26`, **novo** `skills/context-economy/references/agent-context.md` | Decisões de modelo do dono. |
-| `src/core/settings-defaults.ts` `env.PONYTAIL_SUBAGENT_MATCHER` | 8 agentes que só existem no seu `~/.nycode/agent/agents`. |
+| `src/core/settings/settings-defaults.ts` `env.PONYTAIL_SUBAGENT_MATCHER` | 8 agentes que só existem no seu `~/.nycode/agent/agents`. |
 
 ### 0.6 **Novo:** referências quebradas para skills e agentes que só você tem
 
@@ -143,15 +143,15 @@ usuário são instruções mortas. Concentração por arquivo:
 | `core/permissions/**` (motor nativo, bypass) | N | Motor de permissões em TypeScript. |
 | `core/lifecycle/**` (`/restart`, `/update`) | N | |
 | `core/cwd-switch/**` | N | |
-| `core/compaction/session-limit.ts`, `threshold.ts` | N | Usado por `/contexto`. |
-| `core/tools/bash-timeout.ts` | N | |
-| `core/builtin-instructions.ts`, `builtin-resources.ts` | N | O mecanismo é núcleo; o conteúdo que carregam é H/P (seção 4). |
-| `core/settings-nycode.ts`, `settings-nycode-schema.ts` | N\* | Bloco `codegraph` (`:103`, `:176`): ferramenta de terceiro dentro do schema do núcleo. |
-| `core/local-env.ts` | N\* | `CODEGRAPH_AUTO_ROOT` e afins em `:20`. |
-| `core/settings-defaults.ts` | N\* | Ver tabela abaixo. |
+| `core/compaction/triggers/session-limit.ts`, `threshold.ts` | N | Usado por `/contexto`. |
+| `core/tools/shell/bash-timeout.ts` | N | |
+| `core/prompts/builtin-instructions.ts`, `builtin-resources.ts` | N | O mecanismo é núcleo; o conteúdo que carregam é H/P (seção 4). |
+| `core/settings/settings-nycode.ts`, `settings-nycode-schema.ts` | N\* | Bloco `codegraph` (`:103`, `:176`): ferramenta de terceiro dentro do schema do núcleo. |
+| `core/lifecycle/local-env.ts` | N\* | `CODEGRAPH_AUTO_ROOT` e afins em `:20`. |
+| `core/settings/settings-defaults.ts` | N\* | Ver tabela abaixo. |
 | `modes/interactive/avisos/**`, `retomada/`, `send-now/` | N\* | Funções gerais com textos em pt-BR fixos e nomes de arquivo em português. |
 | Temas `nycode-claro`, `nycode-escuro`, `nycode-noite`, `tokyo-night`, `mono` | N | Identidade do produto. |
-| `utils/nycode-user-agent.ts`, `cli/run.ts`, `mode-actions/**`, `mode/**`, `ui-controls/**` | N | Divisão de `interactive-mode.ts`. |
+| `management-http/nycode-user-agent.ts`, `cli/run.ts`, `mode-actions/**`, `mode/**`, `ui-controls/**` | N | Divisão de `interactive-mode.ts`. |
 
 ### `settings-defaults.ts` (valores padrão)
 
@@ -296,7 +296,7 @@ Vários listam tools de MCPs seus (`mcp__computer_use_linux__*`, `mcp__linear__*
 
 | Item | Classe | Nota |
 |---|---|---|
-| `hooks/guard.py` + `hooks/permissions/*.py` | H (legado) | Duplica o motor nativo em TS; só roda com `permissions.engine` ≠ `native` (`extensions/hooks/index.ts:540`). Candidato a remoção. |
+| `hooks/guard.py` + `hooks/permissions/*.py` | H (legado) | Duplica o motor nativo em TS; só roda com `permissions.engine` ≠ `native` (`extensions/claude-hooks/index.ts:540`). Candidato a remoção. |
 | `hooks/dispatch/hook-dispatch.sh` | P | `:227` matcher só para Perplexity; `:195` captura no cofre; `:237` detecção de injeção em português. |
 | `hooks/claims/` | H | Detecta afirmações de teste sem prova (PT/EN). |
 | `hooks/diag.py` | H | Envia falha de hook ao diagnóstico. |

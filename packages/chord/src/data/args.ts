@@ -2,11 +2,11 @@
 
 import type { Validator } from "@nycode/schema";
 import type { Context } from "../context/index.ts";
-import { type AcceptedVersion, type AcceptsTable, checkAccepts } from "../contracts/accepts.ts";
-import { type Contract, type CurrentMembers, contractData, type VersionData } from "../contracts/contract.ts";
-import type { Static } from "../contracts/schema.ts";
-import type { Snapshot } from "../contracts/snapshot.ts";
-import { ChordError, invalid } from "./errors.ts";
+import { type Contract, type CurrentMembers, contractData, type VersionData } from "../contracts/contract/contract.ts";
+import type { Static } from "../contracts/schema/constructors.ts";
+import type { Snapshot } from "../contracts/schema/snapshot.ts";
+import { type AcceptedVersion, type AcceptsTable, checkAccepts } from "../contracts/versions/accepts.ts";
+import { ChordError, invalid } from "./errors/chord-error.ts";
 import { check, validatorFor } from "./validator.ts";
 
 /** JSON plus byte leaves. Same-host values are plain data and immutable once handed over, by convention. */
@@ -29,7 +29,8 @@ export type Provider<C extends Contract> = {
  * or the old arguments for the provider's own `call` replacement (L4 dispatches it).
  */
 export type CheckedArgs<C extends Contract, M extends string> =
-	| { readonly kind: "method"; readonly args: ArgsOf<C, M>; readonly result?: (current: Value) => Value }
+	// `result` widened with `undefined`: its one reader compares it with `undefined` (ADR-0037).
+	| { readonly kind: "method"; readonly args: ArgsOf<C, M>; readonly result?: ((current: Value) => Value) | undefined }
 	| { readonly kind: "call"; readonly args: Value; readonly call: ReplacementCall };
 
 /**
@@ -49,12 +50,14 @@ type ArgsOf<C extends Contract, M extends string> = M extends keyof CurrentMembe
 export function bindProvider<C extends Contract>(contract: C, accepts: AcceptsTable<C>): Provider<C> {
 	const { versions: accepted } = checkAccepts(contract, accepts);
 	const { versions } = contractData(contract);
+	// A contract has at least its current version.
 	const current = versions.at(-1)!;
 	// checkAccepts established this shape.
 	const mappings = accepts as CheckedAccepts;
 	const table: Dispatch = new Map([[current.version, dispatchEntries(current, undefined)]]);
 	let replaces = false;
 	for (const { version } of accepted) {
+		// checkAccepts established that every accepted version is in the contract's history.
 		const data = versions.find((candidate) => candidate.version === version)!;
 		const entries = dispatchEntries(data, mappings[version]?.methods);
 		for (const entry of entries.values()) if (entry.kind === "call") replaces = true;
@@ -139,6 +142,7 @@ export function checkArgs<C extends Contract, M extends string>(
 	context: Context,
 ): CheckedArgs<C, M> {
 	const name = provider.contract.name;
+	// bindProvider set the dispatch table of every provider.
 	const methods = dispatchTables.get(provider)!.get(boundVersion);
 	if (methods === undefined) {
 		throw new ChordError({ code: "contract_mismatch", message: `${name} v${boundVersion} is not accepted` });

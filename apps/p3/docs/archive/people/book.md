@@ -21,7 +21,7 @@ note: |
 colophon: p3 people, apps and locks · second edition · 2026-11-13
 ---
 
-# Where This Comes From {.preface}
+## Where This Comes From {.preface}
 
 The owner wants to build **apps** on his Nycode and share them: a robot for his son (who cannot read: a face, hold to talk,
 one session in a fixed folder, no tools), a family app for his wife (her calendars and mail, a voice chat, her
@@ -34,7 +34,7 @@ in `package.json`, per-plugin "features", rule tables over registry entries, per
 (two-step activation; the reviews found it hits Chord's reload, staging and document invariants), an
 `plugins: { only: [...] }` list in app code. What survived is below.
 
-## Read first, in full {#read}
+### Read first, in full {#read}
 
 To be up to speed on this design (after a compaction or in a new session), read these completely, in this order:
 
@@ -53,9 +53,9 @@ To be up to speed on this design (after a compaction or in a new session), read 
 8. **`apps/p3/docs/rundown/book.md`** chapters "The Rule Under Everything", "Resources and Bringing", "Who May",
    "Sharing and Locks", "The Filters".
 9. **Chord:** `packages/chord/docs/design.md` §1, §4 (principals, revocation), §6–§7 (the factory rule), §10 "Data
-   belonging to a host", §16–§18, §21 "The plugin model", §23 "The app kit"; code: `src/node/app/sign-ins.ts`,
-   `pairing.ts`, `invite.ts`, `users.ts`, `worker.ts`, `app.ts`; `src/node/http/authenticate.ts` and `http.ts` (the
-   accept path); `src/host/revocation.ts`; `src/remote/hold.ts` (`#bindTo`, the rebind race).
+   belonging to a host", §16–§18, §21 "The plugin model", §23 "The app kit"; code: `src/node/app/auth/sign-ins.ts`,
+   `pairing.ts`, `invite.ts`, `users.ts`, `worker.ts`, `app.ts`; `src/node/http/request/authenticate.ts` and `http.ts` (the
+   accept path); `src/host/admission/revocation.ts`; `src/remote/provider/hold.ts` (`#bindTo`, the rebind race).
 10. **p2 as precedent** (not reused): `apps/p2/src/runtime/principals.ts` (the guest principal),
     `apps/p2/plugins/sharing/server.ts` and `store.ts` (guests, revisions, Radius email shares),
     `apps/p2/src/runtime/session-lock.ts`, `tool-access.ts`, `durable.ts`, `apps/p2/plugins/envs/schema.ts`,
@@ -68,7 +68,7 @@ To be up to speed on this design (after a compaction or in a new session), read 
     discussion (277211–277720); today's people and locks discussion: search "person", "locks", "otherPlugins",
     "lock down".
 
-## Decisions of 2026-11-13 {#decisions}
+### Decisions of 2026-11-13 {#decisions}
 
 :::findings
 1. **One Nycode, one owner, who installs every plugin; plugins (apps among them) are trusted code.** Only people are
@@ -91,22 +91,22 @@ To be up to speed on this design (after a compaction or in a new session), read 
 11. **Radius learns the locks** from member Pis' reports and by loading selected plugins' server facets in a sandbox.
 :::
 
-# People {#people lede="One principal kind for everyone the owner lets in; rights in the principal; changes revoke."}
+## People {#people lede="One principal kind for everyone the owner lets in; rights in the principal; changes revoke."}
 
 ```ts
 // PROPOSED · @p3/v1
 export type P3Principal =
-	| { readonly kind: "server" }
-	| { readonly kind: "worker"; readonly session: string }
-	| { readonly kind: "owner" }
-	| {
-			readonly kind: "person";
-			readonly id: string;                                            // stable across devices and apps
-			readonly name: string;
-			readonly roles: Readonly<Record<string, string>>;               // app id → role: { family: "member", club: "coach" }
-			readonly sessions: Readonly<Record<string, "read" | "write">>;  // single shared sessions (p2's guests)
-			readonly revision: number;                                      // part of the principal key
-	  };
+ | { readonly kind: "server" }
+ | { readonly kind: "worker"; readonly session: string }
+ | { readonly kind: "owner" }
+ | {
+   readonly kind: "person";
+   readonly id: string;                                            // stable across devices and apps
+   readonly name: string;
+   readonly roles: Readonly<Record<string, string>>;               // app id → role: { family: "member", club: "coach" }
+   readonly sessions: Readonly<Record<string, "read" | "write">>;  // single shared sessions (p2's guests)
+   readonly revision: number;                                      // part of the principal key
+   };
 ```
 
 - **Why in the principal:** a Chord factory decides only from params and principal, synchronously (design §6, §7).
@@ -121,13 +121,13 @@ export type P3Principal =
 ```ts
 // PROPOSED · @p3/v1
 export function defineApp<const R extends readonly string[]>(id: string, shape: {
-	roles: R;
-	otherPlugins: "on" | "off";                                       // chapter VI
+ roles: R;
+ otherPlugins: "on" | "off";                                       // chapter VI
 }): {
-	readonly id: string;
-	readonly roles: R;
-	/** The person's role in this app, typed; undefined for anyone else (the owner included: apps decide for him). */
-	roleOf(principal: P3Principal): R[number] | undefined;
+ readonly id: string;
+ readonly roles: R;
+ /** The person's role in this app, typed; undefined for anyone else (the owner included: apps decide for him). */
+ roleOf(principal: P3Principal): R[number] | undefined;
 };
 ```
 
@@ -140,31 +140,31 @@ never reaches a principal.
   gives `see`, not `send`.
 - **Guests are persons** with `sessions` and no roles: the same principal, the same join path.
 
-# Identity and Joining {#identity lede="The people plugin: persons, identities, invites; identity providers with server, web and terminal parts."}
+## Identity and Joining {#identity lede="The people plugin: persons, identities, invites; identity providers with server, web and terminal parts."}
 
 ```ts
 // PROPOSED · plugins/people (server): tables (json columns need a version)
 const Persons = defineTable("people.persons", { version: 1, key: ["id"], columns: {
-	id: str(), name: str(),
-	roles: json(map(str()), { version: 1 }),
-	sessions: json(map(oneOf("read", "write")), { version: 1 }),
-	revision: int(),
+ id: str(), name: str(),
+ roles: json(map(str()), { version: 1 }),
+ sessions: json(map(oneOf("read", "write")), { version: 1 }),
+ revision: int(),
 } });
 const Identities = defineTable("people.identities", { version: 1, key: ["provider", "subject"],
-	columns: { provider: str(), subject: str(), person: str() } });           // radius: the verified email; device: a token's hash
+ columns: { provider: str(), subject: str(), person: str() } });           // radius: the verified email; device: a token's hash
 const Invites = defineTable("people.invites", { version: 1, key: ["hash"], columns: {
-	hash: str(), person: str(), expires: int(), used: bool() } });           // the token is never stored, only its hash
+ hash: str(), person: str(), expires: int(), used: bool() } });           // the token is never stored, only its hash
 
 /** The owner's management of people. */
 export const People = remote("people.admin", { version: 1, params: {}, hostAddress: () => Server(),
-	variants: { owner: {
-		state: { persons: arr(PersonSchema), invites: arr(InviteSchema) },
-		methods: {
-			invite: method(obj({ name: str(), roles: map(str()), sessions: map(oneOf("read", "write")) }), obj({ url: str() })),
-			grant: method(obj({ person: str(), roles: opt(map(nullable(str()))), sessions: opt(map(nullable(oneOf("read", "write")))) })),
-			remove: method(obj({ person: str() })),
-		},
-	} } });
+ variants: { owner: {
+  state: { persons: arr(PersonSchema), invites: arr(InviteSchema) },
+  methods: {
+   invite: method(obj({ name: str(), roles: map(str()), sessions: map(oneOf("read", "write")) }), obj({ url: str() })),
+   grant: method(obj({ person: str(), roles: opt(map(nullable(str()))), sessions: opt(map(nullable(oneOf("read", "write")))) })),
+   remove: method(obj({ person: str() })),
+  },
+ } } });
 ```
 
 - **invite** creates the person row (no identity yet) and an invite (single use, expiring); the URL is
@@ -177,18 +177,18 @@ export const People = remote("people.admin", { version: 1, params: {}, hostAddre
 - **A returning person** (a new device, no invite) signs in through a provider; `finish` looks the identity up in
   `Identities` and finds the person.
 
-## Identity providers
+### Identity providers
 
 A provider is an ordinary plugin with up to three facets, registered in registries the people plugin owns:
 
 ```ts
 // PROPOSED · plugins/people/contract.server.ts
 export type IdentityProvider = {
-	readonly id: string;                                     // "radius", "device", later "google", "saml"
-	/** Begins sign-in: a redirect, or a page of its own. `invite` is null for a returning person. */
-	start(request: HttpRequest, invite: InviteRef | null, ctx: Ctx): Promise<HttpResponse>;
-	/** Its callback: the verified subject, or undefined. */
-	finish(request: HttpRequest, ctx: Ctx): Promise<{ subject: string; name?: string } | undefined>;
+ readonly id: string;                                     // "radius", "device", later "google", "saml"
+ /** Begins sign-in: a redirect, or a page of its own. `invite` is null for a returning person. */
+ start(request: HttpRequest, invite: InviteRef | null, ctx: Ctx): Promise<HttpResponse>;
+ /** Its callback: the verified subject, or undefined. */
+ finish(request: HttpRequest, ctx: Ctx): Promise<{ subject: string; name?: string } | undefined>;
 };
 export const IdentityProviders = defineRegistry<IdentityProvider, ProviderTable>("people.identity-providers", { version: 1 });
 
@@ -212,7 +212,7 @@ export const TuiSignIns = defineRegistry<TuiSignIn, readonly TuiSignIn[]>("peopl
 - **Without Radius** (a LAN-only Nycode) only `device` remains.
 - **The owner invites from the terminal too:** `/invite Tanja family:member` prints the link and a QR code.
 
-# The Session Check {#access lede="One question every session view and object asks: may this principal see or send here?"}
+## The Session Check {#access lede="One question every session view and object asks: may this principal see or send here?"}
 
 The sessions plugin creates sessions and records each one's facts (app, creator), fixed at creation, in memory on
 the server (one small row per session).
@@ -220,23 +220,23 @@ the server (one small row per session).
 ```ts
 // PROPOSED · plugins/sessions
 export type SessionFacts = {
-	readonly id: string;
-	readonly app: string;                                                         // exactly one
-	readonly creator: { readonly kind: "owner" } | { readonly kind: "person"; readonly id: string };
+ readonly id: string;
+ readonly app: string;                                                         // exactly one
+ readonly creator: { readonly kind: "owner" } | { readonly kind: "person"; readonly id: string };
 };
 export type Access = { readonly see: boolean; readonly send: boolean };
 
 export function access(p: P3Principal, s: SessionFacts, facts: SessionIndex, apps: AppTable): Access {
-	if (p.kind === "owner" || p.kind === "server") return ALL;
-	if (p.kind === "worker") {
-		if (p.session === s.id) return ALL;
-		const own = facts.get(p.session);                                         // another session's agent asks as its creator
-		return own === undefined ? NONE : access(creatorPrincipal(own.creator), s, facts, apps);
-	}
-	const shared = Object.hasOwn(p.sessions, s.id)
-		? { see: true, send: p.sessions[s.id] === "write" } : NONE;
-	const byApp = apps.get(s.app)?.access(p, s) ?? NONE;
-	return { see: shared.see || byApp.see, send: shared.send || byApp.send };   // a share never lowers an app role
+ if (p.kind === "owner" || p.kind === "server") return ALL;
+ if (p.kind === "worker") {
+  if (p.session === s.id) return ALL;
+  const own = facts.get(p.session);                                         // another session's agent asks as its creator
+  return own === undefined ? NONE : access(creatorPrincipal(own.creator), s, facts, apps);
+ }
+ const shared = Object.hasOwn(p.sessions, s.id)
+  ? { see: true, send: p.sessions[s.id] === "write" } : NONE;
+ const byApp = apps.get(s.app)?.access(p, s) ?? NONE;
+ return { see: shared.see || byApp.see, send: shared.send || byApp.send };   // a share never lowers an app role
 }
 ```
 
@@ -252,18 +252,18 @@ export function access(p: P3Principal, s: SessionFacts, facts: SessionIndex, app
   person with only shared sessions lands on the shared session's transcript in the layout of the session's app, cut
   to that session; global panes dropped.
 
-# Apps {#apps lede="An app is a plugin that contributes itself; it owns its sessions' rules and defaults."}
+## Apps {#apps lede="An app is a plugin that contributes itself; it owns its sessions' rules and defaults."}
 
 ```ts
 // PROPOSED · plugins/apps (defines and serves the registry; one app per id, a duplicate reported)
 export type AppContribution = {
-	readonly id: string;
-	readonly title: string;
-	readonly roles: readonly string[];
-	readonly otherPlugins: "on" | "off";
-	readonly layout: (principal: P3Principal) => Layout;                  // served to the page by `AppLayout { app }`
-	readonly access: (principal: P3Principal, session: SessionFacts) => Access;   // synchronous: roles are in the principal
-	readonly locks?: LockValues;                                          // the app's defaults for its sessions (chapter V)
+ readonly id: string;
+ readonly title: string;
+ readonly roles: readonly string[];
+ readonly otherPlugins: "on" | "off";
+ readonly layout: (principal: P3Principal) => Layout;                  // served to the page by `AppLayout { app }`
+ readonly access: (principal: P3Principal, session: SessionFacts) => Access;   // synchronous: roles are in the principal
+ readonly locks?: LockValues;                                          // the app's defaults for its sessions (chapter V)
 };
 export const Apps = defineRegistry<AppContribution, AppTable>("p3.apps", { version: 1 });
 host.serve(Apps, { compose: (table, { report }) => keyedEntries(table, (app) => ({ [app.id]: app }), report) });
@@ -280,17 +280,17 @@ host.serve(Apps, { compose: (table, { report }) => keyedEntries(table, (app) => 
   a `local` object acts as the host. So an app gives persons a slice of another plugin through its own local store;
   a plugin reused that way offers a `local` service (or a variant for `server`).
 
-# Locks {#locks lede="A plugin declares what can be switched off or limited, registers it, and enforces it where it hands things out."}
+## Locks {#locks lede="A plugin declares what can be switched off or limited, registers it, and enforces it where it hands things out."}
 
 ```ts
 // PROPOSED · @p3/v1
 export type Lock<T> = {
-	readonly id: string;                       // "coding.bash"
-	readonly title: string;
-	readonly schema: Schema<T>;                // JSON Schema underneath: the sheet and Radius build controls from it
-	readonly open: T;                          // no restriction
-	readonly closed: T;                        // the most restrictive value
-	narrow(upper: T, lower: T): T;             // a lower layer only narrows
+ readonly id: string;                       // "coding.bash"
+ readonly title: string;
+ readonly schema: Schema<T>;                // JSON Schema underneath: the sheet and Radius build controls from it
+ readonly open: T;                          // no restriction
+ readonly closed: T;                        // the most restrictive value
+ narrow(upper: T, lower: T): T;             // a lower layer only narrows
 };
 export function defineSwitch(id: string, title: string): Lock<boolean>;   // open true, closed false, narrow a && b
 export function defineLimit<T>(id: string, shape: Omit<Lock<T>, "id">): Lock<T>;
@@ -308,7 +308,7 @@ export const glob = () => str({ format: "p3.glob", minLength: 1 });             
 export const ref = (kind: HostKind) => str({ format: `p3.ref:${kind.name}` });       // an id of that kind
 ```
 
-## What a plugin writes
+### What a plugin writes
 
 ```ts
 // plugins/coding-tools/contract.ts
@@ -317,15 +317,15 @@ export const BashLock = defineSwitch("coding.bash", "Shell commands (bash)");
 self.contribute(Locks, [BashLock]);
 // plugins/coding-tools/worker.ts: enforced where the tool is handed out
 host.serve(CodingTools, (_params, self) => {
-	const bash = lockValue(self, BashLock);
-	const extension = self.writable(codingExtension({ bash: bash.value }));
-	self.on(bash, ({ value }) => extension.set(codingExtension({ bash: value })));
-	self.contribute(HarnessExtensions, extension);
-	return {};
+ const bash = lockValue(self, BashLock);
+ const extension = self.writable(codingExtension({ bash: bash.value }));
+ self.on(bash, ({ value }) => extension.set(codingExtension({ bash: value })));
+ self.contribute(HarnessExtensions, extension);
+ return {};
 });
 ```
 
-## The locks discussed today
+### The locks discussed today
 
 | Lock | Plugin | Value | Enforced where |
 | --- | --- | --- | --- |
@@ -349,7 +349,7 @@ host.serve(CodingTools, (_params, self) => {
   host-lifetime object (`self.writable`) if it must; Radius then learns them only from reports.
 - **A plugin that declares a lock but does not enforce it** is a bug in trusted code.
 
-## How the sheet knows what to show
+### How the sheet knows what to show
 
 - The sheet's object on the server (`LockSheet { scope }`, owner only) serves every registered lock with its plugin,
   title and JSON Schema, the values per layer with who set them, the effective value, and stored values of locks no
@@ -363,7 +363,7 @@ host.serve(CodingTools, (_params, self) => {
 - **The agent:** code-mode namespace `locks` (`locks_catalog`, `locks_set({ scope, lock, value })`), only from the
   owner's sessions; `locks.manage` is itself a lock.
 
-# The Plugin Switch {#switch lede="Plugins outside Nycode's own root can be switched off per app, as a whole, without declaring anything."}
+## The Plugin Switch {#switch lede="Plugins outside Nycode's own root can be switched off per app, as a whole, without declaring anything."}
 
 - **Base or not** is where a plugin was loaded from: the kit's app root (`startServer({ root })`, shipped with Nycode)
   or the user's root (`<dataDir>/plugins`, everything the owner or the agent installed, org plugins included).
@@ -379,7 +379,7 @@ host.serve(CodingTools, (_params, self) => {
   them through switched-off contributions, and persons are denied by default anyway. Owners of other registries use
   `pluginAllowed(self, plugin)`.
 
-# Layers and Sheets {#layers lede="company > Nycode > app > session; only narrowing; one sheet per scope."}
+## Layers and Sheets {#layers lede="company > Nycode > app > session; only narrowing; one sheet per scope."}
 
 | Layer | Set by | Stored |
 | --- | --- | --- |
@@ -392,7 +392,7 @@ host.serve(CodingTools, (_params, self) => {
 owner may change an app's defaults in either direction within the company and Nycode values; a session only narrows.
 Every sheet shows the upper layers' values read-only next to its own.
 
-# Companies {#company lede="The org profile is the top layer; Radius learns the locks."}
+## Companies {#company lede="The org profile is the top layer; Radius learns the locks."}
 
 - **Enrollment** (from `org-managed/book.md`, still valid): an admin-owned file `/etc/p3/enrollment.json` (org,
   server, org key, allowed plugin sources; optionally an initial profile); the Nycode stays locked until its first sync
@@ -416,7 +416,7 @@ Every sheet shows the upper layers' values read-only next to its own.
   their locks before anyone installed them; locks contributed at runtime by objects only come through reports.
 - **Radius renders** switches and fixed lists; for references to a member's things (sessions) only `open`/`closed`.
 
-# What the Kit Must Add {#kit lede="Six changes, with the review findings folded in; Chord's core stays."}
+## What the Kit Must Add {#kit lede="Six changes, with the review findings folded in; Chord's core stays."}
 
 1. **Sign-ins name a subject; the app resolves the current principal at every use.** `SignIns.issue({ subject,
    label, kind })`; `startServer({ signIns: { resolve(subject, ctx) → P | null } })`, resolved through a registry the
@@ -434,22 +434,22 @@ Every sheet shows the upper layers' values read-only next to its own.
    identity providers redeem into the common sign-in; a direct Radius authentication, if kept, has a fixed order.
 
 Separately in Chord (found by Sol, needed anyway): a variant change within one round trip (A → B → C before B is
-acknowledged) can decode a call with the wrong method table (`remote/hold.ts #bindTo` keeps one previous binding);
+acknowledged) can decode a call with the wrong method table (`remote/provider/hold.ts #bindTo` keeps one previous binding);
 fence per acknowledgement or do not send the next binding before the previous one is acknowledged.
 
-# One App in Full: the Football Club {#club lede="Roles coach and player, a roster coaches change, match sessions everyone joins, locks for the agent."}
+## One App in Full: the Football Club {#club lede="Roles coach and player, a roster coaches change, match sessions everyone joins, locks for the agent."}
 
 ```ts
 // PROPOSED · plugins/club/contract.ts
 export const Club = defineApp("club", { roles: ["coach", "player"] as const, otherPlugins: "off" });
 export const Player = obj({ id: str(), name: str(), position: str() });
 export const Roster = remote("club.roster", { version: 1, params: {}, hostAddress: () => Server(), variants: {
-	coach: { state: { players: arr(Player) }, methods: { put: method(Player), remove: method(obj({ id: str() })) } },
-	player: { state: { players: arr(Player) } },
+ coach: { state: { players: arr(Player) }, methods: { put: method(Player), remove: method(obj({ id: str() })) } },
+ player: { state: { players: arr(Player) } },
 } });
 export const Matches = remote("club.matches", { version: 1, params: {}, hostAddress: () => Server(), variants: {
-	coach: { state: { sessions: arr(str()) }, methods: { open: method(obj({ title: str() }), str()) } },
-	player: { state: { sessions: arr(str()) } },
+ coach: { state: { sessions: arr(str()) }, methods: { open: method(obj({ title: str() }), str()) } },
+ player: { state: { sessions: arr(str()) } },
 } });
 ```
 
@@ -459,70 +459,70 @@ const Players = defineTable("club.players", { version: 1, columns: { id: str(), 
 const ROSTER_MAX = 200;                                                          // a club roster's size; the live query's limit
 
 const ClubStore = local("club.store", { version: 1, params: {}, members: {
-	players: arr(Player), sessions: arr(str()),
-	put: method(Player), remove: method(obj({ id: str() })),
-	open: method(obj({ title: str(), creator: str() }), str()),
+ players: arr(Player), sessions: arr(str()),
+ put: method(Player), remove: method(obj({ id: str() })),
+ open: method(obj({ title: str(), creator: str() }), str()),
 } });
 
 export default defineFacet((host) => {
-	host.serve(ClubStore, (_params, self) => {
-		const players = self.table(Players);
-		const sessions = self.get(Sessions, {});
-		self.contribute(Apps, {
-			id: Club.id, title: "Football club", roles: Club.roles, otherPlugins: "off",
-			layout: () => [{ kind: "club.home" }],
-			access: (p) => (Club.roleOf(p) === undefined ? NONE : ALL),          // every club person talks in its match sessions
-			locks: { "coding.bash": false, "prompt.instructions": ["project"], "locations.places": [{ environment: "club-box", cwd: "/srv/club" }] },
-		});
-		return {
-			players: self.query(players, query(Players), ROSTER_MAX),
-			sessions: sessions.byApp.at(Club.id),
-			put: async (player, ctx) => { await self.tx(async (tx) => { tx.put(players, player); }, ctx); return null; },
-			remove: async ({ id }, ctx) => { await self.tx(async (tx) => { tx.delete(players, { id }); }, ctx); return null; },
-			open: async ({ title, creator }, ctx) =>
-				(await sessions.create({ app: Club.id, title, creator: { kind: "person", id: creator } }, ctx)).id,
-		};
-	});
-	/** The owner counts as a coach; persons by their club role; anyone else is refused. */
-	const roleOf = (principal: P3Principal) => {
-		const role = principal.kind === "owner" ? "coach" : Club.roleOf(principal);
-		if (role === undefined) throw forbidden("Club members only.");
-		return role;
-	};
-	host.serve(Roster, (_params, principal, self) => {
-		const store = self.get(ClubStore, {});
-		return roleOf(principal) === "coach"
-			? { variant: "coach", members: { players: store.players, put: (p, ctx) => store.put(p, ctx), remove: (a, ctx) => store.remove(a, ctx) } }
-			: { variant: "player", members: { players: store.players } };
-	});
-	host.serve(Matches, (_params, principal, self) => {
-		const store = self.get(ClubStore, {});
-		const creator = principal.kind === "person" ? principal.id : "owner";
-		return roleOf(principal) === "coach"
-			? { variant: "coach", members: { sessions: store.sessions, open: ({ title }, ctx) => store.open({ title, creator }, ctx) } }
-			: { variant: "player", members: { sessions: store.sessions } };
-	});
+ host.serve(ClubStore, (_params, self) => {
+  const players = self.table(Players);
+  const sessions = self.get(Sessions, {});
+  self.contribute(Apps, {
+   id: Club.id, title: "Football club", roles: Club.roles, otherPlugins: "off",
+   layout: () => [{ kind: "club.home" }],
+   access: (p) => (Club.roleOf(p) === undefined ? NONE : ALL),          // every club person talks in its match sessions
+   locks: { "coding.bash": false, "prompt.instructions": ["project"], "locations.places": [{ environment: "club-box", cwd: "/srv/club" }] },
+  });
+  return {
+   players: self.query(players, query(Players), ROSTER_MAX),
+   sessions: sessions.byApp.at(Club.id),
+   put: async (player, ctx) => { await self.tx(async (tx) => { tx.put(players, player); }, ctx); return null; },
+   remove: async ({ id }, ctx) => { await self.tx(async (tx) => { tx.delete(players, { id }); }, ctx); return null; },
+   open: async ({ title, creator }, ctx) =>
+    (await sessions.create({ app: Club.id, title, creator: { kind: "person", id: creator } }, ctx)).id,
+  };
+ });
+ /** The owner counts as a coach; persons by their club role; anyone else is refused. */
+ const roleOf = (principal: P3Principal) => {
+  const role = principal.kind === "owner" ? "coach" : Club.roleOf(principal);
+  if (role === undefined) throw forbidden("Club members only.");
+  return role;
+ };
+ host.serve(Roster, (_params, principal, self) => {
+  const store = self.get(ClubStore, {});
+  return roleOf(principal) === "coach"
+   ? { variant: "coach", members: { players: store.players, put: (p, ctx) => store.put(p, ctx), remove: (a, ctx) => store.remove(a, ctx) } }
+   : { variant: "player", members: { players: store.players } };
+ });
+ host.serve(Matches, (_params, principal, self) => {
+  const store = self.get(ClubStore, {});
+  const creator = principal.kind === "person" ? principal.id : "owner";
+  return roleOf(principal) === "coach"
+   ? { variant: "coach", members: { sessions: store.sessions, open: ({ title }, ctx) => store.open({ title, creator }, ctx) } }
+   : { variant: "player", members: { sessions: store.sessions } };
+ });
 });
 ```
 
 ```tsx
 // PROPOSED · plugins/club/web.tsx
 export default defineFacet((_host, self) => {
-	self.contribute(WebViews, { "club.home": () => <ClubHome /> });
+ self.contribute(WebViews, { "club.home": () => <ClubHome /> });
 });
 function ClubHome() {
-	const roster = useHold(Roster, {});
-	const matches = useHold(Matches, {});
-	const players = useWatch(roster.players) ?? [];
-	const sessions = useWatch(matches.sessions) ?? [];
-	return (
-		<Split>
-			<List title="Team">{players.map((p) => <Row key={p.id} title={p.name} detail={p.position}
-				actions={roster.variant === "coach" ? [{ label: "Remove", run: (ctx) => roster.remove({ id: p.id }, ctx) }] : []} />)}</List>
-			<List title="Matches">{sessions.map((id) => <SessionRow key={id} session={id} />)}
-				{matches.variant === "coach" && <Button onClick={(ctx) => matches.open({ title: "Next match" }, ctx)}>New match</Button>}</List>
-		</Split>
-	);
+ const roster = useHold(Roster, {});
+ const matches = useHold(Matches, {});
+ const players = useWatch(roster.players) ?? [];
+ const sessions = useWatch(matches.sessions) ?? [];
+ return (
+  <Split>
+   <List title="Team">{players.map((p) => <Row key={p.id} title={p.name} detail={p.position}
+    actions={roster.variant === "coach" ? [{ label: "Remove", run: (ctx) => roster.remove({ id: p.id }, ctx) }] : []} />)}</List>
+   <List title="Matches">{sessions.map((id) => <SessionRow key={id} session={id} />)}
+    {matches.variant === "coach" && <Button onClick={(ctx) => matches.open({ title: "Next match" }, ctx)}>New match</Button>}</List>
+  </Split>
+ );
 }
 ```
 
@@ -535,7 +535,7 @@ Radius), lands in the club: the team, the matches, no buttons. The owner makes h
 reconnect, Remove and New match appear. Max holds `Terminals` directly: `forbidden`. A match session's transcript is
 the ordinary one; the session check lets every club person send there; its agent has no shell.
 
-# Review Findings {#review lede="The three reviews of the first edition (Opus, Astra, Sol), and where each went."}
+## Review Findings {#review lede="The three reviews of the first edition (Opus, Astra, Sol), and where each went."}
 
 | Finding | Where it went |
 | --- | --- |
@@ -556,7 +556,7 @@ the ordinary one; the session check lets every club person send there; its agent
 | roster query silently capped | `ROSTER_MAX`, named |
 | `Apps` without a provider | chapter V |
 
-# Open Questions {.epilogue}
+## Open Questions {.epilogue}
 
 1. **Slots of switched-on third-party plugins in reused views** (the drive button in the robot's transcript, when
    drive is on for the robot): the reviewers proposed "only for the owner unless the app names it", which conflicts

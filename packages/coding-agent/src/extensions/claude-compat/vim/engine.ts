@@ -90,7 +90,7 @@ const NORMAL_CMDS = new Set([
 	"/",
 ]);
 const VISUAL_CMDS = new Set(["d", "x", "y", "c", "s", "p", "P", "r", "~", "u", "U", ">", "<", "J", "o", "v", "V", "/"]);
-const FIND_KEYS = "fFtT";
+const isFindKey = (k: string): k is Find["key"] => k === "f" || k === "F" || k === "t" || k === "T";
 const MAX_INSERT = 4000;
 /** Teto de teclas reenviadas por repetição de insert (`3iabc<Esc>`, `.`); mesmo valor de MAX_OPS em host.ts. */
 const MAX_REPEAT_OPS = 20_000;
@@ -100,7 +100,8 @@ const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 export const isSingle = (d: string): boolean => {
 	const it = segmenter.segment(d)[Symbol.iterator]();
 	it.next();
-	return d !== "" && !!it.next().done && d.codePointAt(0)! >= 32 && d !== "\x7f";
+	const cp = d.codePointAt(0);
+	return d !== "" && !!it.next().done && cp !== undefined && cp >= 32 && d !== "\x7f";
 };
 
 type Parsed = Cmd | "need" | "bad";
@@ -109,35 +110,48 @@ function parse(keys: string[], visual: boolean): Parsed {
 	let i = 0;
 	const num = (): number | undefined => {
 		let s = "";
-		while (i < keys.length && /[0-9]/.test(keys[i]!) && !(s === "" && keys[i] === "0")) s += keys[i++];
+		while (i < keys.length) {
+			const ch = keys[i];
+			if (ch === undefined || !/[0-9]/.test(ch) || (s === "" && ch === "0")) break;
+			s += ch;
+			i++;
+		}
 		return s ? Math.min(Number(s), MAX_COUNT) : undefined;
 	};
 	const target = (m: string, objects: boolean): { key: string; arg?: string } | "need" | "bad" => {
-		if (FIND_KEYS.includes(m)) return i >= keys.length ? "need" : { key: m, arg: keys[i++]! };
+		if (isFindKey(m)) {
+			const arg = keys[i++];
+			return arg === undefined ? "need" : { key: m, arg };
+		}
 		if (m === "g") return i >= keys.length ? "need" : keys[i++] === "g" ? { key: "gg" } : "bad";
 		if (objects && (m === "i" || m === "a")) {
-			if (i >= keys.length) return "need";
-			const a = keys[i++]!;
+			const a = keys[i++];
+			if (a === undefined) return "need";
 			return OBJECTS.includes(a) ? { key: m, arg: a } : "bad";
 		}
 		return MOTIONS.has(m) ? { key: m } : "bad";
 	};
 	const n1 = num();
-	if (i >= keys.length) return "need";
-	const k = keys[i++]!;
+	const k = keys[i++];
+	if (k === undefined) return "need";
 	if (!visual && OPS.includes(k)) {
 		const n2 = num();
-		if (i >= keys.length) return "need";
-		const m = keys[i++]!;
-		const n = n1 === undefined && n2 === undefined ? undefined : (n1 ?? 1) * (n2 ?? 1);
-		if (m === k) return { n, op: k, self: true, key: "" };
+		const m = keys[i++];
+		if (m === undefined) return "need";
+		const n = n1 === undefined && n2 === undefined ? undefined : Math.min((n1 ?? 1) * (n2 ?? 1), MAX_COUNT);
+		const countField = n === undefined ? {} : { n };
+		if (m === k) return { ...countField, op: k, self: true, key: "" };
 		const t = target(m, true);
-		return typeof t === "string" ? t : { n, op: k, ...t };
+		return typeof t === "string" ? t : { ...countField, op: k, ...t };
 	}
-	if (k === "r") return i >= keys.length ? "need" : { n: n1, key: "r", arg: keys[i++]! };
-	if ((visual ? VISUAL_CMDS : NORMAL_CMDS).has(k)) return { n: n1, key: k };
+	const countField = n1 === undefined ? {} : { n: n1 };
+	if (k === "r") {
+		const arg = keys[i++];
+		return arg === undefined ? "need" : { ...countField, key: "r", arg };
+	}
+	if ((visual ? VISUAL_CMDS : NORMAL_CMDS).has(k)) return { ...countField, key: k };
 	const t = target(k, visual);
-	return typeof t === "string" ? t : { n: n1, ...t };
+	return typeof t === "string" ? t : { ...countField, ...t };
 }
 
 export class VimEngine {
@@ -319,7 +333,7 @@ export class VimEngine {
 		if (cmd.key === "$") this.endSticky = true;
 		else if (!vertical) this.endSticky = false;
 		const t = motion(b, cur, cmd.key, cmd.n, cmd.arg, { want: this.want, find: this.find, op: false });
-		if (FIND_KEYS.includes(cmd.key)) this.find = { key: cmd.key as Find["key"], ch: cmd.arg! };
+		if (isFindKey(cmd.key) && cmd.arg !== undefined) this.find = { key: cmd.key, ch: cmd.arg };
 		if (!t) {
 			if (!visual && vertical) this.host.send(cmd.key === "j" ? "\x1b[B" : "\x1b[A"); // limite: histórico nativo
 			return;
@@ -330,9 +344,10 @@ export class VimEngine {
 	// ── normal ────────────────────────────────────────────────────────────────
 	private runNormal(b: Buf, cmd: Cmd, keys: string[]): void {
 		const n = cmd.n;
+		const countField = n === undefined ? {} : { n };
 		const cur = b.clamp(this.host.cursor());
-		if (cmd.op) {
-			this.operate(b, cur, cmd, keys);
+		if (cmd.op !== undefined) {
+			this.operate(b, cur, cmd.op, cmd, keys);
 			return;
 		}
 		const at = (o: number, rep = 1) => {
@@ -369,32 +384,34 @@ export class VimEngine {
 				this.mode = cmd.key === "v" ? "visual" : "visualLine";
 				return;
 			case "x":
-				this.operate(b, cur, { n, op: "d", key: "l" }, keys);
+				this.operate(b, cur, "d", { ...countField, key: "l" }, keys);
 				return;
 			case "X":
-				this.operate(b, cur, { n, op: "d", key: "h" }, keys);
+				this.operate(b, cur, "d", { ...countField, key: "h" }, keys);
 				return;
 			case "D":
-				this.operate(b, cur, { n, op: "d", key: "$" }, keys);
+				this.operate(b, cur, "d", { ...countField, key: "$" }, keys);
 				return;
 			case "C":
-				this.operate(b, cur, { n, op: "c", key: "$" }, keys);
+				this.operate(b, cur, "c", { ...countField, key: "$" }, keys);
 				return;
 			case "s":
-				this.operate(b, cur, { n, op: "c", key: "l" }, keys);
+				this.operate(b, cur, "c", { ...countField, key: "l" }, keys);
 				return;
 			case "S":
-				this.operate(b, cur, { n, op: "c", self: true, key: "" }, keys);
+				this.operate(b, cur, "c", { ...countField, self: true, key: "" }, keys);
 				return;
 			case "Y":
-				this.operate(b, cur, { n, op: "y", self: true, key: "" }, keys);
+				this.operate(b, cur, "y", { ...countField, self: true, key: "" }, keys);
 				return;
 			case "r": {
+				const repl = cmd.arg;
+				if (repl === undefined) return;
 				const count = n ?? 1;
 				const e = this.charRange(b, cur, count);
 				if (!e || b.between(cur, e) < count) return;
 				this.put(
-					{ text: splice(b.text, cur, e, cmd.arg!.repeat(count)), cursor: cur + cmd.arg!.length * (count - 1) },
+					{ text: splice(b.text, cur, e, repl.repeat(count)), cursor: cur + repl.length * (count - 1) },
 					false,
 				);
 				this.changed(keys);
@@ -455,26 +472,31 @@ export class VimEngine {
 		return e;
 	}
 
-	private operate(b: Buf, cur: number, cmd: Cmd, keys: string[]): void {
-		const op = cmd.op!;
+	private operate(b: Buf, cur: number, op: string, cmd: Cmd, keys: string[]): void {
 		const n = cmd.n ?? 1;
 		let r: Range | undefined;
 		const word = cmd.key === "w" || cmd.key === "W";
 		if (cmd.self) r = linesRange(b, cur, n);
 		else if (cmd.key === "i" || cmd.key === "a") {
-			const o = textObject(b, cur, cmd.key, cmd.arg!, cmd.n);
-			if (o) r = { s: o[0], e: o[1], linewise: false };
+			if (cmd.arg !== undefined) {
+				const o = textObject(b, cur, cmd.key, cmd.arg, cmd.n);
+				if (o) r = { s: o[0], e: o[1], linewise: false };
+			}
 		} else if (op === "c" && word && b.cls(cur, cmd.key === "W") > 0) {
 			// cw/cW em palavra: muda até o fim da palavra, sem levar o espaço depois dela.
 			const big = cmd.key === "W";
 			const c = b.cls(cur, big);
 			let p = cur;
 			while (b.next(p) < b.lineEnd(p) && b.cls(b.next(p), big) === c) p = b.next(p);
-			for (let i = 1; i < n; i++) p = wordEnd(b, p, big);
+			for (let i = 1; i < n; i++) {
+				const next = wordEnd(b, p, big);
+				if (next === p) break;
+				p = next;
+			}
 			r = { s: cur, e: b.next(p), linewise: false };
 		} else {
 			const t = motion(b, cur, cmd.key, cmd.n, cmd.arg, { want: this.want, find: this.find, op: true });
-			if (FIND_KEYS.includes(cmd.key)) this.find = { key: cmd.key as Find["key"], ch: cmd.arg! };
+			if (isFindKey(cmd.key) && cmd.arg !== undefined) this.find = { key: cmd.key, ch: cmd.arg };
 			if (t) r = rangeOf(b, cur, t);
 			else if (op === "c" && cmd.key === "l") r = { s: cur, e: cur, linewise: false };
 		}
@@ -534,7 +556,7 @@ export class VimEngine {
 				return;
 			case "i":
 			case "a":
-				this.visualObject(b, cmd, cur);
+				this.visualObject(b, cmd.key, cmd, cur);
 				return;
 		}
 		if (MOTIONS.has(cmd.key)) {
@@ -544,14 +566,14 @@ export class VimEngine {
 		const r = this.sel(b);
 		const info: VisualInfo = {
 			key: cmd.key,
-			arg: cmd.arg,
+			...(cmd.arg === undefined ? {} : { arg: cmd.arg }),
 			linewise: r.linewise,
 			size: r.linewise ? lineSpan(b, r)[1] - lineSpan(b, r)[0] + 1 : b.between(r.s, r.e),
 		};
 		this.mode = "normal";
 		this.visualOp(b, r, info);
 		if (cmd.key !== "y" && !this.replaying) {
-			this.last = { visual: info, keys: undefined };
+			this.last = { visual: info };
 			if (this.inInsert()) this.capture = this.last.insert = [];
 		}
 	}
@@ -562,9 +584,9 @@ export class VimEngine {
 	}
 
 	/** Objeto de texto no visual: estende a seleção existente (união); já contido, sobe/avança ao próximo. */
-	private visualObject(b: Buf, cmd: Cmd, cur: number): void {
-		const kind = cmd.key as "i" | "a";
-		const arg = cmd.arg!;
+	private visualObject(b: Buf, kind: "i" | "a", cmd: Cmd, cur: number): void {
+		const arg = cmd.arg;
+		if (arg === undefined) return;
 		const n = cmd.n ?? 1;
 		const lo = Math.min(this.anchor, cur),
 			hi = Math.max(this.anchor, cur);
@@ -625,12 +647,16 @@ export class VimEngine {
 				this.put(e, false);
 				return;
 			}
-			case "r":
-				this.put(
-					mapCase(b, r, () => info.arg!),
-					false,
-				);
+			case "r": {
+				const repl = info.arg;
+				if (repl !== undefined) {
+					this.put(
+						mapCase(b, r, () => repl),
+						false,
+					);
+				}
 				return;
+			}
 			case "~":
 				this.put(mapCase(b, r, toggleCase), false);
 				return;

@@ -1,12 +1,12 @@
 // Locates the hunks of an `*** Update File:` operation in a file and produces the patched text. Pure: no file access.
 
+import type { TextReplacement } from "../../core/tools/file-mutation/diff/edit-diff-windows.ts";
 import {
 	applyReplacementsToOriginal,
 	normalizeForFuzzyMatch,
 	normalizeToLF,
-	type TextReplacement,
-} from "../../core/tools/edit-diff.ts";
-import { splitBom } from "../../utils/text.ts";
+} from "../../core/tools/file-mutation/edit-diff.ts";
+import { splitBom } from "../../text/bom.ts";
 import type { Chunk, HunkLine } from "../_shared/patch/parser.ts";
 
 /** Ways two lines count as equal, strictest first: a hunk written with drifted whitespace or quotes still lands. */

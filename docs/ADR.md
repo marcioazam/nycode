@@ -150,7 +150,7 @@ Estados: `proposta`, `aceita`, `substituída por ADR-NNNN`, `descontinuada`.
 - Opções: (a) manter o slug e aceitar a colisão; (b) acrescentar o prefixo de 12 hex do SHA-256 do cwd resolvido
   (`--<slug>-<hash>--`), com leitura também do nome antigo.
 - Decisão: (b). `encodeSessionDirName` (`core/cwd-switch/finders.ts`) é a única codificação; `SessionManager` e `migrations.ts`
-  a reutilizam; `scripts/cost.ts` mantém cópia própria que lê as duas codificações.
+  a reutilizam; `scripts/session-core/cost.ts` mantém cópia própria que lê as duas codificações.
 - Compatibilidade: a pasta legada `--<slug>--` continua lida. `scanForCwd` trata a pasta legada do cwd como "home" (sessões
   sem cwd no cabeçalho), e `usesDefaultSessionDir` a conta como diretório padrão, então a dica de retomada não acrescenta
   `--session-dir`. Novas sessões são gravadas apenas no nome novo; nada é movido automaticamente.
@@ -217,12 +217,12 @@ Estados: `proposta`, `aceita`, `substituída por ADR-NNNN`, `descontinuada`.
   Headroom, Context Mode); (c) corrigir os defeitos, entregar a medição e a suíte de sessão longa, e deixar atrás de
   flag tudo o que muda o que o modelo vê.
 - Decisão: (c). Entram como padrão, por serem defeito contra o contrato documentado ou ajuste medido:
-  - a listagem de skills nunca perde o caminho (`core/skills.ts`); o orçamento fica fixo em 8.000 caracteres,
+  - a listagem de skills nunca perde o caminho (`core/prompts/skills.ts`); o orçamento fica fixo em 8.000 caracteres,
     porque fazê-lo seguir a janela somava ~2.600 tokens por requisição em modelo de 1M sem ganho medido;
   - `compaction.maxContextTokens` vale também entre os turnos de uma execução, como diz a documentação da chave, e
-    a compactação em pausa mede contra esse teto (`core/agent-session.ts`);
+    a compactação em pausa mede contra esse teto (`core/agent-session/agent-session.ts`);
   - a chance de continuação do aquecedor de cache em pausa é 0,30 e 0,20 nos dois primeiros refrescos, medida em
-    0,33 e 0,21 (`packages/ai/src/cache-warming.ts`);
+    0,33 e 0,21 (`packages/ai/src/models/cache-warming.ts`);
   - o índice de subagentes do prompt tem orçamento (`extensions/subagent/registry/registry-text.ts`).
 - Rodada A/B na `s10` (2026-12-01, `k = 3`, 135 execuções, braços intercalados, US$ 32): o resumo sobre o prefixo
   em cache (`NYCODE_COMPACT_CACHE_REUSE`) passou 26 de 27 contra 21 de 27 sem ele e 22 de 27 com a compactação do
@@ -237,7 +237,7 @@ Estados: `proposta`, `aceita`, `substituída por ADR-NNNN`, `descontinuada`.
   estender o limite de 30 minutos do aquecedor, porque depois de 18 minutos a chance medida de continuação é ~0,08.
 - Consequências: uma execução longa em modelo de 1M passa a compactar a 250 mil tokens em vez de ~984 mil; quem quer
   o comportamento antigo sobe o teto. As mudanças de padrão são funcionais e pedem `bench-pr`. Ligar qualquer flag
-  pede rodada na suíte `s10` (`bench/suites/long`, tier `long`). Verificar com `node scripts/context-cost-stats.ts --all-cwds`; o registro por ação está em
+  pede rodada na suíte `s10` (`bench/suites/long`, tier `long`). Verificar com `node scripts/session-reports/context-cost-stats.ts --all-cwds`; o registro por ação está em
   `audits/economia-contexto-2026-12-01/implementacao.md`.
 
 ## ADR-0016: trava de conclusão lê evidência e texto externo não forja lembrete (2026-12-01, aceita)
@@ -318,13 +318,13 @@ Estados: `proposta`, `aceita`, `substituída por ADR-NNNN`, `descontinuada`.
   se o agente está ocioso; o teto é `min(timeoutMs ?? 60000, 60000)` com `{ timedOut: true }`, para que um cliente
   nunca fique preso numa resposta sem fim e a conexão não pareça morta.
 - Consequências: mudança aditiva (campos e comando novos, nada removido). O contrato de tipos de `rpc-types.ts` ganha
-  um snapshot (`test/rpc-golden/`): mudar nome de tipo ou de campo falha o teste, e atualizar o snapshot exige entrada
+  um snapshot (`test/modes/rpc/wire-contract/rpc-golden/`): mudar nome de tipo ou de campo falha o teste, e atualizar o snapshot exige entrada
   no `CHANGELOG.md`. `agent_end` não é `agent_settled`: retentativas e compactação podem seguir após o `wait`.
 
 ## ADR-0019: mascaramento de observações (`NYCODE_MICROCOMPACT`) continua desligado por padrão (2026-12-02, aceita)
 
 - Contexto: o Complexity Trap (arXiv 2508.21433) mede mascaramento de observações empatado com sumarização a cerca
-  de metade do custo em SWE. O core já tem o passe determinístico (`core/compaction/microcompact.ts`, chave
+  de metade do custo em SWE. O core já tem o passe determinístico (`core/compaction/pruning/microcompact.ts`, chave
   `NYCODE_MICROCOMPACT=1`), desligado. A regra D2 do plano
   (`harness/research/2026-12-02-princeton-cos597c-sota.md`) liga o default só com o limite inferior do IC90 do delta
   de acurácia ≥ −3 pp e razão de custo ≤ 0,85.
@@ -542,3 +542,110 @@ Estados: `proposta`, `aceita`, `substituída por ADR-NNNN`, `descontinuada`.
   isso por servidor. `LATEST_PROTOCOL_VERSION` volta a `2025-11-25`; `NYCODE_MCP_PROTOCOL_VERSION=2026-07-28` fala só a
   revisão sem estado. K15 continua: sem CIMD hospedado pelo upstream, sem catálogo nem gateway Radius por padrão. Verificação:
   conformance MCP, `./test.sh`, `bench-pr`. Rollback: reverter o merge do PR (`git revert -m 1`).
+
+## ADR-0034: `fast-check` declarado em cada pacote que o importa (2026-12-02, aceita)
+
+- Contexto: testes de propriedade de `agent`, `codemode`, `evals`, `mcp`, `schema`, `telemetry` e `tui` importam
+  `fast-check`, declarado só em `packages/coding-agent/package.json`. Resolvem porque o npm iça o pacote para o
+  `node_modules` da raiz; o knip 6.49.0 lista os 15 imports como dependência não declarada. Uma instalação só do
+  pacote, ou uma mudança no içamento, quebraria esses testes sem aviso.
+- Opções: (a) declarar `fast-check` como devDependency fixa em cada pacote que o importa; (b) declarar só na raiz;
+  (c) deixar como está.
+- Decisão: (a), na versão já travada (`4.11.0`). A regra do repositório pede dependência direta fixa e declarada no
+  pacote que a usa; (b) esconderia de novo quem usa o quê. Revisão de cadeia de suprimentos: nenhum pacote novo
+  entra no lockfile (só as sete entradas de `devDependencies` das workspaces mudam; `fast-check` e `pure-rand` já
+  estavam resolvidos com integridade); sem script de ciclo de vida; o install-lock do `coding-agent` não muda.
+- Consequências: os testes de propriedade passam a valer sem o içamento; lanes do épico de revisão podem escrever
+  testes de propriedade nesses pacotes (o contrato de lane só permite quando `fast-check` resolve a partir do pacote).
+
+## ADR-0035: limites de estrutura valem para todo código próprio, sem isenção do upstream (2026-12-02, aceita)
+
+- Contexto: `scripts/ci/lint/structure_changed.py` só aplicava os limites (800 linhas por arquivo, 7 arquivos de
+  código por diretório) a caminhos criados pelo Nycode (`OWN_PREFIXES`) e isentava 56 arquivos do upstream acima de
+  800 linhas (`scripts/ci/lint/structure-upstream.txt`). O dono decidiu em 2026-12-01 (goal do épico de revisão, regra
+  3) que os limites valem para todo código próprio e mandou esvaziar e apagar a lista.
+- Opções: (a) manter a isenção e os prefixos; (b) aplicar os limites a todo arquivo de código que uma mudança toca,
+  com exclusão só do que é gerado ou dado provado.
+- Decisão: (b). Excluídos: `packages/ai/src/models.generated.ts` (gerado do catálogo; o `AGENTS.md` proíbe edição à
+  mão) e `bench/suites/` (repositórios de tarefa do benchmark, entregues ao agente como estão). A lista e o código que
+  a lia saíram; o `AGENTS.md` foi reescrito.
+- Consequências: o custo de sincronizar com o upstream sobe: arquivos dele divididos ou renomeados pelo épico deixam
+  de casar com os do upstream, e cada sync passa a pedir que a mudança vinda de lá seja reaplicada na árvore nova (o
+  `scripts/fork/rename.py` só cobre nomes, não divisões). Até o épico dividir os arquivos que ainda passam do limite,
+  qualquer mudança que toque um deles falha no `structure (changed)` do `run-static.sh`, de propósito.
+
+## ADR-0036: dependências importadas e não declaradas passam a ser declaradas onde são usadas (2026-12-02, aceita)
+
+- Contexto: depois da ADR-0034, o knip 6.49.0 ainda listava 7 imports de pacotes que o `package.json` do importador
+  não declara e que só resolvem pelo içamento do npm: `@nycode/mcp` e `@nycode/codemode` nos exemplos de
+  `packages/agent`, `@smithy/types` em `packages/ai/src/api/bedrock/bedrock-converse-stream.ts`, `miniflare` num
+  benchmark de `packages/chord/test/bench`, `@earendil-works/gondolin` nos testes do exemplo `gondolin` do
+  `coding-agent` e `chalk` em `scripts/session-core/session-transcripts.ts`.
+- Decisão: declarar cada um, fixo na versão que o lockfile já resolvia: `devDependencies` de `agent` (os dois pacotes
+  da workspace, que não dependem de `agent`, então sem ciclo), de `chord` (`miniflare` 5.20261123.0-beta), do
+  `coding-agent` (`@earendil-works/gondolin` 0.14.0, a versão do exemplo) e da raiz (`chalk` 6.0.1, o mesmo do
+  `coding-agent`); `dependencies` do `ai` para `@smithy/types` 4.20.0, porque o import está em código publicado.
+- Revisão de cadeia de suprimentos: nenhum pacote novo baixado; o `package-lock.json` só ganha as seis entradas de
+  declaração e o install-lock do `coding-agent` ganha `@smithy/types` como dependência direta do `@nycode/ai` (já
+  estava lá de forma transitiva, pelo SDK da AWS). Nenhum script de ciclo de vida novo.
+- Consequências: os imports deixam de depender do içamento. `miniflare` fica numa versão beta porque é a que o
+  lockfile resolvia; trocar de versão é outra decisão.
+
+## ADR-0037: uma regra para os erros de `exactOptionalPropertyTypes` (2026-12-03, aceita)
+
+- Contexto: o épico de revisão liga `exactOptionalPropertyTypes` no `tsconfig.base.json` (regra 6 do goal). Com a flag,
+  uma propriedade opcional `x?: T` não aceita `undefined` como valor
+  ([referência do tsconfig](https://www.typescriptlang.org/tsconfig/#exactOptionalPropertyTypes)): passar `{ x: v }`
+  com `v: T | undefined` falha. A medição de 2026-12-02 deu ~1.600 erros desse tipo (TS2379, TS2375, TS2412), em
+  vários pacotes e lanes. Sem a flag, `{ ...padroes, ...opcoes }` com `opcoes.x === undefined` troca o padrão por
+  `undefined` sem erro: é essa classe de defeito que a flag existe para pegar.
+- Opções: (a) alargar todo tipo para `x?: T | undefined`, que zera os erros e devolve o defeito; (b) espalhar
+  condicionalmente em toda chamada (`...(v === undefined ? {} : { x: v })`), que é mais ruído onde a diferença não importa;
+  (c) decidir por quem lê a propriedade.
+- Decisão: (c). Alarga-se o tipo (`x?: T | undefined`) quando todo consumidor lê a propriedade por `??`, `=== undefined`
+  ou equivalente, isto é, `undefined` e ausência já significam o mesmo; o comentário do campo diz isso quando não for
+  óbvio. Mantém-se `x?: T` e corrige-se a chamada com espalhamento condicional quando a presença da chave importa: o
+  objeto é espalhado sobre padrões, serializado (JSON, formato de fio ou de sessão, onde `"x": undefined` some ou muda a
+  forma), testado com `in`/`Object.keys`/`hasOwnProperty`, ou é um tipo de contrato público cujos implementadores
+  dependem da forma. Proibido `as` ou `!` para calar o erro. Alargar um tipo exportado de pacote é mudança de contrato
+  público e vai ao relatório da unidade com essa justificativa.
+- Índices (`noUncheckedIndexedAccess`): primeiro reestruturar (iterar valores, `findIndex`, `.at(-1)` com checagem). Onde o
+  índice é garantido por construção e não dá para reestruturar: fora do `chord`, um acessor pequeno que lança erro
+  interno explícito; no `chord`, `!` com um porquê curto, porque `.nycode/rules/chord-v2.md` só admite cast para
+  invariante decidido que o TypeScript não expressa e veda código defensivo contra os próprios módulos.
+- Consequências: as lanes aplicam a mesma regra e a registram no relatório (qual dos dois caminhos e por quê, por tipo).
+  Os dois usos já feitos no épico seguem a regra: `GitSource.ref` alargado (lido só por `??`) e `resizeOptions` em
+  `tool-result-images.ts` espalhado condicionalmente (o objeto de opções é repassado).
+
+## ADR-0038: classes que chegam a código de plugin dividem-se por composição, com o estado em campos `#` (2026-12-03, aceita)
+
+- Contexto: o limite de 800 linhas (ADR-0035) obriga a dividir `Attempt` (1661 linhas) e `ChordObject` (1603) do
+  Chord. A fábrica de um plugin recebe o próprio `Attempt` como `self` (`served.factory(params, ..., this)`). Uma
+  primeira divisão fez de cada classe uma cadeia de classes abstratas com o estado `protected`: em tempo de execução
+  `protected` é uma propriedade comum, então 85 membros internos (`self.abort`, `self.token`, `self.object`...)
+  ficaram ao alcance do plugin e de `Object.keys(self)`, onde antes só havia campos `#`, invisíveis.
+- Opções: (a) herança com `protected`, que abre o estado; (b) herança com campos `#` em cada camada, que obriga a
+  passar estado entre camadas por métodos e torna a cadeia frágil; (c) composição: a classe exportada continua única,
+  guarda num campo `#` um objeto de estado (ou seus colaboradores) e delega a módulos de funções ou classes internas.
+- Decisão: (c), o padrão já usado por `durable/src/harness/scheduling/scheduler.ts` (fachada com `#state`). Vale para
+  toda classe exportada cujas instâncias saem para código que o pacote não controla (plugins, extensões, chamadores do
+  SDK): a divisão não pode acrescentar propriedade pública, `protected` ou enumerável. A lane prova isso comparando os
+  membros da classe antes e depois e, quando possível, com um teste que lista as chaves de uma instância viva
+  (`packages/chord/test/host/object/encapsulation.test.ts`).
+- Consequências: os colaboradores recebem o estado como parâmetro explícito; o custo é um nível de indireção nas
+  chamadas internas. A divisão rejeitada fica guardada fora do repositório e descrita em `07f-chord-ch10.md`.
+
+## ADR-0039: módulos grandes do upstream divididos mantêm o caminho antigo como fachada de import (2026-12-03, aceita)
+
+- Contexto: o limite de 800 linhas (ADR-0035) dividiu `coding-agent/src/core/extensions/types.ts` em `types/**` e
+  `core/session/session-manager.ts` em `entries/`, `file/`, `listing/` e `tree/`. Os dois vêm do upstream e têm cerca
+  de 900 e 200 importadores, a maioria também arquivos herdados do upstream.
+- Opções: (a) repontar cada importador para o módulo que define o símbolo e apagar o arquivo antigo; (b) manter o
+  arquivo antigo como fachada que re-exporta os módulos novos.
+- Decisão: (b) para esses dois. Repontar cerca de 1.100 imports em arquivos do upstream criaria conflito em quase todo
+  patch futuro do upstream (o custo que a ADR-0035 manda contar) sem mudar comportamento nem o grafo de import em tempo
+  de execução de quem importa tipos. As demais divisões do épico repontam os importadores e apagam os re-exports
+  temporários; uma nova fachada deste tipo precisa de entrada aqui.
+- Consequências: `types.ts`, `session-manager.ts` (que faz `export * from "./session-api.ts"`) e `session-api.ts`
+  continuam pontos de import; quem cria um símbolo novo nesses domínios o define no módulo dono e o acrescenta à
+  fachada.

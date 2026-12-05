@@ -32,7 +32,7 @@ export function utf8Tail(text: string, maxBytes: number): { text: string; bytes:
 		return { text: raw.toString("utf8"), bytes: raw.length };
 	}
 	let start = raw.length - maxBytes;
-	while (start < raw.length && ((raw[start] as number) & 0xc0) === 0x80) {
+	while (start < raw.length && ((raw[start] ?? 0) & 0xc0) === 0x80) {
 		start += 1;
 	}
 	const tail = raw.subarray(start);
@@ -201,8 +201,8 @@ export class RunRegistry {
 		if (rec.state !== "running") return;
 		this.flush(rec);
 		rec.endedAt = this.now();
-		rec.exitCode = result.exitCode;
-		rec.signal = result.signal;
+		if (result.exitCode !== undefined) rec.exitCode = result.exitCode;
+		if (result.signal !== undefined) rec.signal = result.signal;
 		if (rec.stopRequested) rec.state = "stopped";
 		else if (result.exitCode === undefined && !result.signal) rec.state = "done";
 		else rec.state = result.exitCode === 0 ? "done" : "failed";
@@ -380,12 +380,12 @@ function agentRecordFromRegistry(
 		command: task,
 		cwd: b.spawn.cwd,
 		startedAt: seen.startedAt,
-		endedAt: seen.endedAt,
-		exitCode: b.exitCode,
+		...(seen.endedAt !== undefined ? { endedAt: seen.endedAt } : {}),
+		...(b.exitCode !== undefined ? { exitCode: b.exitCode } : {}),
 		state,
 		awaited,
 		tail: lastLines(b.output ?? b.stderr),
-		turns: b.turns,
+		...(b.turns !== undefined ? { turns: b.turns } : {}),
 		outputSeq: 0,
 		seenSeq: 0,
 		lastOutputAt: seen.startedAt,
@@ -404,13 +404,13 @@ function agentRecord(f: FleetRecord, b: BackgroundRun | undefined, awaited: bool
 		command: task,
 		cwd: b?.spawn.cwd ?? "",
 		startedAt: f.startedAt,
-		endedAt: f.endedAt,
-		exitCode: f.exitCode,
+		...(f.endedAt !== undefined ? { endedAt: f.endedAt } : {}),
+		...(f.exitCode !== undefined ? { exitCode: f.exitCode } : {}),
 		state,
 		awaited,
 		tail: lastLines(b?.output ?? b?.stderr ?? f.activity),
-		turns: f.turns,
-		cost: f.cost,
+		...(f.turns !== undefined ? { turns: f.turns } : {}),
+		...(f.cost !== undefined ? { cost: f.cost } : {}),
 		...(f.partial ? { capped: true as const } : {}),
 		outputSeq: 0,
 		seenSeq: 0,

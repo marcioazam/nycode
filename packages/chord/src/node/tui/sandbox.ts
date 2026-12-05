@@ -20,7 +20,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BridgeStart, LauncherMessage, SandboxMessage } from "../../tui/bridge.ts";
+import type { BridgeStart, LauncherMessage, SandboxMessage } from "../../tui/launcher-link/bridge.ts";
 import { FrameReader, launcherFrame, MAX_PIPE_FRAME, startFrame } from "./pipe.ts";
 
 /** The largest base bundle a sandbox runs: 8 MiB. */

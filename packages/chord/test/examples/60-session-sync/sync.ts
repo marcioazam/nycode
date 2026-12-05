@@ -3,7 +3,7 @@
 // after the last acknowledgement (S5), the split on an old epoch (S7) and the pull of Radius's commits. Built on
 // Chord's real pieces: `store.outbox.read`/`trim`, `store.export`, `encodeJsonl`, and `applyBatch` (internal).
 import { BACKGROUND_CONTEXT as context } from "../../../src/context/index.ts";
-import { applyBatch } from "../../../src/store/apply-batch.ts";
+import { applyBatch } from "../../../src/store/commits/apply-batch.ts";
 import { encodeJsonl, type OutboxCommit, type Store } from "../../../src/store/index.ts";
 import type { ChordStore } from "../../../src/store/store.ts";
 import type { Batch, RadiusStandIn } from "./radius.ts";

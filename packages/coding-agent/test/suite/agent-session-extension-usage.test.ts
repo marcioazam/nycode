@@ -3,7 +3,7 @@
 import type { Usage } from "@nycode/ai";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionAPI } from "../../src/core/extensions/types.ts";
-import { getUsageCostBreakdown } from "../../src/core/usage-totals.ts";
+import { getUsageCostBreakdown } from "../../src/core/session/usage-totals.ts";
 import { createHarness, type Harness } from "./harness.ts";
 
 const subagentUsage: Usage = {

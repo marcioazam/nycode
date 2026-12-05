@@ -30,7 +30,7 @@ ARTIFACT = (
     "bench/arms",
     "bench/harbor",
 )
-# Bundle externals resolved from node_modules at run time (scripts/build-coding-agent-bundle.mjs).
+# Bundle externals resolved from node_modules at run time (scripts/build/build-coding-agent-bundle.mjs).
 EXTERNALS = (
     "jiti",
     "@silvia-odwyer/photon-node",

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import * as path from "node:path";
 import { getSettingsPath } from "../../../config.ts";
 import { isRecord } from "../../../extensions/_shared/util/values.ts";
+import { writeFileAtomicSync } from "../../../fs/atomic-write.ts";
 import {
 	AUTO_MODE_DEFAULTS_TOKEN,
 	DEFAULT_AUTO_MODE_ALLOW,
@@ -27,12 +27,27 @@ export interface AutoModeCritiqueFinding {
 
 const BROAD_ALLOW_PATTERN = /^\*$|\ballow\s+(?:all|everything|any(?:thing)?)\b/i;
 
-function readRawUserSettings(settingsFile: string): Record<string, unknown> {
+/** The user settings file as JSON: a missing file is empty, an unreadable or malformed one is reported, never read as empty. */
+type RawSettings = { kind: "ok"; value: Record<string, unknown> } | { kind: "unreadable"; reason: string };
+
+const describeError = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+function readRawUserSettings(settingsFile: string): RawSettings {
+	let text: string;
 	try {
-		const parsed: unknown = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
-		return isRecord(parsed) ? parsed : {};
-	} catch {
-		return {};
+		text = fs.readFileSync(settingsFile, "utf8");
+	} catch (error) {
+		// `code` comes from Node's system errors, a trust boundary.
+		if (error instanceof Error && "code" in error && error.code === "ENOENT") return { kind: "ok", value: {} };
+		return { kind: "unreadable", reason: describeError(error) };
+	}
+	try {
+		const parsed: unknown = JSON.parse(text);
+		return isRecord(parsed)
+			? { kind: "ok", value: parsed }
+			: { kind: "unreadable", reason: "the top level is not a JSON object" };
+	} catch (error) {
+		return { kind: "unreadable", reason: describeError(error) };
 	}
 }
 
@@ -41,7 +56,7 @@ export function critiqueAutoModeConfig(opts: AutoModeCliOptions = {}): AutoModeC
 	const findings: AutoModeCritiqueFinding[] = [];
 	const settingsFile = opts.settingsFile ?? getSettingsPath();
 	const raw = readRawUserSettings(settingsFile);
-	const rawAuto = isRecord(raw.autoMode) ? raw.autoMode : undefined;
+	const rawAuto = raw.kind === "ok" && isRecord(raw.value.autoMode) ? raw.value.autoMode : undefined;
 	const effective = resolveAutoModePolicy(opts);
 
 	if (effective.disabledByPolicy) {
@@ -49,6 +64,13 @@ export function critiqueAutoModeConfig(opts: AutoModeCliOptions = {}): AutoModeC
 			severity: "warning",
 			message: 'Managed settings set disableAutoMode="disable"; opt-in auto mode cannot be enabled.',
 		});
+	}
+	if (raw.kind === "unreadable") {
+		findings.push({
+			severity: "warning",
+			message: `User settings ${settingsFile} cannot be read (${raw.reason}); its autoMode block is not in effect.`,
+		});
+		return findings;
 	}
 	if (!rawAuto) {
 		findings.push({
@@ -92,14 +114,15 @@ export function critiqueAutoModeConfig(opts: AutoModeCliOptions = {}): AutoModeC
 	return findings;
 }
 
-function resetAutoModeSettings(settingsFile: string): boolean {
-	if (!fs.existsSync(settingsFile)) return false;
+type ResetResult = { kind: "removed" } | { kind: "absent" } | { kind: "unreadable"; reason: string };
+
+function resetAutoModeSettings(settingsFile: string): ResetResult {
 	const raw = readRawUserSettings(settingsFile);
-	if (!Object.hasOwn(raw, "autoMode")) return false;
-	delete raw.autoMode;
-	fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
-	fs.writeFileSync(settingsFile, `${JSON.stringify(raw, null, 2)}\n`, "utf8");
-	return true;
+	if (raw.kind === "unreadable") return raw;
+	if (!Object.hasOwn(raw.value, "autoMode")) return { kind: "absent" };
+	delete raw.value.autoMode;
+	writeFileAtomicSync(settingsFile, `${JSON.stringify(raw.value, null, 2)}\n`, 0o600);
+	return { kind: "removed" };
 }
 
 const HELP_TEXT = [
@@ -154,9 +177,13 @@ export async function runAutoModeCommand(args: readonly string[], opts: AutoMode
 
 	if (sub === "reset") {
 		const settingsFile = opts.settingsFile ?? getSettingsPath();
-		const removed = resetAutoModeSettings(settingsFile);
+		const result = resetAutoModeSettings(settingsFile);
+		if (result.kind === "unreadable") {
+			err(`Cannot read ${settingsFile} (${result.reason}); left unchanged.`);
+			return 1;
+		}
 		out(
-			removed
+			result.kind === "removed"
 				? `Removed custom autoMode settings from ${settingsFile}.`
 				: `No custom autoMode settings found in ${settingsFile}.`,
 		);

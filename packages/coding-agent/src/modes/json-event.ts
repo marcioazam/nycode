@@ -1,7 +1,7 @@
 import type { AssistantMessage, Usage } from "@nycode/ai";
-import type { AgentSessionEvent } from "../core/agent-session.ts";
+import type { AgentSessionEvent } from "../core/agent-session/agent-session-types.ts";
 
-export type { SessionWritesLostEvent } from "../core/session-store/types.ts";
+export type { SessionWritesLostEvent } from "../core/session/store/types.ts";
 
 type WithoutPartial<T> = T extends { partial: unknown } ? Omit<T, "partial"> : T;
 
@@ -158,12 +158,13 @@ export function buildPrintJsonResult(input: {
 	}>;
 	subtype: PrintJsonResult["subtype"];
 	isError: boolean;
-	sessionId?: string;
+	// Optional inputs may be undefined (ADR-0037): each is read with a truthiness or `!== undefined` check.
+	sessionId?: string | undefined;
 	durationMs: number;
 	structuredOutput?: unknown;
-	structuredOutputErrors?: string[];
-	terminalReason?: string;
-	resultText?: string;
+	structuredOutputErrors?: string[] | undefined;
+	terminalReason?: string | undefined;
+	resultText?: string | undefined;
 }): PrintJsonResult {
 	let inputTokens = 0;
 	let outputTokens = 0;

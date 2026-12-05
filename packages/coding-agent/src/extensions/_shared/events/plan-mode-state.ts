@@ -4,6 +4,8 @@
  * Nycode loads extensions without a shared module cache, so state rides the bus.
  */
 
+import { isRecord } from "../util/values.ts";
+
 export const PLAN_MODE_CHANNEL = "nycode:plan-mode";
 
 export interface PlanModeState {
@@ -11,15 +13,15 @@ export interface PlanModeState {
 }
 
 export function isPlanModeState(data: unknown): data is PlanModeState {
-	return typeof (data as PlanModeState)?.active === "boolean";
+	return isRecord(data) && typeof data.active === "boolean";
 }
 
 /**
- * Plano em execução ↔ lista da ferramenta `todo` (a lista fica sincronizada com as etapas do plano, sem lacunas).
- * O plano é a fonte: plan-mode publica as etapas em PLAN_STEPS_CHANNEL a cada mudança e ao restaurar a sessão; a
- * extensão todo espelha cada etapa num item ligado (`planStep`). Concluir um item ligado pela ferramenta publica
- * TODO_STEP_DONE_CHANNEL, que plan-mode trata como um [DONE:n]. As duas extensões não compartilham módulo em memória,
- * então o estado vai pelo barramento.
+ * Executing plan <-> `todo` tool list synchronization (kept aligned with plan steps without gaps).
+ * The plan is the source of truth: plan-mode publishes steps on PLAN_STEPS_CHANNEL on each change
+ * and on session restore; the todo extension mirrors each step into a linked item (`planStep`).
+ * Completing a linked item publishes TODO_STEP_DONE_CHANNEL, which plan-mode handles like [DONE:n].
+ * Both extensions have separate module caches, so state travels over the shared event bus.
  */
 
 export const PLAN_STEPS_CHANNEL = "nycode:plan-steps";
@@ -32,16 +34,15 @@ export interface PlanStep {
 }
 
 export interface PlanStepsEvent {
-	/** Sessão que publicou: um ouvinte reaproveitado entre sessões (RPC) ignora a de outra. */
+	/** Publishing session id: a listener reused across RPC sessions ignores events from another session. */
 	session?: string;
-	/** Plano em execução: os itens ligados seguem `steps`. Fora de execução (fim, cancelamento, ramo sem plano) eles saem. */
+	/** Active execution flag: linked items mirror `steps` while true and are cleared otherwise. */
 	executing: boolean;
 	steps: PlanStep[];
 }
 
 export function isPlanStepsEvent(data: unknown): data is PlanStepsEvent {
-	const d = data as PlanStepsEvent | undefined;
-	return typeof d?.executing === "boolean" && Array.isArray(d.steps);
+	return isRecord(data) && typeof data.executing === "boolean" && Array.isArray(data.steps);
 }
 
 // Todo sync contract (todo.sync): the todo extension owns the list; run/subagent/turn-check talk to it over the bus.
@@ -56,10 +57,9 @@ export type TodoExternalEvent =
 	| { op: "finish"; linkId: string; ok: boolean; detail?: string; stopped?: boolean };
 
 export function isTodoExternalEvent(data: unknown): data is TodoExternalEvent {
-	const d = data as { op?: unknown; linkId?: unknown; text?: unknown; ok?: unknown } | undefined;
-	if (typeof d?.linkId !== "string") return false;
-	if (d.op === "add") return typeof d.text === "string";
-	return d.op === "finish" && typeof d.ok === "boolean";
+	if (!isRecord(data) || typeof data.linkId !== "string") return false;
+	if (data.op === "add") return typeof data.text === "string";
+	return data.op === "finish" && typeof data.ok === "boolean";
 }
 
 /** Request/reply over the bus: the todo extension answers synchronously through `reply`. */

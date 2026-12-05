@@ -1,0 +1,14 @@
+packages/ai/test/auth-resolve.test.ts	packages/ai/test/auth/auth-resolve.test.ts
+packages/ai/test/oauth-auth.test.ts	packages/ai/test/auth/oauth/oauth-auth.test.ts
+packages/ai/test/jwt-and-oauth-validation.test.ts	packages/ai/test/auth/oauth/jwt-and-oauth-validation.test.ts
+packages/ai/test/openai-codex-oauth.test.ts	packages/ai/test/auth/oauth/openai-codex-oauth.test.ts
+packages/ai/test/radius-oauth.test.ts	packages/ai/test/auth/oauth/radius-oauth.test.ts
+packages/ai/test/anthropic-oauth.test.ts	packages/ai/test/auth/oauth/authorization-code/anthropic-oauth.test.ts
+packages/ai/test/openai-chatgpt-oauth.test.ts	packages/ai/test/auth/oauth/authorization-code/openai-chatgpt-oauth.test.ts
+packages/ai/test/openrouter-oauth.test.ts	packages/ai/test/auth/oauth/authorization-code/openrouter-oauth.test.ts
+packages/ai/test/oauth-callback-server.test.ts	packages/ai/test/auth/oauth/authorization-code/oauth-callback-server.test.ts
+packages/ai/test/github-copilot-oauth.test.ts	packages/ai/test/auth/oauth/device-code/github-copilot-oauth.test.ts
+packages/ai/test/kimi-coding-oauth.test.ts	packages/ai/test/auth/oauth/device-code/kimi-coding-oauth.test.ts
+packages/ai/test/meta-oauth.test.ts	packages/ai/test/auth/oauth/device-code/meta-oauth.test.ts
+packages/ai/test/xai-oauth.test.ts	packages/ai/test/auth/oauth/device-code/xai-oauth.test.ts
+packages/ai/test/oauth-device-code.test.ts	packages/ai/test/auth/oauth/device-code/oauth-device-code.test.ts

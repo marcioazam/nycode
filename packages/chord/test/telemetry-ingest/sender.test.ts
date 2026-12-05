@@ -15,7 +15,7 @@ import {
 	TelemetryRecorder,
 	telemetryIngestFacet,
 } from "../../src/telemetry-ingest/index.ts";
-import { testCodec, transported } from "../support.ts";
+import { testCodec, transported } from "../support/links.ts";
 
 const Server = hostKind("server");
 

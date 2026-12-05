@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Testing One Plugin · Together: build a shared todo app with Chord</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="../changing/telemetry.html">&larr; Seeing What Happened</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="p2.html">Writing a p2 Plugin &rarr;</a></nav>
+<section class="chapter" id="testing"><header class="opener"><div class="numeral">XII</div><h2>Testing One Plugin</h2><p class="lede">testPlugin builds a plugin as production does and loads it alone on a host of its own.</p></header>
+<p class="dropcap">The steps above test the whole app. Most rules are checked faster on one plugin. <code>testPlugin</code> builds the plugin as
+production builds it (the same esbuild call, the API&#39;s imports checked), evaluates it with the app&#39;s real API module and
+loads it on a new host with an in-memory store, here at a list&#39;s address so it may serve <code>Todos</code>:</p>
+<!-- quote: plugins/lists/worker.test.ts -->
+<pre><code>	<span class="tk-k">let</span> t: <span class="tk-t">TestedPlugin</span>&lt;v1.<span class="tk-t">TodoPrincipal</span>&gt;;
+	<span class="tk-f">beforeEach</span>(<span class="tk-k">async</span> () =&gt; {
+		t = <span class="tk-k">await</span> <span class="tk-f">testPlugin</span>&lt;v1.<span class="tk-t">TodoPrincipal</span>&gt;(
+			<span class="tk-f">fileURLToPath</span>(<span class="tk-k">new</span> <span class="tk-f">URL</span>(<span class="tk-s">"./"</span>, <span class="tk-k">import</span>.meta.url)),
+			{
+				kind: <span class="tk-s">"worker"</span>,
+				api: { name: <span class="tk-s">"@todo/app"</span>, versions: [<span class="tk-s">"v1"</span>] },
+				modules: { <span class="tk-s">"@todo/app/v1"</span>: v1 },
+				address: v1.<span class="tk-t">List</span>({ id: <span class="tk-s">"groceries"</span> }),
+				principal: { kind: <span class="tk-s">"worker"</span>, list: <span class="tk-s">"list|groceries"</span> },
+			},
+			context,
+		);
+	});
+	<span class="tk-f">afterEach</span>(() =&gt; t.<span class="tk-f">close</span>(context));</code></pre>
+<p>Each test runs code as a principal of its choice with <code>t.root</code>:</p>
+<!-- quote: plugins/lists/worker.test.ts -->
+<pre><code>	<span class="tk-f">it</span>(<span class="tk-s">"lets the owner clear the done todos"</span>, <span class="tk-k">async</span> () =&gt; {
+		<span class="tk-k">await</span> t.<span class="tk-f">root</span>(
+			<span class="tk-k">async</span> (ctx) =&gt; {
+				<span class="tk-k">const</span> todos = <span class="tk-k">await</span> ctx.<span class="tk-f">get</span>(<span class="tk-t">Todos</span>, { list: <span class="tk-s">"groceries"</span> });
+				<span class="tk-k">const</span> { clear } = todos;
+				<span class="tk-k">if</span> (clear === <span class="tk-k">undefined</span>) <span class="tk-k">throw</span> <span class="tk-k">new</span> <span class="tk-t">Error</span>(<span class="tk-s">"the owner is granted clear"</span>);
+				<span class="tk-k">await</span> todos.<span class="tk-f">add</span>(<span class="tk-s">"milk"</span>, ctx);
+				<span class="tk-k">await</span> todos.<span class="tk-f">add</span>(<span class="tk-s">"eggs"</span>, ctx);
+				<span class="tk-k">await</span> todos.<span class="tk-f">tick</span>({ id: <span class="tk-n">1</span>, done: <span class="tk-k">true</span> }, ctx);
+				<span class="tk-k">await</span> <span class="tk-f">clear</span>(ctx);
+				<span class="tk-f">expect</span>(todos.items.value.<span class="tk-f">map</span>(({ text }) =&gt; text)).<span class="tk-f">toEqual</span>([<span class="tk-s">"eggs"</span>]);
+				<span class="tk-f">expect</span>(todos.notice.value).<span class="tk-f">toEqual</span>({ namespace: <span class="tk-s">"todo.lists"</span>, key: <span class="tk-s">"cleared"</span>, params: [<span class="tk-s">"owner"</span>] });
+			},
+			context,
+			{ principal: OWNER },
+		);
+		<span class="tk-f">expect</span>(t.<span class="tk-f">unserved</span>()).<span class="tk-f">toEqual</span>([]);</code></pre>
+<p>What the plugin uses and no plugin of the test serves would wait unbound; <code>t.unserved()</code> lists those names, so a test
+knows which stub facets to add. Registries it contributes to that nobody serves are collected (<code>t.contributions(R)</code>).
+Run it like any test:</p>
+<pre><code>node ../../node_modules/vitest/dist/cli.js --run test/examples/<span class="tk-n">61</span>-tutorial/plugins/lists/worker.test.ts</code></pre>
+<p>The test imports the API by its package name and <code>Todos</code> from the plugin&#39;s own <code>contract.ts</code>, as the facets do:</p>
+<!-- quote: plugins/lists/worker.test.ts -->
+<pre><code><span class="tk-k">import</span> * <span class="tk-k">as</span> v1 <span class="tk-k">from</span> <span class="tk-s">"@todo/app/v1"</span>;</code></pre>
+<!-- quote: plugins/lists/worker.test.ts -->
+<pre><code><span class="tk-k">import</span> { <span class="tk-t">Todos</span> } <span class="tk-k">from</span> <span class="tk-s">"./contract.ts"</span>;</code></pre>
+<p>Both resolve because the API is a workspace package npm linked (chapter I); the plugin&#39;s build bundles its own copy of
+<code>contract.ts</code>, and the two bind, since contracts are data (the same name, version and schema). A third test checks
+the refusal of chapter II:</p>
+<!-- quote: plugins/lists/worker.test.ts -->
+<pre><code>				<span class="tk-k">const</span> refused = <span class="tk-k">await</span> todos.<span class="tk-f">add</span>(<span class="tk-s">""</span>, ctx).<span class="tk-k">catch</span>((error: <span class="tk-t">ChordError</span>) =&gt; error);
+				<span class="tk-f">expect</span>(refused).<span class="tk-f">toMatchObject</span>({ code: <span class="tk-s">"invalid"</span>, reason: <span class="tk-s">"args"</span> });</code></pre>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="../changing/telemetry.html">&larr; Seeing What Happened</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="p2.html">Writing a p2 Plugin &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

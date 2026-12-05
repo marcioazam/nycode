@@ -81,11 +81,12 @@ export type LlmContent = { type: "text"; text: string } | { type: "image"; data:
  * adopting a valid `image/*` media type from the URI when present.
  */
 export function stripDataUriImagePrefix(data: string, fallbackMimeType: string): { data: string; mimeType: string } {
-	const match = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+)?;base64,([\s\S]*)$/i.exec(data.trim());
+	const trimmed = data.trim();
+	const match = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+)?;base64,/i.exec(trimmed);
 	if (!match) return { data, mimeType: fallbackMimeType };
 	const declaredMime = match[1]?.toLowerCase();
 	return {
-		data: match[2],
+		data: trimmed.slice(match[0].length),
 		mimeType: declaredMime?.startsWith("image/") ? declaredMime : fallbackMimeType,
 	};
 }

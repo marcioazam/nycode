@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { atomicWriteFileSync } from "../../../../fs/atomic-write.ts";
 
 import {
 	compareRuntimeVersions,
@@ -54,13 +55,11 @@ export function readCachedManifest(): CachedManifest | undefined {
 export function writeCachedManifest(manifest: TrustedRuntimeManifest): void {
 	const file = manifestCachePath();
 	fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-	const temporary = `${file}.${process.pid}.tmp`;
-	fs.writeFileSync(
-		temporary,
+	atomicWriteFileSync(
+		file,
 		`${JSON.stringify({ checkedAt: Date.now(), manifest: JSON.stringify(manifest) }, null, 2)}\n`,
 		{ mode: 0o600 },
 	);
-	fs.renameSync(temporary, file);
 }
 
 function manifestCachePath(): string {
@@ -89,12 +88,13 @@ export function readCachedOfficialRelease(key: string): CachedOfficialRelease | 
 export function writeCachedOfficialRelease(key: string, release: OfficialRegistryRelease): void {
 	const file = officialCachePath(key);
 	fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-	const temporary = `${file}.${process.pid}.tmp`;
-	fs.writeFileSync(temporary, `${JSON.stringify({ checkedAt: Date.now(), release }, null, 2)}\n`, { mode: 0o600 });
-	fs.renameSync(temporary, file);
+	atomicWriteFileSync(file, `${JSON.stringify({ checkedAt: Date.now(), release }, null, 2)}\n`, { mode: 0o600 });
 }
 
 function officialCachePath(key: string): string {
+	if (!/^[a-z0-9_-]+$/u.test(key)) {
+		throw new Error(`Invalid runtime cache platform key: ${key}`);
+	}
 	return path.join(runtimeRoot(), `official-registry-${key}.json`);
 }
 

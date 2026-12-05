@@ -137,6 +137,7 @@ export function createTypedMetrics<const Schemas extends MetricSchemas>(
 	for (const schema of schemas) {
 		for (const [name, definition] of Object.entries(schema.metrics ?? {})) definitions.set(name, definition);
 	}
+	// The runtime facade takes any name; the generic signatures only restrict names and attributes per schema.
 	return {
 		counter: (name: string) => metrics.counter(name, definitions.get(name)),
 		upDownCounter: (name: string) => metrics.upDownCounter(name, definitions.get(name)),

@@ -9,7 +9,7 @@ import {
 	rangeDecoder,
 	startsWithBom,
 } from "../env/index.ts";
-import { defineTool } from "../harness/define.ts";
+import { defineTool } from "../harness/extensions/define.ts";
 import type { ToolDiagnostic, ToolExecutionApi, ToolExecutionResult, ToolRegistration } from "../harness/types.ts";
 import {
 	DEFAULT_MAX_BYTES,
@@ -20,7 +20,8 @@ import {
 	utf8ByteLength,
 } from "../truncate.ts";
 import { requireEnv } from "./env.ts";
-import { detectSupportedImageMimeTypeOf, imageDimensions } from "./image.ts";
+import { resolveReadToolPath } from "./file-operations/path-utils.ts";
+import { detectSupportedImageMimeTypeOf, imageDimensions } from "./image-input/image-format.ts";
 import {
 	base64Length,
 	type ImageLimits,
@@ -29,8 +30,7 @@ import {
 	imageLimits,
 	preparedNotes,
 	toBase64,
-} from "./image-processor.ts";
-import { resolveReadToolPath } from "./path-utils.ts";
+} from "./image-input/image-processor.ts";
 
 const readSchema = obj(
 	{

@@ -1,0 +1,12 @@
+packages/coding-agent/src/extensions/skills-compat/index.ts	packages/coding-agent/src/extensions/claude-skills/index.ts
+packages/coding-agent/src/extensions/skills-compat/plugin-skills.ts	packages/coding-agent/src/extensions/claude-skills/plugin-skills.ts
+packages/coding-agent/src/extensions/skills-compat/plugins-command.ts	packages/coding-agent/src/extensions/claude-skills/plugins-command.ts
+packages/coding-agent/src/extensions/skills-compat/skill-tool.ts	packages/coding-agent/src/extensions/claude-skills/skill-tool.ts
+packages/coding-agent/test/harness/skills-compat/claude-plugins.test.ts	packages/coding-agent/test/harness/claude-skills/claude-plugins.test.ts
+packages/coding-agent/test/harness/skills-compat/direct-md-skills.test.ts	packages/coding-agent/test/harness/claude-skills/direct-md-skills.test.ts
+packages/coding-agent/test/harness/skills-compat/extended/skill-tool-and-nested.test.ts	packages/coding-agent/test/harness/claude-skills/extended/skill-tool-and-nested.test.ts
+packages/coding-agent/test/harness/skills-compat/forked-skill-dedupe.test.ts	packages/coding-agent/test/harness/claude-skills/forked-skill-dedupe.test.ts
+packages/coding-agent/test/harness/skills-compat/managed-skill-overrides.test.ts	packages/coding-agent/test/harness/claude-skills/managed-skill-overrides.test.ts
+packages/coding-agent/test/harness/skills-compat/plugin-skill-abort.test.ts	packages/coding-agent/test/harness/claude-skills/plugin-skill-abort.test.ts
+packages/coding-agent/test/harness/skills-compat/plugin-skills.test.ts	packages/coding-agent/test/harness/claude-skills/plugin-skills.test.ts
+packages/coding-agent/test/harness/skills-compat/synced-cache.test.ts	packages/coding-agent/test/harness/claude-skills/synced-cache.test.ts

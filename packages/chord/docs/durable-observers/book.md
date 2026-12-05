@@ -17,7 +17,7 @@ note: |
 colophon: In the Step · first edition · 2026-10-26 · from the observers build, its reviews and the proposal checks
 ---
 
-# Before we begin {.preface}
+## Before we begin {.preface}
 
 Mario's phone shows a p3 conversation. Next to the transcript a small status line reads "last: tool call, 1 task
 running". It is a Chord derive over two Durable views: the conversation view (the transcript) and the task graph (the
@@ -32,7 +32,7 @@ same thing: Durable's views must change inside the storage's commit, not after i
 This book explains where Durable publishes a commit today, why moving half of it broke hosts, and what moving all of
 it changes.
 
-## Seven things to know
+### Seven things to know
 
 :::findings
 1. **Durable adopts inside the storage, but publishes after it.** `Storage.commit(writes, adopt, context)` calls
@@ -49,7 +49,7 @@ it changes.
    variant).
 :::
 
-## Words used throughout
+### Words used throughout
 
 **Durable** is nycode's agent harness; a **Session** is its one line of atomic commits. **Storage** is Durable's storage
 interface; `Storage.commit(writes, adopt, context)` stores a batch and calls **`adopt(seq)`** once it is durable.
@@ -62,7 +62,7 @@ moment `Storage.commit` resolves. In Chord's store, the **commit step** is the s
 Letters in traces: **A** = `adopt`, **R** = `Storage.commit` resolves, **H** = host listeners, **C** =
 `session.commit()` resolves.
 
-# Today {#today lede="Where a Durable commit is adopted and where it is published, at HEAD."}
+## Today {#today lede="Where a Durable commit is adopted and where it is published, at HEAD."}
 
 A Durable commit runs on the Session's line from start to end. Inside, `#runCommit` hands the batch to the storage
 with an `adopt` callback, waits for it, and only then publishes:
@@ -109,7 +109,7 @@ Two things follow. A host listener always runs before any watch listener of the 
 watch deliveries as microtasks, and the host listeners run synchronously right after them. And nothing is published
 until the storage is completely done.
 
-## The tear
+### The tear
 
 Chord follows a Durable view through its watch. Two views mean two watches, and each delivers in its own microtask:
 
@@ -130,14 +130,14 @@ The phone receives both. Chord's rule W1 says a commit changes its sources insid
 recompute once, right after. For Durable's views that means: they must change inside `adopt`, and Chord must follow
 them as sources marked there, not through watches.
 
-## Why after is not good enough for the store
+### Why after is not good enough for the store
 
 In Chord's store, Durable's storage (`StoreStorage`) runs `adopt` inside the store's commit step, and the step lets
 the next owner's commit start as soon as `adopt` returned. Durable's `#publish` runs later, after its `await`. In
 between, a Chord object's commit can adopt, flush and recompute a derive that reads a Durable view still at 40. The
 owner ruled out the alternative, a store that waits for Durable's continuation: no Durable special cases in the store.
 
-# The First Build {#first lede="Moving half the publication into adopt, and the four things that broke."}
+## The First Build {#first lede="Moving half the publication into adopt, and the four things that broke."}
 
 The first build moved Durable's internal observers into `adopt` and left the rest of `#publish` (host listeners,
 telemetry events) after R. To keep host code from waking too early, it added `afterPublish(callback)`: observers queue
@@ -178,6 +178,7 @@ harness.subscribeCommits((p) => seen.push(p.seq));
 // a task-graph watch listener runs in the gap:
 await harness.waitForIdle(ctx);          // resolves before seen has the terminal commit
 ```
+
 +++ A late subscriber misses the commit
 When nothing listened at A, the publication is never built. A host that subscribes during the gap gets nothing for
 that commit; at HEAD the listener list was read after R, so it did.
@@ -190,13 +191,14 @@ commit.
 HEAD:        []        (nothing observed, net 0)
 first build: [-1]      (net -1)
 ```
+
 :::
 
 Fable found three more of the same kind: a host listener that closes the Harness makes resolved waits reject;
 scheduler line jobs queued in A jump ahead of a host listener's own commit; abort listeners moved after H. The
 patches each reviewer suggested were more `afterPublish`. The owner called it what it is: special-casing.
 
-# Publication at Adoption {#proposal lede="One rule: a commit is published when it is adopted, all of it, inside adopt."}
+## Publication at Adoption {#proposal lede="One rule: a commit is published when it is adopted, all of it, inside adopt."}
 
 The gap is the bug. The first build created it by splitting the publication. The proposal moves all of it:
 
@@ -252,11 +254,11 @@ What this does to the regressions, verified by Opus and Fable with probes agains
 HEAD's whole non-e2e Durable suite (73 files, 1404 tests) passes on a build of the proposal. The four tests the first
 build added that encode its split fail, as they should, and are replaced.
 
-# What Changes for Hosts {#changes lede="Seven things a host, a task or a storage could observe, compared with HEAD."}
+## What Changes for Hosts {#changes lede="Seven things a host, a task or a storage could observe, compared with HEAD."}
 
 Nothing in the public API changes. These are the differences in behaviour the four checks found.
 
-## 1. With JSONL, everything runs before the storage is done
+### 1. With JSONL, everything runs before the storage is done
 
 ```trace
 HEAD:     marker → A → cleanup … → R → observers → H → watches, waits → C
@@ -268,7 +270,7 @@ through the Session: the line is still held, so a commit or read it starts waits
 storages do no work after A, so for them only the microtask placement differs, and the order is HEAD's. No spec
 section promised "after `Storage.commit` resolved". Verdict: harmless; the spec gets one sentence.
 
-## 2. Abort listeners fire after host listeners
+### 2. Abort listeners fire after host listeners
 
 ```ts
 runtime.signal.addEventListener("abort", () => log(hostSaw(id)));
@@ -278,7 +280,7 @@ runtime.signal.addEventListener("abort", () => log(hostSaw(id)));
 At HEAD the scheduler aborted a newly marked run inside `#publish`, before the host listeners. Under the proposal the
 abort is a microtask after A, so after H. No contract fixes this order. Decision for the owner.
 
-## 3. A commit the storage rejects after A is published
+### 3. A commit the storage rejects after A is published
 
 A host keeps a replica from `subscribeCommits`. JSONL wrote the marker (the commit is durable), called `adopt`, then
 failed while cleaning up and rejected.
@@ -294,7 +296,7 @@ Durable's spec says a replica fed by `subscribeCommits` "stays equal to Storage"
 it. Spec invariant 2 changes from "published only after its storage commit succeeds" to "published once it is
 durable, even when `commit()` then rejects". Decision for the owner; all four checks recommend it.
 
-## 4. A subscriber that arrives late misses the commit
+### 4. A subscriber that arrives late misses the commit
 
 ```ts
 // host code that runs in the gap, between A and R:
@@ -304,7 +306,7 @@ harness.subscribeCommits(listener);   // HEAD: gets commit 41; proposal: does no
 Consistent with the rule: a listener added after the publication misses it, as one added after `#publish` did at
 HEAD. Documented, nothing to decide.
 
-## 5. An observer that throws fails the Session after the host listeners
+### 5. An observer that throws fails the Session after the host listeners
 
 At HEAD, a throwing internal observer failed the Session at once, inside `#publish`: close listeners and the
 `session_failed` report came before the host listeners. Under the proposal, `adopt` records the error, lets the other
@@ -312,7 +314,7 @@ observers and the host listeners run, and the Session fails after R. The commit 
 instead would make Durable's storage guard reject the caller of a durable commit with `SessionFailed`. Verdict: keep
 it so.
 
-## 6. Telemetry that throws no longer breaks memory
+### 6. Telemetry that throws no longer breaks memory
 
 At HEAD, `#publish` called `context.telemetry.addEvent` for each entry and submission without protection. A throwing
 adapter rejected a commit that was already durable and adopted, skipped every observer and host listener, and left the
@@ -321,7 +323,7 @@ proposal contains it and reports it; the commit resolves. This fixes a HEAD bug.
 with callback `"telemetry"` is the suggestion). The same containment must cover Durable's report path itself
 (`safeReport` records a metric and a span event outside its `try`), or `adopt` is not truly throw-free.
 
-## 7. Host listeners would run inside Chord's batch
+### 7. Host listeners would run inside Chord's batch
 
 This is the one that matters. In Chord's store, `StoreStorage` runs Durable's `adopt` inside the store's commit step,
 inside Chord's batch, where Chord refuses reentrant calls (`self.tx`, `get`, `watch`, `close` throw
@@ -352,7 +354,7 @@ arrow hostin -> refused "Chord call"
 arrow adopt -> flush "after the step"
 :::
 
-# The Microtask Variant {#variant lede="Host listeners one microtask after adopt: same results, outside Chord's batch."}
+## The Microtask Variant {#variant lede="Host listeners one microtask after adopt: same results, outside Chord's batch."}
 
 Opus proposed a variant that keeps every result of the proposal and moves only the host listeners out of the step.
 The publication is still built in A and the internal observers still run there. The host listeners are dispatched in
@@ -402,7 +404,7 @@ against the variant (1404 of 1404) and all twelve probes: the same results as th
 building: the listener list is copied at A, so a listener removed between A and the microtask is still called once;
 copying it inside the microtask avoids that, but then a listener added in between is called too.
 
-# Decisions {.epilogue lede="What the owner decides before the rebuild."}
+## Decisions {.epilogue lede="What the owner decides before the rebuild."}
 
 1. **The variant or the proposal.** The variant (recommended by Opus) runs host listeners one microtask after `adopt`,
    outside Chord's batch. The proposal runs them inside `adopt` and needs the documented rule "no Chord calls from
@@ -419,11 +421,11 @@ failures), new tests in place of the four that encode the split (order with the 
 works after `adopt`, `waitForIdle` in the gap, publication on a rejection with a balanced metric, close in the gap,
 Chord-like reentrancy, telemetry throws), a rebuild by a fresh builder, and the four reviewers again.
 
-# Sources {.appendix}
+## Sources {.appendix}
 
 | what | where |
 | --- | --- |
-| HEAD code | `packages/durable/src/session/session.ts` (`#runCommit`, `#publish`), `harness/view.ts`, `harness/task-graph.ts`, `harness/scheduler.ts`, `harness/submissions.ts`, `storage/jsonl/storage.ts` |
+| HEAD code | `packages/durable/src/session/session.ts` (`#runCommit`, `#publish`), `harness/conversation-view/view.ts`, `harness/scheduling/task-graph.ts`, `harness/scheduling/` (the scheduler), `harness/submissions.ts`, `storage/jsonl/storage.ts` |
 | first build | `/home/badlogic/pi-observers` (uncommitted) |
 | reviews of the first build | `/tmp/observers-review-{astra,fable,opus,sol}.md` |
 | the proposal | `/tmp/observers-proposal.md` |

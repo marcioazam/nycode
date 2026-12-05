@@ -8,10 +8,11 @@ import { track } from "../../src/delta/index.ts";
 import { defineDocument, type JsonObject } from "../../src/documents/index.ts";
 import { Persistence, type Stored, storedAfter } from "../../src/documents/persistence.ts";
 import type { AnyDefinition } from "../../src/documents/slot.ts";
+import type { StagedWrite } from "../../src/store/commit-step/step.ts";
 import { createDocument } from "../../src/store/engine.ts";
-import type { StagedWrite } from "../../src/store/step.ts";
 import type { ChordStore } from "../../src/store/store.ts";
-import { memoryStore, metered } from "../support.ts";
+import { metered } from "../support/observation.ts";
+import { memoryStore } from "../support/stores.ts";
 
 const context = BACKGROUND_CONTEXT;
 

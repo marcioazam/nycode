@@ -1,5 +1,5 @@
 /** Morte do pai: se o supervisor (wrapper) some (SIGKILL), o Nycode RAIZ se encerra sozinho em vez de ficar órfão gastando modelo pago. */
-import type { ExtensionAPI } from "../../../core/extensions/types.ts";
+import type { SessionShutdownEvent, SessionStartEvent } from "../../../core/extensions/types.ts";
 
 export interface WatchdogDeps {
 	env?: Record<string, string | undefined>;
@@ -17,7 +17,7 @@ const isAlive = (pid: number): boolean => {
 		process.kill(pid, 0);
 		return true;
 	} catch (e) {
-		return (e as NodeJS.ErrnoException).code === "EPERM";
+		return typeof e === "object" && e !== null && Reflect.get(e, "code") === "EPERM";
 	}
 };
 
@@ -53,7 +53,16 @@ export function startWatchdog(shutdown: () => void, d: WatchdogDeps = {}): (() =
 	return stop;
 }
 
-export function registerWatchdog(nycode: ExtensionAPI, d?: WatchdogDeps): void {
+export interface WatchdogContext {
+	abort(): void;
+	shutdown(): void;
+}
+export interface WatchdogRegisterAPI {
+	on(event: "session_start", handler: (event: SessionStartEvent, ctx: WatchdogContext) => void): void;
+	on(event: "session_shutdown", handler: (event: SessionShutdownEvent) => void): void;
+}
+
+export function registerWatchdog(nycode: WatchdogRegisterAPI, d?: WatchdogDeps): void {
 	let stop: (() => void) | undefined;
 	nycode.on("session_start", (_e, ctx) => {
 		stop ??= startWatchdog(() => {

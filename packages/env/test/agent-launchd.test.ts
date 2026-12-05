@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { daemon } from "./daemon.ts";
+import { daemon } from "./daemon/daemon-binary.ts";
 import { FakeRelay } from "./fixtures/agent-relay.ts";
 
 const label = `dev.nycode.env.test-${process.pid}`;

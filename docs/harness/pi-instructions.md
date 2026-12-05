@@ -17,7 +17,7 @@ Quem aplica: a extensão `~/.nycode/agent/extensions/no-context-files-covers-cla
 `nycode update`), que liga `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` (o interruptor do pi-code) no filho de um agente com o campo
 (nome lido de `--system-prompt <tmp>/prompt-<nome>.md`) e em qualquer `nycode --no-context-files`/`-nc`, cuja promessa
 ("desliga a descoberta de CLAUDE.md") antes só valia para os context files nativos. Testes:
-`node --experimental-strip-types --test packages/coding-agent/test/harness/extensions/claude-rules/context-files.test.ts`; verificado
+`node --experimental-strip-types --test packages/coding-agent/test/extensions/claude-rules/context-files.test.ts`; verificado
 2026-11-11 com um `subagent` paralelo (gate-runner com o contrato; Explore e Plan: NONE). Os originais em
 `~/.claude` e `~/.codex` continuam só do Claude Code e do Codex; as cópias divergem daqui em diante.
 

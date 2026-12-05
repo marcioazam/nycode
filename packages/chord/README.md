@@ -51,17 +51,17 @@ const context = BACKGROUND_CONTEXT; // every call takes a context, used for canc
 
 // A contract: params select the instance (one object per language), members are state and methods.
 const Greeter = local("example.greeter", {
-	version: 1,
-	params: { language: str() },
-	members: { language: str(), greet: method(obj({ name: str() }), str()) },
+ version: 1,
+ params: { language: str() },
+ members: { language: str(), greet: method(obj({ name: str() }), str()) },
 });
 
 // A facet serves types with factories; a factory only declares and returns the implementation.
 const facet = defineFacet((host) => {
-	host.serve(Greeter, ({ language }) => ({
-		language: constant(language),
-		greet: async ({ name }) => (language === "de" ? `Hallo ${name}` : `Hello ${name}`),
-	}));
+ host.serve(Greeter, ({ language }) => ({
+  language: constant(language),
+  greet: async ({ name }) => (language === "de" ? `Hallo ${name}` : `Hello ${name}`),
+ }));
 });
 
 const host = createHost({ onError: (error) => console.error(error) });
@@ -77,7 +77,7 @@ await host.close(context);
 
 - [Design](docs/design.md): the target design, the one current statement of every rule; [decisions](docs/decisions.md): the decision log; [slices](docs/slices.md): the build plan and its carry-over.
 - [Plugins and hosts](docs/guide-plugins-hosts/book.md): a tutorial building a notes app with plugins, HTTP and workers; [plugin authoring](docs/plugin-authoring.md): the guide for agents writing plugins.
-- [Examples](test/examples/): runnable references, one topic each. Run from `packages/chord`: `node --conditions=source --experimental-strip-types test/examples/01-objects.ts`.
+- [Examples](test/examples/): runnable references, one topic each. Run from `packages/chord`: `node --conditions=source --experimental-strip-types test/examples/01-07-objects-and-state/01-objects.ts`.
 - Each layer's README in `src/*/README.md` and `src/node/*/README.md`; the [delta guide](src/delta/README.md): ownership, lifecycle, operation, and replica contracts of `@nycode/chord/delta`.
 
 ## Explicit Context telemetry
@@ -182,8 +182,8 @@ argument):
 
 ```ts
 watch.start(async (call) => {
-	if (call.kind === "failed") return showError(call.error);
-	render(call.value);
+ if (call.kind === "failed") return showError(call.error);
+ render(call.value);
 });
 ```
 

@@ -10,10 +10,16 @@ set -euo pipefail
 base=${BASE_SHA:-}
 case $base in
 '' | 0000000000000000000000000000000000000000)
-  base=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse HEAD~1 2>/dev/null || git hash-object -t tree /dev/null)
+  base=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse --verify --quiet "HEAD~1^{commit}" || git hash-object -t tree /dev/null)
   ;;
 esac
-image=$(git log -1 --format=%H --grep='^Upstream-Commit: ' "$base..HEAD")
+if git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+  image=$(git log -1 --format=%H --grep='^Upstream-Commit: ' "$base..HEAD")
+else
+  # The empty tree is a tree, not a commit: `$base..HEAD` is invalid there. This fallback only
+  # happens in a history without HEAD~1, so HEAD is the whole change.
+  image=$(git log -1 --format=%H --grep='^Upstream-Commit: ' HEAD)
+fi
 if [ -z "$image" ]; then
   git diff --name-only -z --diff-filter=ACMR "$base" HEAD
   exit 0

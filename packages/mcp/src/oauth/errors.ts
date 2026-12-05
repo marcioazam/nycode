@@ -1,3 +1,5 @@
+import { errorBodyExcerpt } from "../transports/http/response-body.ts";
+
 export class OAuthError extends Error {
 	readonly code: string;
 	readonly errorUri: string | undefined;
@@ -40,7 +42,7 @@ export class OAuthRegistrationError extends Error {
 	readonly body: string;
 
 	constructor(status: number, body: string) {
-		super(`OAuth dynamic client registration failed with status ${status}: ${body}`);
+		super(`OAuth dynamic client registration failed with status ${status}: ${errorBodyExcerpt(body)}`);
 		this.name = "OAuthRegistrationError";
 		this.status = status;
 		this.body = body;

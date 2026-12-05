@@ -9,6 +9,7 @@ import {
 	RemoteCodemodeSandbox,
 	serveCodemodeRemote,
 } from "../src/index.ts";
+import { isHostToWorkerMessage, isWorkerToHostMessage } from "../src/runtime/quickjs/protocol.ts";
 
 const wasm = loadQuickJSWasm();
 
@@ -104,6 +105,24 @@ describe("RemoteCodemodeSandbox", () => {
 		expect(JSON.stringify(memory)).toContain("out of memory");
 	});
 
+	it("applies the remote's memory limit when the request asks for none a VM can have", async () => {
+		// QuickJS truncates to an integer and reads 0 as no limit: 0, NaN and 0.5 lift it, a negative number or one past
+		// 32 bits wraps around. The sandbox refuses such a limit, so the request is forged on the way to the remote.
+		for (const memoryLimitBytes of [0, 0.5, -1, Number.NaN, 2 ** 32 + 1000]) {
+			const { remote } = recordingRemote({ maxMemoryLimitBytes: 8 * 1024 * 1024 });
+			const forged: CodemodeRemote = {
+				execute: (request, exchange) =>
+					remote.execute({ ...request, data: { ...request.data, memoryLimitBytes } }, exchange),
+			};
+			const sandbox = new RemoteCodemodeSandbox({ remote: () => forged });
+			const result = await sandbox.execute(
+				"const parts = []; for (let i = 0; i < 32; i++) parts.push('x'.repeat(1 << 20) + i); return parts.length",
+			);
+			expect(result, String(memoryLimitBytes)).toMatchObject({ ok: false });
+			expect(JSON.stringify(result), String(memoryLimitBytes)).toContain("out of memory");
+		}
+	});
+
 	it("tells the remote to stop when the caller aborts", async () => {
 		const { remote, served } = recordingRemote();
 		let started: () => void = () => {};
@@ -155,5 +174,20 @@ describe("RemoteCodemodeSandbox", () => {
 			ok: false,
 			error: { kind: "sandbox", message: "Failed to reach the remote sandbox: no binding" },
 		});
+	});
+});
+
+describe("bridge message guards", () => {
+	it("accept only the tagged messages of their direction, from any wire value", () => {
+		for (const type of ["call", "output", "done", "crash", "started", "idle"]) {
+			expect(isWorkerToHostMessage({ type }), type).toBe(true);
+			expect(isHostToWorkerMessage({ type }), type).toBe(false);
+		}
+		expect(isHostToWorkerMessage({ type: "result" })).toBe(true);
+		expect(isWorkerToHostMessage({ type: "result" })).toBe(false);
+		for (const value of [undefined, null, 0, "call", [], {}, { type: 1 }, { Type: "call" }, { type: "failure" }]) {
+			expect(isWorkerToHostMessage(value), JSON.stringify(value)).toBe(false);
+			expect(isHostToWorkerMessage(value), JSON.stringify(value)).toBe(false);
+		}
 	});
 });

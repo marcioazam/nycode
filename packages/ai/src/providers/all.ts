@@ -1,50 +1,58 @@
+import { type CreateModelsOptions, createModels, type MutableModels, type Provider } from "../models/models.ts";
 import { CLASSIFIER_MODELS, IMAGE_MODELS, MODELS } from "../models.generated.ts";
-import { type CreateModelsOptions, createModels, type MutableModels, type Provider } from "../models.ts";
-import type { AnyModel, Api, ClassifierApi, ClassifierModel, ImageApi, ImageModel, Model } from "../types.ts";
-import { amazonBedrockProvider } from "./amazon-bedrock.ts";
-import { antLingProvider } from "./ant-ling.ts";
-import { anthropicProvider } from "./anthropic.ts";
-import { azureProvider } from "./azure.ts";
-import { basetenProvider } from "./baseten.ts";
-import { cerebrasProvider } from "./cerebras.ts";
-import { cloudflareAIGatewayProvider } from "./cloudflare-ai-gateway.ts";
-import { cloudflareWorkersAIProvider } from "./cloudflare-workers-ai.ts";
+import type {
+	AnyModel,
+	Api,
+	ClassifierApi,
+	ClassifierModel,
+	ImageApi,
+	ImageModel,
+	Model,
+} from "../types/model-types.ts";
+import { amazonBedrockProvider } from "./clouds/amazon-bedrock.ts";
+import { cloudflareWorkersAIProvider } from "./clouds/cloudflare-workers-ai.ts";
+import { googleVertexProvider } from "./clouds/google-vertex.ts";
 import modelDataManifest from "./data/.manifest.json" with { type: "json" };
-import { deepseekProvider } from "./deepseek.ts";
-import { fireworksProvider } from "./fireworks.ts";
-import { githubCopilotProvider } from "./github-copilot.ts";
-import { googleProvider } from "./google.ts";
-import { googleVertexProvider } from "./google-vertex.ts";
-import { groqProvider } from "./groq.ts";
-import { huggingfaceProvider } from "./huggingface.ts";
-import { kimiCodingProvider } from "./kimi-coding.ts";
-import { metaProvider } from "./meta.ts";
-import { minimaxProvider } from "./minimax.ts";
-import { minimaxCnProvider } from "./minimax-cn.ts";
-import { mistralProvider } from "./mistral.ts";
-import { moonshotaiProvider } from "./moonshotai.ts";
-import { moonshotaiCnProvider } from "./moonshotai-cn.ts";
-import { nvidiaProvider } from "./nvidia.ts";
-import { openaiProvider } from "./openai.ts";
-import { openaiCodexProvider } from "./openai-codex.ts";
-import { opencodeProvider } from "./opencode.ts";
-import { opencodeGoProvider } from "./opencode-go.ts";
-import { openrouterProvider } from "./openrouter.ts";
-import { qwenTokenPlanProvider } from "./qwen-token-plan.ts";
-import { qwenTokenPlanCnProvider } from "./qwen-token-plan-cn.ts";
-import { qwenTokenPlanIndividualProvider } from "./qwen-token-plan-individual.ts";
-import { qwenTokenPlanIndividualCnProvider } from "./qwen-token-plan-individual-cn.ts";
-import { radiusProvider } from "./radius.ts";
-import { togetherProvider } from "./together.ts";
-import { typesafeProvider } from "./typesafe.ts";
-import { vercelAIGatewayProvider } from "./vercel-ai-gateway.ts";
-import { xaiProvider } from "./xai.ts";
-import { xiaomiProvider } from "./xiaomi.ts";
-import { xiaomiTokenPlanAmsProvider } from "./xiaomi-token-plan-ams.ts";
-import { xiaomiTokenPlanCnProvider } from "./xiaomi-token-plan-cn.ts";
-import { xiaomiTokenPlanSgpProvider } from "./xiaomi-token-plan-sgp.ts";
-import { zaiProvider } from "./zai.ts";
-import { zaiCodingCnProvider } from "./zai-coding-cn.ts";
+import { cloudflareAIGatewayProvider } from "./gateways/cloudflare-ai-gateway.ts";
+import { githubCopilotProvider } from "./gateways/github-copilot.ts";
+import { opencodeProvider } from "./gateways/opencode.ts";
+import { opencodeGoProvider } from "./gateways/opencode-go.ts";
+import { openrouterProvider } from "./gateways/openrouter.ts";
+import { vercelAIGatewayProvider } from "./gateways/vercel-ai-gateway.ts";
+import { anthropicProvider } from "./labs/anthropic.ts";
+import { googleProvider } from "./labs/google.ts";
+import { metaProvider } from "./labs/meta.ts";
+import { mistralProvider } from "./labs/mistral.ts";
+import { typesafeProvider } from "./labs/typesafe.ts";
+import { xaiProvider } from "./labs/xai.ts";
+import { antLingProvider } from "./labs-cn/ant-ling.ts";
+import { deepseekProvider } from "./labs-cn/deepseek.ts";
+import { minimaxProvider } from "./labs-cn/minimax.ts";
+import { minimaxCnProvider } from "./labs-cn/minimax-cn.ts";
+import { zaiProvider } from "./labs-cn/zai.ts";
+import { zaiCodingCnProvider } from "./labs-cn/zai-coding-cn.ts";
+import { kimiCodingProvider } from "./moonshot/kimi-coding.ts";
+import { moonshotaiProvider } from "./moonshot/moonshotai.ts";
+import { moonshotaiCnProvider } from "./moonshot/moonshotai-cn.ts";
+import { basetenProvider } from "./open-model-hosts/baseten.ts";
+import { cerebrasProvider } from "./open-model-hosts/cerebras.ts";
+import { fireworksProvider } from "./open-model-hosts/fireworks.ts";
+import { groqProvider } from "./open-model-hosts/groq.ts";
+import { huggingfaceProvider } from "./open-model-hosts/huggingface.ts";
+import { nvidiaProvider } from "./open-model-hosts/nvidia.ts";
+import { togetherProvider } from "./open-model-hosts/together.ts";
+import { azureProvider } from "./openai/azure.ts";
+import { openaiProvider } from "./openai/openai.ts";
+import { openaiCodexProvider } from "./openai/openai-codex.ts";
+import { qwenTokenPlanProvider } from "./qwen/qwen-token-plan.ts";
+import { qwenTokenPlanCnProvider } from "./qwen/qwen-token-plan-cn.ts";
+import { qwenTokenPlanIndividualProvider } from "./qwen/qwen-token-plan-individual.ts";
+import { qwenTokenPlanIndividualCnProvider } from "./qwen/qwen-token-plan-individual-cn.ts";
+import { radiusProvider } from "./radius/radius.ts";
+import { xiaomiProvider } from "./xiaomi/xiaomi.ts";
+import { xiaomiTokenPlanAmsProvider } from "./xiaomi/xiaomi-token-plan-ams.ts";
+import { xiaomiTokenPlanCnProvider } from "./xiaomi/xiaomi-token-plan-cn.ts";
+import { xiaomiTokenPlanSgpProvider } from "./xiaomi/xiaomi-token-plan-sgp.ts";
 
 export { radiusProvider };
 

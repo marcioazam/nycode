@@ -7,10 +7,12 @@ import type { Tx } from "../../src/documents/index.ts";
 import { defineDocument, type KeyedHandle, type SingletonHandle } from "../../src/documents/index.ts";
 import { createHost, defineFacet, type FollowObserver, type HostError } from "../../src/host/index.ts";
 import { defineJob } from "../../src/jobs/index.ts";
-import { eq } from "../../src/store/expression.ts";
+import { eq } from "../../src/store/expression/expression.ts";
 import type { TableOf } from "../../src/store/index.ts";
-import { defineTable } from "../../src/store/table.ts";
-import { delivered, framesOf, loaded, memoryStore, rejection, until } from "../support.ts";
+import { defineTable } from "../../src/store/tables/table.ts";
+import { loaded } from "../support/hosts.ts";
+import { delivered, framesOf, rejection, until } from "../support/observation.ts";
+import { memoryStore } from "../support/stores.ts";
 
 const List = defineDocument("list", { schema: obj({ items: arr(str()) }), version: 1, initial: () => ({ items: [] }) });
 const Drafts = defineDocument("drafts", {

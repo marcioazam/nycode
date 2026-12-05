@@ -11,9 +11,10 @@ import {
 	type ThinkingBudgets,
 	type Transport,
 	toToolDeclaration,
+	type Usage,
 } from "@nycode/ai";
 import { runAgentLoop, runAgentLoopContinue } from "./agent-loop.ts";
-import { getDefaultStreamFn } from "./stream-fn.ts";
+import { getDefaultStreamFn } from "./default-stream-fn.ts";
 import type {
 	AfterToolCallContext,
 	AfterToolCallResult,
@@ -46,14 +47,17 @@ function defaultConvertToLlm(messages: AgentMessage[]): Message[] {
 	);
 }
 
-const EMPTY_USAGE = {
-	input: 0,
-	output: 0,
-	cacheRead: 0,
-	cacheWrite: 0,
-	totalTokens: 0,
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-};
+/** A new record on every call: hosts add token counts and costs up in place. */
+function createEmptyUsage(): Usage {
+	return {
+		input: 0,
+		output: 0,
+		cacheRead: 0,
+		cacheWrite: 0,
+		totalTokens: 0,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+	};
+}
 
 const DEFAULT_MODEL = {
 	id: "unknown",
@@ -66,13 +70,13 @@ const DEFAULT_MODEL = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	contextWindow: 0,
 	maxTokens: 0,
-} satisfies Model<any>;
+} satisfies Model<any>; // `any`: the placeholder model belongs to no API.
 
 type MutableAgentState = Omit<AgentState, "isStreaming" | "streamingMessage" | "pendingToolCalls" | "errorMessage"> & {
 	isStreaming: boolean;
-	streamingMessage?: AgentMessage;
+	streamingMessage?: AgentMessage | undefined;
 	pendingToolCalls: Set<string>;
-	errorMessage?: string;
+	errorMessage?: string | undefined;
 };
 
 /** Initial state for {@link Agent}. `systemPrompt` and `tools` become the leading system message unless `messages` already starts with one. */
@@ -95,6 +99,7 @@ function createMutableAgentState(initialState?: AgentInitialState): MutableAgent
 		get tools() {
 			return tools;
 		},
+		// `any`: matches `AgentState.tools`.
 		set tools(nextTools: AgentTool<any>[]) {
 			tools = nextTools.slice();
 		},
@@ -202,46 +207,35 @@ export class Agent {
 	private readonly followUpQueue: PendingMessageQueue;
 
 	public convertToLlm: (messages: AgentMessage[]) => Message[] | Promise<Message[]>;
-	public transformContext?: (messages: AgentMessage[], signal?: AbortSignal) => Promise<AgentMessage[]>;
+	public transformContext?: ((messages: AgentMessage[], signal?: AbortSignal) => Promise<AgentMessage[]>) | undefined;
 	public streamFunction: StreamFn;
-	public getApiKey?: (provider: string) => Promise<string | undefined> | string | undefined;
+	public getApiKey?: ((provider: string) => Promise<string | undefined> | string | undefined) | undefined;
 	public onPayload?: SimpleStreamOptions["onPayload"];
 	public onResponse?: SimpleStreamOptions["onResponse"];
 	public onProviderStreamEvent?: SimpleStreamOptions["onProviderStreamEvent"];
-	public beforeToolCall?: (
-		context: BeforeToolCallContext,
-		signal?: AbortSignal,
-	) => Promise<BeforeToolCallResult | undefined>;
-	public afterToolCall?: (
-		context: AfterToolCallContext,
-		signal?: AbortSignal,
-	) => Promise<AfterToolCallResult | undefined>;
-	public finishTurn?: FinishTurn;
-	public prepareRequest?: PrepareRequest;
-	public prepareNextTurn?: (
-		signal?: AbortSignal,
-	) => Promise<AgentLoopTurnUpdate | undefined> | AgentLoopTurnUpdate | undefined;
-	public prepareNextTurnWithContext?: (
-		context: PrepareNextTurnContext,
-		signal?: AbortSignal,
-	) => Promise<AgentLoopTurnUpdate | undefined> | AgentLoopTurnUpdate | undefined;
-	private activeRun?: ActiveRun;
+	public beforeToolCall?: AgentOptions["beforeToolCall"] | undefined;
+	public afterToolCall?: AgentOptions["afterToolCall"] | undefined;
+	public finishTurn?: FinishTurn | undefined;
+	public prepareRequest?: PrepareRequest | undefined;
+	public prepareNextTurn?: AgentOptions["prepareNextTurn"] | undefined;
+	public prepareNextTurnWithContext?: AgentOptions["prepareNextTurnWithContext"] | undefined;
+	private activeRun?: ActiveRun | undefined;
 	/** Session identifier forwarded to providers for cache-aware backends. */
-	public sessionId?: string;
+	public sessionId?: string | undefined;
 	/** Optional per-level thinking token budgets forwarded to the stream function. */
-	public thinkingBudgets?: ThinkingBudgets;
+	public thinkingBudgets?: ThinkingBudgets | undefined;
 	/** Preferred transport forwarded to the stream function. */
 	public transport: Transport;
 	/** Optional cap for provider-requested retry delays. */
-	public maxRetryDelayMs?: number;
+	public maxRetryDelayMs?: number | undefined;
 	/** Tool execution strategy for assistant messages that contain multiple tool calls. */
 	public toolExecution: ToolExecutionMode;
 	/** Alias name -> registered tool name; read on every run, so it can change between runs. */
-	public toolNameAliases?: ReadonlyMap<string, string>;
+	public toolNameAliases?: ReadonlyMap<string, string> | undefined;
 	/** Continuation turns after a length cut; undefined keeps the loop's env default. */
-	public maxOutputTokenContinuations?: number;
+	public maxOutputTokenContinuations?: number | undefined;
 	/** Request identity forwarded to the stream function, over `DEFAULT_AGENT_IDENTITY`. */
-	public identity?: ClientIdentity;
+	public identity?: ClientIdentity | undefined;
 
 	constructor(options: AgentOptions) {
 		// Older compiled consumers may omit options or streamFn even though the current API requires them.
@@ -485,36 +479,42 @@ export class Agent {
 
 	private createLoopConfig(options: { skipInitialSteeringPoll?: boolean } = {}): AgentLoopConfig {
 		let skipInitialSteeringPoll = options.skipInitialSteeringPoll === true;
+		const thinkingLevel = this._state.thinkingLevel;
+		// Only the options that are set: an absent stream option and an `undefined` one are different requests.
 		return {
 			model: this._state.model,
-			reasoning: this._state.thinkingLevel === "off" ? undefined : this._state.thinkingLevel,
-			sessionId: this.sessionId,
-			onPayload: this.onPayload,
-			onResponse: this.onResponse,
-			onProviderStreamEvent: this.onProviderStreamEvent,
+			...(thinkingLevel === "off" ? {} : { reasoning: thinkingLevel }),
+			...(this.sessionId === undefined ? {} : { sessionId: this.sessionId }),
+			...(this.onPayload === undefined ? {} : { onPayload: this.onPayload }),
+			...(this.onResponse === undefined ? {} : { onResponse: this.onResponse }),
+			...(this.onProviderStreamEvent === undefined ? {} : { onProviderStreamEvent: this.onProviderStreamEvent }),
 			transport: this.transport,
-			thinkingBudgets: this.thinkingBudgets,
-			maxRetryDelayMs: this.maxRetryDelayMs,
-			identity: this.identity,
+			...(this.thinkingBudgets === undefined ? {} : { thinkingBudgets: this.thinkingBudgets }),
+			...(this.maxRetryDelayMs === undefined ? {} : { maxRetryDelayMs: this.maxRetryDelayMs }),
+			...(this.identity === undefined ? {} : { identity: this.identity }),
 			toolExecution: this.toolExecution,
-			toolNameAliases: this.toolNameAliases,
-			maxOutputTokenContinuations: this.maxOutputTokenContinuations,
-			beforeToolCall: this.beforeToolCall,
-			afterToolCall: this.afterToolCall,
-			finishTurn: this.finishTurn,
-			prepareRequest: this.prepareRequest,
-			prepareNextTurn:
-				this.prepareNextTurnWithContext || this.prepareNextTurn
-					? async (context) => {
+			...(this.toolNameAliases === undefined ? {} : { toolNameAliases: this.toolNameAliases }),
+			...(this.maxOutputTokenContinuations === undefined
+				? {}
+				: { maxOutputTokenContinuations: this.maxOutputTokenContinuations }),
+			...(this.beforeToolCall === undefined ? {} : { beforeToolCall: this.beforeToolCall }),
+			...(this.afterToolCall === undefined ? {} : { afterToolCall: this.afterToolCall }),
+			...(this.finishTurn === undefined ? {} : { finishTurn: this.finishTurn }),
+			...(this.prepareRequest === undefined ? {} : { prepareRequest: this.prepareRequest }),
+			// The hooks are read again on every call, so a host can swap them during a run.
+			...(this.prepareNextTurnWithContext || this.prepareNextTurn
+				? {
+						prepareNextTurn: async (context: PrepareNextTurnContext) => {
 							if (this.prepareNextTurnWithContext) {
 								return await this.prepareNextTurnWithContext(context, this.signal);
 							}
 							return await this.prepareNextTurn?.(this.signal);
-						}
-					: undefined,
+						},
+					}
+				: {}),
 			convertToLlm: this.convertToLlm,
-			transformContext: this.transformContext,
-			getApiKey: this.getApiKey,
+			...(this.transformContext === undefined ? {} : { transformContext: this.transformContext }),
+			...(this.getApiKey === undefined ? {} : { getApiKey: this.getApiKey }),
 			getSteeringMessages: async () => {
 				if (skipInitialSteeringPoll) {
 					skipInitialSteeringPoll = false;
@@ -558,7 +558,7 @@ export class Agent {
 			api: this._state.model.api,
 			provider: this._state.model.provider,
 			model: this._state.model.id,
-			usage: EMPTY_USAGE,
+			usage: createEmptyUsage(),
 			stopReason: aborted ? "aborted" : "error",
 			errorMessage: error instanceof Error ? error.message : String(error),
 			timestamp: Date.now(),

@@ -5,11 +5,11 @@
  * with local coordinates; regular mode has no mouse, so ↓ on an empty editor reaches the same focus by keyboard.
  * Focus: a body click returns `focus:true` (Nycode gives Plan keyboard focus and blurs the editor); Esc, a click
  * elsewhere (the editor takes focus) or any other key returns to the editor, which keeps its draft.
- * Record: docs/nycode-interactive-display-2026-11-13.md ("Plan section").
  */
 
 import { matchesKey, truncateToWidth, visibleWidth } from "@nycode/tui";
 import type { ExtensionContext } from "../../core/extensions/types.ts";
+import { sanitizarTextoPlano } from "../_shared/ui/a11y.ts";
 import { onTodoWidgetMode, todoWidgetMode } from "../_shared/ui/todo-widget.ts";
 import { fleetSourceForUi } from "../subagent/fleet/source.ts";
 import type { UiTheme } from "../subagent/fleet-ui/panel.ts";
@@ -18,6 +18,7 @@ import { heading, rule, tabbed } from "../subagent/fleet-ui/style/chrome.ts";
 import { hudTheme, motionEnabled } from "../subagent/fleet-ui/style/palette.ts";
 import { nav } from "../subagent/section-nav/nav.ts";
 import { applyMarks, drawerLines, type Mark, planMarkdown, stepSpend, validKeys } from "./manage.ts";
+import { type TodoItem, todoRowsProgress } from "./plan-tasks.ts";
 import {
 	activeStep,
 	formatDuration,
@@ -29,7 +30,6 @@ import {
 	tableHeader,
 	tableRow,
 } from "./table.ts";
-import { type TodoItem, todoRowsProgress } from "./utils.ts";
 
 const KEY = "plan-section";
 const OPEN_PLAN = "o abrir plano";
@@ -67,11 +67,9 @@ export interface PlanHost {
 
 /** What the owner knows beyond the items: the plan on hold (PLAN WAITING / PLAN BLOCKED) and the todo tool's progress (D3, D4). */
 export interface PlanExtra {
-	hold?: "waiting" | "blocked";
-	todo?: { done: number; total: number; doing?: string };
+	hold?: "waiting" | "blocked" | undefined;
+	todo?: { done: number; total: number; doing?: string } | undefined;
 }
-
-const MARK_STATUS = new Set(["blocked", "failed", "skipped"]);
 
 export class PlanSection {
 	/** Not the open tab (section-nav/nav.ts). */
@@ -82,30 +80,30 @@ export class PlanSection {
 	/** Selected step (index into the items); the keys below act on it while Plan is focused. */
 	cursor = 0;
 	drawer = false;
-	host?: PlanHost;
+	host: PlanHost | undefined;
 	private raw: TodoItem[] = [];
 	private marks = new Map<number, Mark>();
 	private items: TodoItem[] = [];
-	private tui?: Tui;
-	private theme?: UiTheme;
-	private ctx?: ExtensionContext;
-	private prev?: Prev;
+	private tui: Tui | undefined;
+	private theme: UiTheme | undefined;
+	private ctx: ExtensionContext | undefined;
+	private prev: Prev | undefined;
 	private nativeFocus = false;
 	private registered = false;
 	private readonly times = new PlanTimes();
-	private hold?: "waiting" | "blocked";
-	private todo?: PlanExtra["todo"];
+	private hold: "waiting" | "blocked" | undefined;
+	private todo: PlanExtra["todo"] | undefined;
 	/** The hold (not the user) stopped the clock: Pause then stays the user's own state. */
 	private held = false;
 	/** A pause restored from the session, applied once the clocks observed the items. */
 	private pendingPause = false;
 	/** The clocks restarted at a resume: the footer says so (they are not persisted). */
 	private resumed = false;
-	private timer?: ReturnType<typeof setInterval>;
+	private timer: ReturnType<typeof setInterval> | undefined;
 	/** D13: `agent state` of the running fleet lanes by `planStep`, refreshed on fleet changes (never read per render). */
 	private lanes = new Map<number, string[]>();
-	private offFleet?: () => void;
-	private offWidgetMode?: () => void;
+	private offFleet: (() => void) | undefined;
+	private offWidgetMode: (() => void) | undefined;
 	/** Clock the table reads; tests replace it. */
 	now: () => number = Date.now;
 
@@ -210,10 +208,8 @@ export class PlanSection {
 	/** `/todos-widget compact`: the one line also names the active task, as Claude Code's spinner label. */
 	private compactDoing(): string {
 		if (this.source !== "todo" || todoWidgetMode() !== "compact") return "";
-		const doing = this.items
-			.find((i) => i.doing && !i.completed)
-			?.text.replace(/\s+/g, " ")
-			.trim();
+		const rawDoing = this.items.find((i) => i.doing && !i.completed)?.text;
+		const doing = rawDoing ? sanitizarTextoPlano(rawDoing).replace(/\s+/g, " ").trim() : "";
 		return doing ? ` · ${doing}` : "";
 	}
 
@@ -240,8 +236,17 @@ export class PlanSection {
 		if (Array.isArray(saved?.marks)) {
 			for (const m of saved.marks) {
 				const [step, mark] = Array.isArray(m) ? m : [];
-				if (Number.isInteger(step) && mark && MARK_STATUS.has(mark.status))
-					this.marks.set(step, { status: mark.status, note: typeof mark.note === "string" ? mark.note : "" });
+				if (
+					typeof step === "number" &&
+					Number.isInteger(step) &&
+					typeof mark === "object" &&
+					mark !== null &&
+					"status" in mark &&
+					mark.status === "skipped"
+				) {
+					const note = "note" in mark && typeof mark.note === "string" ? mark.note : "";
+					this.marks.set(step, { status: "skipped", note });
+				}
 			}
 		}
 		this.pendingPause = saved?.paused === true;
@@ -277,7 +282,7 @@ export class PlanSection {
 		this.offset = clampOffset(this.offset, this.items.length, v);
 	}
 
-	private flash?: { text: string; until: number };
+	private flash: { text: string; until: number } | undefined;
 
 	private say(text: string): void {
 		this.flash = { text, until: this.now() + 4000 };
@@ -415,7 +420,10 @@ export class PlanSection {
 		try {
 			for (const r of fleetSourceForUi().list()) {
 				if (r.state !== "running" || r.planStep === undefined) continue;
-				next.set(r.planStep, [...(next.get(r.planStep) ?? []), `${r.agent} ${r.state}`]);
+				const safeAgent = sanitizarTextoPlano(r.agent)
+					.replace(/[\t\n]+/g, " ")
+					.trim();
+				next.set(r.planStep, [...(next.get(r.planStep) ?? []), `${safeAgent} ${r.state}`]);
 			}
 		} catch {
 			// fleet gone: nothing to show
@@ -445,7 +453,7 @@ export class PlanSection {
 
 	invalidate(): void {}
 
-	private spendCache?: { at: number; text: string };
+	private spendCache: { at: number; text: string } | undefined;
 	/** Row of the footer line in the last render (local coordinates); -1 while folded. */
 	private footerRow = -1;
 
@@ -485,14 +493,25 @@ export class PlanSection {
 				: "";
 		const paused = this.paused;
 		// Keys live in the title: a line that appears on focus would move the transcript under the user's eyes.
-		const flash = this.flash && this.flash.until > this.now() ? ` · ${this.flash.text}` : "";
-		let hint = "";
 		const now = this.now();
+		const safeFlash =
+			this.flash && this.flash.until > now
+				? sanitizarTextoPlano(this.flash.text)
+						.replace(/[\t\n]+/g, " ")
+						.trim()
+				: "";
+		const flash = safeFlash ? ` · ${safeFlash}` : "";
+		let hint = "";
 		const elapsed = this.times.elapsed(now);
 		const spend = this.spend(now);
+		const safeTodoDoing = this.todo?.doing
+			? sanitizarTextoPlano(this.todo.doing)
+					.replace(/[\t\n]+/g, " ")
+					.trim()
+			: "";
 		const todo =
 			this.source === "plan" && this.todo
-				? ` · todo ${this.todo.done}/${this.todo.total}${this.todo.doing ? ` · ${this.todo.doing}` : ""}`
+				? ` · todo ${this.todo.done}/${this.todo.total}${safeTodoDoing ? ` · ${safeTodoDoing}` : ""}`
 				: "";
 		const info = `${elapsed === undefined ? "" : ` · ${formatDuration(elapsed)}${this.resumed ? " desde a retomada" : ""}`}${spend ? ` · ${spend}` : ""}${todo}${paused ? " · pausado" : ""}${range}${flash}`;
 		const lead = `${this.source === "todo" ? "TODO" : "PLAN"} ${this.progressLabel()}${info}`;
@@ -569,8 +588,7 @@ export class PlanSection {
 		if (!onHold) return tableRow(i, theme, width, this.times, now, motion, active, { selected, paused: this.paused });
 		if (this.hold === "blocked")
 			return tableRow({ ...i, status: "blocked" }, theme, width, this.times, now, motion, active, { selected });
-		const row = tableRow(i, theme, width, this.times, now, motion, active, { selected, paused: true });
-		return i.text.includes("pausado") ? row : row.replace("pausado", "em espera");
+		return tableRow(i, theme, width, this.times, now, motion, active, { selected, waiting: true });
 	}
 
 	private drawerFor(item: TodoItem, active: number | undefined, width: number, theme: UiTheme): string[] {
@@ -592,15 +610,19 @@ export class PlanSection {
 		const w = this.times.window(item.step, now);
 		const entries = this.ctx?.sessionManager?.getBranch?.() ?? [];
 		const done = item.completed;
+		const tookMs = done && w ? w.to - w.from : undefined;
+		const runningMs = !done && w && key !== "a fazer" ? w.to - w.from : undefined;
+		const spend = stepSpend(entries, this.times, item.step, now);
+		const file = planFileHint();
 		return drawerLines(
 			item,
 			{
 				state: key,
-				agent: item.agent,
-				tookMs: done && w ? w.to - w.from : undefined,
-				runningMs: !done && w && key !== "a fazer" ? w.to - w.from : undefined,
-				spend: stepSpend(entries, this.times, item.step, now),
-				file: planFileHint(),
+				...(item.agent !== undefined ? { agent: item.agent } : {}),
+				...(tookMs !== undefined ? { tookMs } : {}),
+				...(runningMs !== undefined ? { runningMs } : {}),
+				...(spend !== undefined ? { spend } : {}),
+				...(file !== undefined ? { file } : {}),
 			},
 			theme,
 			width,

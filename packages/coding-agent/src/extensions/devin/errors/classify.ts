@@ -21,17 +21,21 @@ const MODEL_UNAVAILABLE = /\b(?:model|selector)\b[^.]{0,60}?\bno longer availabl
 const UNAUTHENTICATED = /unauthenticated|invalid.*token/i;
 const REQUEST_REJECTION_CODES = new Set(["invalid_argument", "failed_precondition"]);
 
+function resetHint(text: string): { resetsIn?: string } {
+	const resetsIn = RESET_IN.exec(text)?.[1];
+	return resetsIn !== undefined ? { resetsIn } : {};
+}
+
 /** Maps what the server said onto one failure class; `client` is the identity the request presented. */
 export function classifyFailure(detail: FailureDetail, client: IdentityKind = "cli"): DevinFailure {
 	const { code, status } = detail;
 	const text = detail.message;
 
 	if (CLIENT_VERSION.test(text)) return { ...detail, kind: "client_version", client };
-	if (RATE_LIMIT_WITH_RESET.test(text)) return { ...detail, kind: "quota", resetsIn: RESET_IN.exec(text)?.[1] };
+	if (RATE_LIMIT_WITH_RESET.test(text)) return { ...detail, kind: "quota", ...resetHint(text) };
 	if (status === 429 || code === "resource_exhausted") {
 		// A spent plan can arrive as a 429 too; only a bare throttle clears by itself.
-		if (QUOTA.some((pattern) => pattern.test(text)))
-			return { ...detail, kind: "quota", resetsIn: RESET_IN.exec(text)?.[1] };
+		if (QUOTA.some((pattern) => pattern.test(text))) return { ...detail, kind: "quota", ...resetHint(text) };
 		return { ...detail, kind: "transient" };
 	}
 	if (CAPACITY.test(text) || code === "unavailable") return { ...detail, kind: "transient" };
@@ -41,7 +45,7 @@ export function classifyFailure(detail: FailureDetail, client: IdentityKind = "c
 	}
 	if (CONTENT_POLICY.test(text)) return { ...detail, kind: "content_policy" };
 	if (code === "insufficient_quota" || QUOTA.some((pattern) => pattern.test(text))) {
-		return { ...detail, kind: "quota", resetsIn: RESET_IN.exec(text)?.[1] };
+		return { ...detail, kind: "quota", ...resetHint(text) };
 	}
 	if (MODEL_UNAVAILABLE.test(text)) return { ...detail, kind: "model_unavailable" };
 	if (REQUEST_REJECTION_CODES.has(code ?? "")) return { ...detail, kind: "invalid_request" };

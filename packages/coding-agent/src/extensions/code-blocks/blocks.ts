@@ -26,19 +26,17 @@ export const TEXT_COLOR = "#8b9bb4";
 
 /** Cor pela etiqueta da cerca (`py`, `Bash`, `language-ts`, `js {1,3}`); o rótulo é a própria etiqueta, sem cor se desconhecida. */
 export function resolveLang(tag: string | undefined): Lang {
-	const t = (tag ?? "")
-		.trim()
-		.split(/[\s{]/)[0]
-		.replace(/^language-/, "")
-		.toLowerCase();
+	const t = ((tag ?? "").trim().split(/[\s{]/)[0] ?? "").replace(/^language-/, "").toLowerCase();
 	if (!t || t === "text" || t === "txt" || t === "plain" || t === "plaintext" || t === "texto")
 		return { name: "texto", color: TEXT_COLOR, grammars: [] };
-	const i = CATALOG.tags[t];
-	if (i === undefined) return { name: t, grammars: [t] };
-	const [name, color, grammars] = CATALOG.langs[i];
+	const i = Object.hasOwn(CATALOG.tags, t) ? CATALOG.tags[t] : undefined;
+	const entry = i === undefined ? undefined : CATALOG.langs[i];
+	if (!entry) return { name: t, grammars: [t] };
+	const [name, color, grammars] = entry;
+	const resolvedColor = COLOR_OVERRIDES[name] ?? color ?? undefined;
 	return {
 		name: t,
-		color: COLOR_OVERRIDES[name] ?? color ?? undefined,
+		...(resolvedColor !== undefined ? { color: resolvedColor } : {}),
 		grammars: [t, ...grammars, ...(GRAMMAR_EXTRA[name] ?? [])],
 	};
 }
@@ -65,13 +63,16 @@ export function detectLang(code: string): string | undefined {
 		.map((l) => l.trim())
 		.filter(Boolean);
 	const first = lines[0];
+	if (first === undefined) return undefined;
 	if (/^#!.*\b(ba|z|fi)?sh\b/.test(first)) return "bash";
 	if (/^#!.*python/.test(first)) return "python";
 	if (/^[[{]/.test(s)) {
 		try {
 			JSON.parse(s);
 			return "json";
-		} catch {}
+		} catch {
+			// Not valid JSON; continue with other language heuristics.
+		}
 	}
 	if (/^(diff --git|--- |\+\+\+ |@@ )/m.test(s) && lines.every((l) => /^([-+@ ]|diff |index )/.test(l) || l === ""))
 		return "diff";
@@ -85,7 +86,7 @@ export function detectLang(code: string): string | undefined {
 	if (/^(const|let|var|function|export|import .* from ['"])\b|=>|console\.log\(/m.test(s)) return "js";
 	if (/^\s*(select|insert into|update \w+ set|delete from|create (table|index|view))\b/im.test(s)) return "sql";
 	const shellish = lines.filter((l) => {
-		const w = l.replace(/^\$\s+/, "").split(/\s+/)[0];
+		const w = l.replace(/^\$\s+/, "").split(/\s+/)[0] ?? "";
 		return (
 			/^\$\s/.test(l) ||
 			l.startsWith("#") ||
@@ -104,8 +105,11 @@ export const hexToRgb = (hex: string): RGB => {
 	return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
 
-export const mix = (a: RGB, b: RGB, t: number): RGB =>
-	[0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)) as RGB;
+export const mix = (a: RGB, b: RGB, t: number): RGB => [
+	Math.round(a[0] + (b[0] - a[0]) * t),
+	Math.round(a[1] + (b[1] - a[1]) * t),
+	Math.round(a[2] + (b[2] - a[2]) * t),
+];
 
 function luminance([r, g, b]: RGB): number {
 	const f = (c: number) => {
@@ -117,8 +121,9 @@ function luminance([r, g, b]: RGB): number {
 
 /** Contraste WCAG 2.x. */
 export function contrast(a: RGB, b: RGB): number {
-	const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
-	return (x + 0.05) / (y + 0.05);
+	const la = luminance(a);
+	const lb = luminance(b);
+	return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
 export const isDark = (bg: RGB): boolean => luminance(bg) < 0.18;
@@ -136,7 +141,11 @@ export function ensureContrast(fg: RGB, bg: RGB, min = 4.5): RGB {
 /** RGB de uma sequência de fundo truecolor (`\x1b[48;2;R;G;Bm`); 256 cores ou outra forma: undefined. */
 export function parseBgAnsi(ansi: string | undefined): RGB | undefined {
 	const m = ansi && /48;2;(\d+);(\d+);(\d+)m/.exec(ansi);
-	return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
+	if (!m) return undefined;
+	const r = Number(m[1]);
+	const g = Number(m[2]);
+	const b = Number(m[3]);
+	return r <= 255 && g <= 255 && b <= 255 ? [r, g, b] : undefined;
 }
 
 const bgSeq = ([r, g, b]: RGB) => `\x1b[48;2;${r};${g};${b}m`;
@@ -201,16 +210,20 @@ export interface TextUtils {
 /** Linhas finais, todas com exatamente `width` colunas visíveis: cabeçalho (meia linha, rótulo, meia linha), código (quebrado se preciso) com respiro.
  * Padding simétrico igual ao dos demais blocos do chat: 3 colunas à esquerda e à direita (1 se estreito), 1 linha em cima e embaixo de cada faixa. */
 /** Columns a block's body has inside its side padding at `width`. */
-export const codeBlockInnerWidth = (width: number): number => width - 2 * codeBlockSide(width);
-const codeBlockSide = (width: number): number => (width >= 40 ? 3 : 1);
+const codeBlockSide = (width: number): number => (width >= 40 ? 3 : width >= 2 ? 1 : 0);
+export const codeBlockInnerWidth = (width: number): number => {
+	const safe = Math.max(0, Math.floor(width));
+	return Math.max(0, safe - 2 * codeBlockSide(safe));
+};
 
 export function renderCodeBlock(input: RenderInput, u: TextUtils): string[] {
-	const { width, pal } = input;
+	const { pal } = input;
+	const width = Math.max(0, Math.floor(input.width));
 	const R = "\x1b[0m";
 	const side = " ".repeat(codeBlockSide(width));
 	const left = side;
 	const right = side;
-	const inner = width - left.length - right.length;
+	const inner = Math.max(0, width - left.length - right.length);
 	const blank = `${pal.body}${" ".repeat(width)}${R}`;
 	const out: string[] = [];
 	// Disponibilidade: linha maior que o terminal faz o @nycode/tui lançar. O botão só entra se sobrar >= 1 coluna de rótulo e 1 de vão;
@@ -235,7 +248,7 @@ export function renderCodeBlock(input: RenderInput, u: TextUtils): string[] {
 	);
 	for (const raw of input.lines) {
 		const limpo = sanitizarExibicao(raw);
-		const parts = limpo === "" ? [""] : u.wrapTextWithAnsi(limpo, inner);
+		const parts = limpo === "" || inner === 0 ? [""] : u.wrapTextWithAnsi(limpo, inner);
 		for (const p of parts) {
 			const pad = " ".repeat(Math.max(0, inner - u.visibleWidth(p)));
 			out.push(`${pal.body}${left}${keepBg(p, pal.body)}${pal.body}${pad}${right}${R}`);

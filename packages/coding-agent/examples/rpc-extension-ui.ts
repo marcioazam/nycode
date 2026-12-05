@@ -413,7 +413,7 @@ export function createExtensionUIController(deps: ExtensionUIControllerDeps) {
 // ============================================================================
 
 async function main() {
-	const extensionPath = join(__dirname, "extensions/rpc-demo.ts");
+	const extensionPath = join(__dirname, "extensions/dialogs/rpc-demo.ts");
 	const cliPath = join(__dirname, "../dist/cli.js");
 
 	const agent = spawn(

@@ -10,7 +10,8 @@ export function activeMarkerIds(text: string, expanded: string): Set<string> {
 	const ids = new Set<string>();
 	if (text === expanded) return ids;
 	for (const m of text.matchAll(MARKER)) {
-		const id = m[1]!;
+		const id = m[1];
+		if (id === undefined) continue;
 		// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- id is the MARKER capture (\d+), digits only
 		if (!ids.has(id) && !new RegExp(`\\[paste #${id}(?: (?:\\+\\d+ lines|\\d+ chars))?\\]`).test(expanded))
 			ids.add(id);
@@ -25,14 +26,24 @@ export class Buf {
 
 	constructor(text: string, atoms: ReadonlySet<string> = new Set()) {
 		this.text = text;
-		const marks: Array<[number, number]> = atoms.size
-			? [...text.matchAll(MARKER)].filter((m) => atoms.has(m[1]!)).map((m) => [m.index!, m.index! + m[0].length])
-			: [];
+		const marks: Array<[number, number]> = [];
+		if (atoms.size) {
+			for (const m of text.matchAll(MARKER)) {
+				const id = m[1];
+				if (id !== undefined && m.index !== undefined && atoms.has(id)) {
+					marks.push([m.index, m.index + m[0].length]);
+				}
+			}
+		}
 		const bounds: number[] = [];
 		let mi = 0;
 		for (const s of segmenter.segment(text)) {
-			while (mi < marks.length && marks[mi]![1] <= s.index) mi++;
-			if (mi < marks.length && marks[mi]![0] < s.index && s.index < marks[mi]![1]) continue;
+			let curMark = marks[mi];
+			while (curMark && curMark[1] <= s.index) {
+				mi++;
+				curMark = marks[mi];
+			}
+			if (curMark && curMark[0] < s.index && s.index < curMark[1]) continue;
 			bounds.push(s.index);
 		}
 		bounds.push(text.length);
@@ -51,20 +62,23 @@ export class Buf {
 			hi = this.bounds.length - 1;
 		while (lo < hi) {
 			const mid = (lo + hi + 1) >> 1;
-			if (this.bounds[mid]! <= o) lo = mid;
+			const val = this.bounds[mid];
+			if (val !== undefined && val <= o) lo = mid;
 			else hi = mid - 1;
 		}
-		return this.bounds[lo]!;
+		return this.bounds[lo] ?? 0;
 	}
 	next(o: number): number {
 		let lo = 0,
 			hi = this.bounds.length - 1;
 		while (lo < hi) {
 			const mid = (lo + hi) >> 1;
-			if (this.bounds[mid]! > o) hi = mid;
+			const val = this.bounds[mid];
+			if (val !== undefined && val > o) hi = mid;
 			else lo = mid + 1;
 		}
-		return this.bounds[lo]! > o ? this.bounds[lo]! : this.len;
+		const bound = this.bounds[lo];
+		return bound !== undefined && bound > o ? bound : this.len;
 	}
 	prev(o: number): number {
 		if (o <= 0) return 0;
@@ -102,7 +116,11 @@ export class Buf {
 	firstNonBlank(o: number): number {
 		let p = this.lineStart(o);
 		const e = this.lineEnd(o);
-		while (p < e && /[ \t]/.test(this.text[p]!)) p++;
+		while (p < e) {
+			const ch = this.text[p];
+			if (ch === undefined || !/[ \t]/.test(ch)) break;
+			p++;
+		}
 		return p;
 	}
 	/** Último grapheme da linha (ou o início se vazia). */
@@ -138,11 +156,12 @@ export class Buf {
 	/** 0 branco, 1 palavra, 2 pontuação, 3 newline/fim. */
 	cls(o: number, big = false): number {
 		if (o >= this.len) return 3;
-		const c = this.text[o]!;
-		if (c === "\n") return 3;
+		const c = this.text[o];
+		if (c === undefined || c === "\n") return 3;
 		if (/\s/.test(c)) return 0;
 		if (c === "[" && this.next(o) - o > 1) return 1;
-		if (/[\p{L}\p{N}\p{M}_]/u.test(String.fromCodePoint(this.text.codePointAt(o)!))) return 1;
+		const cp = this.text.codePointAt(o);
+		if (cp !== undefined && /[\p{L}\p{N}\p{M}_]/u.test(String.fromCodePoint(cp))) return 1;
 		return big ? 1 : 2;
 	}
 }

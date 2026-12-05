@@ -50,9 +50,98 @@ const FORBIDDEN_MODULES = [
 
 const FORBIDDEN_MODULE_SET = new Set(FORBIDDEN_MODULES);
 
-/** Remove line and block comments so comment text doesn't trigger false positives. */
+/** Remove line and block comments while preserving quoted string and template literals. */
 function stripComments(code: string): string {
-	return code.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:\\])\/\/[^\n]*/g, "$1");
+	let out = "";
+	let i = 0;
+	const n = code.length;
+	const templateBraceDepths: number[] = [];
+
+	const consumeTemplateBody = (): void => {
+		while (i < n) {
+			const ch = code[i];
+			if (ch === "\\") {
+				out += code.slice(i, i + 2);
+				i += 2;
+				continue;
+			}
+			if (ch === "`") {
+				out += "`";
+				i += 1;
+				return;
+			}
+			if (ch === "$" && code[i + 1] === "{") {
+				out += "${";
+				i += 2;
+				templateBraceDepths.push(0);
+				return;
+			}
+			out += ch ?? "";
+			i += 1;
+		}
+	};
+
+	while (i < n) {
+		const ch = code[i];
+		const next = code[i + 1];
+		if (ch === "'" || ch === '"') {
+			const quote = ch;
+			out += quote;
+			i += 1;
+			while (i < n) {
+				const c = code[i];
+				if (c === "\\") {
+					out += code.slice(i, i + 2);
+					i += 2;
+					continue;
+				}
+				out += c ?? "";
+				i += 1;
+				if (c === quote || c === "\n") break;
+			}
+			continue;
+		}
+		if (ch === "`") {
+			out += "`";
+			i += 1;
+			consumeTemplateBody();
+			continue;
+		}
+		if (ch === "/" && next === "/") {
+			i += 2;
+			while (i < n && code[i] !== "\n") i += 1;
+			continue;
+		}
+		if (ch === "/" && next === "*") {
+			i += 2;
+			out += " ";
+			while (i < n && !(code[i] === "*" && code[i + 1] === "/")) {
+				if (code[i] === "\n") out += "\n";
+				i += 1;
+			}
+			if (i < n) i += 2;
+			continue;
+		}
+		if (templateBraceDepths.length > 0) {
+			if (ch === "{") {
+				const top = templateBraceDepths[templateBraceDepths.length - 1];
+				if (top !== undefined) templateBraceDepths[templateBraceDepths.length - 1] = top + 1;
+			} else if (ch === "}") {
+				const top = templateBraceDepths[templateBraceDepths.length - 1];
+				if (top === 0) {
+					templateBraceDepths.pop();
+					out += "}";
+					i += 1;
+					consumeTemplateBody();
+					continue;
+				}
+				if (top !== undefined) templateBraceDepths[templateBraceDepths.length - 1] = top - 1;
+			}
+		}
+		out += ch ?? "";
+		i += 1;
+	}
+	return out;
 }
 
 function collectMatches(code: string, pattern: RegExp, target: Set<string>): void {
@@ -125,7 +214,7 @@ export function validatePluginSource(source: string, fileLabel: string): Omit<Pl
 	}
 
 	// Reject direct dangerous Node module imports and requires
-	for (const match of clean.matchAll(/\bfrom\s*["']([^"']+)["']/g)) {
+	for (const match of clean.matchAll(/\b(?:from|import)\s*["']([^"']+)["']/g)) {
 		const spec = match[1];
 		if (spec && FORBIDDEN_MODULE_SET.has(spec)) {
 			issues.push({
@@ -188,11 +277,13 @@ export function validatePluginSource(source: string, fileLabel: string): Omit<Pl
 	};
 }
 
-function walkCodeFiles(rootDir: string): string[] {
+function walkPluginFiles(rootDir: string): { files: string[]; symlinks: string[] } {
 	const files: string[] = [];
+	const symlinks: string[] = [];
 	const stack = [rootDir];
 	while (stack.length > 0) {
-		const dir = stack.pop()!;
+		const dir = stack.pop();
+		if (dir === undefined) break;
 		let entries: fs.Dirent[];
 		try {
 			entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -202,7 +293,10 @@ function walkCodeFiles(rootDir: string): string[] {
 		for (const entry of entries) {
 			if (entry.name === "node_modules" || entry.name === ".git") continue;
 			const full = path.join(dir, entry.name);
-			if (entry.isSymbolicLink()) continue;
+			if (entry.isSymbolicLink()) {
+				symlinks.push(full);
+				continue;
+			}
 			if (entry.isDirectory()) {
 				stack.push(full);
 			} else if (entry.isFile() && CODE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
@@ -210,16 +304,24 @@ function walkCodeFiles(rootDir: string): string[] {
 			}
 		}
 	}
-	return files.sort();
+	return { files: files.sort(), symlinks: symlinks.sort() };
 }
 
 export function validatePluginDirectory(pluginDir: string): PluginValidationReport {
-	const files = walkCodeFiles(pluginDir);
+	const { files, symlinks } = walkPluginFiles(pluginDir);
 	const hooks = new Set<string>();
 	const tools = new Set<string>();
 	const commands = new Set<string>();
 	const calls = new Set<string>();
 	const issues: PluginValidationIssue[] = [];
+
+	for (const sym of symlinks) {
+		issues.push({
+			file: path.relative(pluginDir, sym),
+			rule: "no-symlinks",
+			message: "Symlinks are forbidden inside plugin directories",
+		});
+	}
 
 	for (const file of files) {
 		const rel = path.relative(pluginDir, file);

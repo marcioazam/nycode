@@ -9,7 +9,6 @@ export interface CommandConfig {
 	env?: Record<string, string>;
 	config?: string;
 	timeoutMs?: number;
-	diagnosticExitCodes?: number[];
 }
 
 export interface MatchableConfig {
@@ -74,18 +73,6 @@ export interface ResolvedCommand {
 	timeoutMs?: number;
 	configPath?: string;
 	placeholders: PathPlaceholders;
-}
-
-export interface CommandRunResult {
-	id: string;
-	bin: string;
-	args: string[];
-	cwd: string;
-	stdout: string;
-	stderr: string;
-	code: number;
-	killed: boolean;
-	durationMs: number;
 }
 
 export interface StoredDiagnostics {

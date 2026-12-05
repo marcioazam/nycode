@@ -1,0 +1,11 @@
+packages/coding-agent/src/cli/args.ts	packages/coding-agent/src/cli/args/args.ts
+packages/coding-agent/src/cli/auth-check.ts	packages/coding-agent/src/cli/auth/auth-check.ts
+packages/coding-agent/src/cli/auth-command.ts	packages/coding-agent/src/cli/auth/auth-command.ts
+packages/coding-agent/src/cli/auth-login.ts	packages/coding-agent/src/cli/auth/auth-login.ts
+packages/coding-agent/src/cli/auth-logout.ts	packages/coding-agent/src/cli/auth/auth-logout.ts
+packages/coding-agent/src/cli/auth-terminal.ts	packages/coding-agent/src/cli/auth/auth-terminal.ts
+packages/coding-agent/src/cli/credential-print.ts	packages/coding-agent/src/cli/auth/credential-print.ts
+packages/coding-agent/src/cli/startup-ui.ts	packages/coding-agent/src/cli/startup-tui/startup-ui.ts
+packages/coding-agent/src/cli/session-picker.ts	packages/coding-agent/src/cli/startup-tui/session-picker.ts
+packages/coding-agent/src/cli/config-selector.ts	packages/coding-agent/src/cli/startup-tui/config-selector.ts
+packages/coding-agent/src/cli/project-trust.ts	packages/coding-agent/src/cli/startup-tui/project-trust.ts

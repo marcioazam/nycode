@@ -1,7 +1,7 @@
 // Tests of nodeCompression: raw deflate and the bounded inflate with its tagged outcomes, a limit of 0 included.
 
 import { describe, expect, it } from "vitest";
-import type { Inflated } from "../../src/link/part.ts";
+import type { Inflated } from "../../src/link/protocol/part.ts";
 import { nodeCompression } from "../../src/node/compression.ts";
 
 const UTF8 = new TextEncoder();

@@ -11,12 +11,14 @@ import { arr, int, keyed, local, method, obj, str } from "../../src/contracts/in
 import { defineDocument } from "../../src/documents/index.ts";
 import { HostDataGate } from "../../src/host/host-data.ts";
 import { createHost, defineFacet, type FacetHost, type Host, type Reference } from "../../src/host/index.ts";
-import type { ArchivePart } from "../../src/store/archive.ts";
+import type { ArchivePart } from "../../src/store/archive/archive.ts";
 import { eq, host, query } from "../../src/store/index.ts";
 import type { ChordStore } from "../../src/store/store.ts";
-import { defineTable } from "../../src/store/table.ts";
-import { evolveTable } from "../../src/store/table-evolve.ts";
-import { delivered, framesOf, holdNextCommit, loaded, memoryStore, rejection, Session } from "../support.ts";
+import { defineTable } from "../../src/store/tables/table.ts";
+import { evolveTable } from "../../src/store/tables/table-evolve.ts";
+import { loaded, Session } from "../support/hosts.ts";
+import { delivered, framesOf, rejection } from "../support/observation.ts";
+import { holdNextCommit, memoryStore } from "../support/stores.ts";
 
 const Meta = defineDocument("meta", {
 	schema: obj({ title: str() }),
@@ -357,6 +359,23 @@ describe("lifecycle", () => {
 			errors.map((error) => [error.kind, error.kind === "object_failed" ? error.object : undefined]),
 		).toContainEqual(["object_failed", "test.board"]);
 		expect(await ledger.count("S1", context)).toBe(1);
+		await h.close(context);
+	});
+
+	it("a closed host refuses every host data call: the store it shared now serves another host, left as it was", async () => {
+		const store = await memoryStore();
+		const first = await board(store);
+		await first.host.close(context);
+		const { host: h, board: live } = await board(store);
+		await live.write({ id: "S1", title: "one", labels: ["a"] }, context);
+		const before = store.lastSeq;
+		const closed = { code: "released", reason: "closed", message: "the host is closed" };
+		expect(await rejection(first.host.deleteHostData(S1, context))).toMatchObject(closed);
+		expect(() => first.host.exportHostData(S1, context)).toThrow("the host is closed");
+		expect(await rejection(first.host.importHostData([], context))).toMatchObject(closed);
+		expect(store.lastSeq).toBe(before);
+		expect(live.meta.value).toEqual({ title: "one" });
+		expect(await live.title("S1", context)).toBe("one");
 		await h.close(context);
 	});
 

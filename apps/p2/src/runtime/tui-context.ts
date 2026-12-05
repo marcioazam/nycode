@@ -25,7 +25,7 @@ export interface TuiKeys {
 	getKeys(id: string): KeyId[];
 }
 
-/** Copy of coding-agent components/keybinding-hints.ts over the instance keymap and theme. */
+/** Copy of coding-agent components/widgets/keybinding-hints.ts over the instance keymap and theme. */
 export interface TuiHints {
 	/** "ctrl+o" style key text of a binding ("" when unbound). */
 	keyText(id: string): string;

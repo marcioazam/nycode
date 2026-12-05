@@ -21,8 +21,8 @@
  */
 import { getAgentDir } from "../../config.ts";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { SettingsManager } from "../../core/settings-manager.ts";
-import { resolveNycodeSettings } from "../../core/settings-nycode.ts";
+import { SettingsManager } from "../../core/settings/settings-manager.ts";
+import { resolveNycodeSettings } from "../../core/settings/settings-nycode.ts";
 import { wrapSystemReminder } from "../_shared/util/system-reminder.ts";
 import { isOpen } from "./status.ts";
 

@@ -2,7 +2,7 @@
 // refresh over the Devin API with `devin models list` as fallback. Ported from an MIT-licensed Devin provider extension, see ./LICENSE.
 import type { OAuthCredentials, OAuthLoginCallbacks } from "@nycode/ai";
 import type { ExtensionAPI, ProviderChatModelConfig } from "../../core/extensions/types.ts";
-import { isOfflineModeEnabled } from "../../core/package-manager.ts";
+import { isOfflineModeEnabled } from "../../management-http/offline-mode.ts";
 import { resolveApiHost } from "./auth/host.ts";
 import { runLogin } from "./auth/login/flow.ts";
 import { writeSessionState } from "./auth/login/session.ts";

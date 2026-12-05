@@ -1,0 +1,22 @@
+# L01A batch session: packages/coding-agent/src/core layout (move only)
+packages/coding-agent/src/core/agent-session.ts	packages/coding-agent/src/core/agent-session/agent-session.ts
+packages/coding-agent/src/core/agent-session-runtime.ts	packages/coding-agent/src/core/agent-session/agent-session-runtime.ts
+packages/coding-agent/src/core/agent-session-services.ts	packages/coding-agent/src/core/agent-session/agent-session-services.ts
+packages/coding-agent/src/core/sdk.ts	packages/coding-agent/src/core/agent-session/sdk.ts
+packages/coding-agent/src/core/session-wiring/hide-denied-tools.ts	packages/coding-agent/src/core/agent-session/hide-denied-tools.ts
+packages/coding-agent/src/core/turn-guards.ts	packages/coding-agent/src/core/agent-session/turn/turn-guards.ts
+packages/coding-agent/src/core/nested-tool-calls.ts	packages/coding-agent/src/core/agent-session/turn/nested-tool-calls.ts
+packages/coding-agent/src/core/ephemeral-turn.ts	packages/coding-agent/src/core/agent-session/turn/ephemeral-turn.ts
+packages/coding-agent/src/core/model-fallback.ts	packages/coding-agent/src/core/agent-session/turn/model-fallback.ts
+packages/coding-agent/src/core/session-manager.ts	packages/coding-agent/src/core/session/session-manager.ts
+packages/coding-agent/src/core/session-export.ts	packages/coding-agent/src/core/session/session-export.ts
+packages/coding-agent/src/core/session-search.ts	packages/coding-agent/src/core/session/session-search.ts
+packages/coding-agent/src/core/session-cwd.ts	packages/coding-agent/src/core/session/session-cwd.ts
+packages/coding-agent/src/core/messages.ts	packages/coding-agent/src/core/session/messages.ts
+packages/coding-agent/src/core/usage-totals.ts	packages/coding-agent/src/core/session/usage-totals.ts
+packages/coding-agent/src/core/session-store/conformance.ts	packages/coding-agent/src/core/session/store/conformance.ts
+packages/coding-agent/src/core/session-store/file-store.ts	packages/coding-agent/src/core/session/store/file-store.ts
+packages/coding-agent/src/core/session-store/memory-store.ts	packages/coding-agent/src/core/session/store/memory-store.ts
+packages/coding-agent/src/core/session-store/mirror-batcher.ts	packages/coding-agent/src/core/session/store/mirror-batcher.ts
+packages/coding-agent/src/core/session-store/summary.ts	packages/coding-agent/src/core/session/store/summary.ts
+packages/coding-agent/src/core/session-store/types.ts	packages/coding-agent/src/core/session/store/types.ts

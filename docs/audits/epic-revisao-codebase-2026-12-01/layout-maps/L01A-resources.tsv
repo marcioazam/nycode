@@ -1,0 +1,22 @@
+# L01A batch resources: packages/coding-agent/src/core layout (move only)
+packages/coding-agent/src/core/resource-loader.ts	packages/coding-agent/src/core/resources/resource-loader.ts
+packages/coding-agent/src/core/package-manager.ts	packages/coding-agent/src/core/resources/package-manager.ts
+packages/coding-agent/src/core/source-info.ts	packages/coding-agent/src/core/resources/source-info.ts
+packages/coding-agent/src/core/nycode-manifest.ts	packages/coding-agent/src/core/resources/nycode-manifest.ts
+packages/coding-agent/src/core/diagnostics.ts	packages/coding-agent/src/core/resources/resource-diagnostics.ts
+packages/coding-agent/src/core/builtin-resources.ts	packages/coding-agent/src/core/resources/builtin-resources.ts
+packages/coding-agent/src/core/slash-commands.ts	packages/coding-agent/src/core/resources/slash-commands.ts
+packages/coding-agent/src/core/system-prompt.ts	packages/coding-agent/src/core/prompts/system-prompt.ts
+packages/coding-agent/src/core/builtin-instructions.ts	packages/coding-agent/src/core/prompts/builtin-instructions.ts
+packages/coding-agent/src/core/skills.ts	packages/coding-agent/src/core/prompts/skills.ts
+packages/coding-agent/src/core/prompt-templates.ts	packages/coding-agent/src/core/prompts/prompt-templates.ts
+packages/coding-agent/src/core/settings-manager.ts	packages/coding-agent/src/core/settings/settings-manager.ts
+packages/coding-agent/src/core/settings-schema.ts	packages/coding-agent/src/core/settings/settings-schema.ts
+packages/coding-agent/src/core/settings-nycode.ts	packages/coding-agent/src/core/settings/settings-nycode.ts
+packages/coding-agent/src/core/settings-nycode-schema.ts	packages/coding-agent/src/core/settings/settings-nycode-schema.ts
+packages/coding-agent/src/core/settings-defaults.ts	packages/coding-agent/src/core/settings/settings-defaults.ts
+packages/coding-agent/src/core/settings-diagnostics.ts	packages/coding-agent/src/core/settings/settings-diagnostics.ts
+packages/coding-agent/src/core/telemetry.ts	packages/coding-agent/src/core/settings/install-telemetry.ts
+packages/coding-agent/src/core/keybindings.ts	packages/coding-agent/src/core/keybindings/keybindings.ts
+packages/coding-agent/src/core/keybindings-schema.ts	packages/coding-agent/src/core/keybindings/keybindings-schema.ts
+packages/coding-agent/src/core/key-id-schema.ts	packages/coding-agent/src/core/keybindings/key-id-schema.ts

@@ -17,6 +17,7 @@
 		"@nycode/coding-agent": "2.0.3",
 		"@types/node": "22.20.7",
 		"@vitest-evals/core": "0.15.0",
+		"fast-check": "4.11.0",
 		"typebox": "1.4.7",
 		"vitest": "4.1.12",
 		"vitest-evals": "0.15.0"

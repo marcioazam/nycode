@@ -6,8 +6,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { CONFIG_DIR_NAME, getBuiltinAgentsDir } from "../../../config.ts";
-import { builtinResourceDir, resolveResourcesMarker } from "../../../core/builtin-resources.ts";
-import { stripFrontmatter } from "../../../utils/frontmatter.ts";
+import { builtinResourceDir, resolveResourcesMarker } from "../../../core/resources/builtin-resources.ts";
+import { sanitizeInline } from "../../../core/tools/renderers/format.ts";
+import { stripFrontmatter } from "../../../text/frontmatter.ts";
+import { escapeXmlAttr } from "../../../text/xml-escape.ts";
 // The same mapping a command's `allowed-tools` gets: an agent's `tools:` is the same
 // Claude field, and `--tools` is an exact-name allowlist, so a name Nycode has no tool for
 // is not merely ignored, it narrows the child's registry.
@@ -18,7 +20,7 @@ import { ancestorDirs, findNearestDir } from "../../_shared/project/project-root
 import { sharedSlot } from "../../_shared/seams/shared-slot.ts";
 import { userConfigDir } from "../../_shared/settings/config-dir.ts";
 import { installedPlugins, pluginComponentPath } from "../../_shared/settings/plugins.ts";
-import { errorMessage } from "../../_shared/util/values.ts";
+import { errorMessage, isRecord } from "../../_shared/util/values.ts";
 
 /**
  * `tools:` may be a comma-separated string (the Claude Code format) or a YAML block
@@ -52,14 +54,15 @@ function parseToolsField(raw: unknown, granting: boolean): string[] | undefined 
  * loads a fresh module instance for every session and /reload. */
 const warnedSlot = sharedSlot<Set<string>>("subagent.agent-warnings");
 function warnOnce(message: string): void {
+	const safe = sanitizeInline(message);
 	let warned = warnedSlot.get();
 	if (!warned) {
 		warned = new Set();
 		warnedSlot.set(warned);
 	}
-	if (warned.has(message)) return;
-	warned.add(message);
-	console.warn(message);
+	if (warned.has(safe)) return;
+	warned.add(safe);
+	console.warn(safe);
 }
 
 /**
@@ -110,14 +113,13 @@ function parseEffortField(raw: unknown): string | undefined {
  * learning, separate from the parent conversation's auto memory. */
 export type AgentMemoryScope = "user" | "project" | "local";
 
-const MEMORY_SCOPES: ReadonlySet<string> = new Set(["user", "project", "local"]);
-
 /** Anything other than the three scopes is ignored, so the agent still runs, just
  * without memory; a typo in an optional enhancement should not drop the agent. */
 function parseMemoryField(raw: unknown): AgentMemoryScope | undefined {
 	if (typeof raw !== "string") return undefined;
 	const scope = raw.trim().toLowerCase();
-	return MEMORY_SCOPES.has(scope) ? (scope as AgentMemoryScope) : undefined;
+	if (scope === "user" || scope === "project" || scope === "local") return scope;
+	return undefined;
 }
 
 /** Claude's `skills` frontmatter: a comma string or YAML list of skill names. */
@@ -129,23 +131,36 @@ function parseSkillsField(raw: unknown): string[] | undefined {
 	return cleaned.length > 0 ? cleaned : undefined;
 }
 
+/** The skill roots a child's `skills:` preload searches: the claude-skills roots plus the
+ * project `.nycode/skills` ancestors, nearest first, ahead of the base list — project skills
+ * are the most specific scope, and Nycode's own loader already gives `.nycode/skills`
+ * precedence over the claude bridge in the parent session (shadowingSkillPaths). The trust
+ * gate is the one the project `.claude/skills` entries of the base list carry: untrusted,
+ * the repository contributes nothing. */
+export function subagentSkillRoots(cwd: string, claudeRoots: string[], trusted: boolean): string[] {
+	if (!trusted) return claudeRoots;
+	return [...ancestorDirs(cwd, path.join(CONFIG_DIR_NAME, "skills")), ...claudeRoots];
+}
+
 /** Inline the named skills into an agent's prompt. Claude preloads a subagent's
  * `skills` at startup rather than letting it discover them, and a child Nycode process
  * does not inherit the parent's skill discovery, so the bodies travel in the prompt.
  * A name that resolves to nothing is reported rather than dropped: a silently missing
  * instruction is worse than a visible gap. */
 const MAX_PRELOADED_SKILLS = 32;
+const SKILL_TAG_RE = /<(\/?skill\b)/gi;
 
 export function withPreloadedSkills(prompt: string, skills: string[] | undefined, skillDirs: string[]): string {
 	if (!skills || skills.length === 0) return prompt;
 	const sections: string[] = [];
 	const capped = skills.slice(0, MAX_PRELOADED_SKILLS);
 	for (const name of capped) {
+		const safeName = escapeXmlAttr(sanitizeInline(name));
 		const body = readSkillBody(name, skillDirs);
 		sections.push(
 			body === undefined
-				? `<skill name="${name}">(skill not found)</skill>`
-				: `<skill name="${name}">\n${body.trim()}\n</skill>`,
+				? `<skill name="${safeName}">(skill not found)</skill>`
+				: `<skill name="${safeName}">\n${body.trim().replace(SKILL_TAG_RE, "&lt;$1")}\n</skill>`,
 		);
 	}
 	return `${prompt}\n\n## Preloaded skills\n\n${sections.join("\n\n")}`;
@@ -163,7 +178,9 @@ function readConfined(candidate: string, root: string): string | undefined {
 	try {
 		const real = fs.realpathSync(candidate);
 		if (real !== root && !real.startsWith(root + path.sep)) return undefined;
-		const raw = fs.readFileSync(real, "utf-8");
+		const read = readBoundedRegularFile(real, MAX_AGENT_FILE_BYTES);
+		if (read.kind !== "ok") return undefined;
+		const raw = read.content;
 		try {
 			const parsed = parseClaudeFrontmatter<Record<string, unknown>>(raw);
 			if (parsed.frontmatter["disable-model-invocation"] === true) return undefined;
@@ -216,7 +233,11 @@ function agentName(frontmatter: Record<string, unknown>, filePath: string, plugi
 
 /** The text after a frontmatter block Nycode's parser rejected, so stripFrontmatter throws too. */
 function bodyAfterFrontmatter(content: string): string {
-	return content.slice(content.indexOf("\n---", 3) + 4).trim();
+	const normalized = content.replace(/\r\n/g, "\n");
+	if (!normalized.startsWith("---\n")) return normalized.trim();
+	const close = normalized.indexOf("\n---", 3);
+	if (close === -1) return "";
+	return normalized.slice(close + 4).trim();
 }
 
 /**
@@ -283,13 +304,17 @@ function parseAgentFile(
 		return null;
 	}
 	const disallowedTools = parseToolsField(frontmatter.disallowedTools, false);
-	if (disallowedTools === null) return null;
+	if (disallowedTools === null) {
+		warnOnce(`nycode-subagent: ignoring agent ${filePath}: its disallowedTools: field could not be parsed`);
+		return null;
+	}
 	const isolation = parseIsolationField(frontmatter.isolation);
 	if (isolation === null) {
 		// isolation is a declared safety boundary: an unrecognized value must reject
 		// the definition rather than run the agent against the real checkout.
 		warnOnce(
-			`nycode-subagent: ignoring agent ${filePath}: isolation value ${JSON.stringify(frontmatter.isolation)} is not supported (only "worktree" is)`,
+			// Sanitized before JSON quoting: JSON escapes would otherwise carry an OSC payload into the text.
+			`nycode-subagent: ignoring agent ${filePath}: isolation value ${JSON.stringify(sanitizeInline(String(frontmatter.isolation)))} is not supported (only "worktree" is)`,
 		);
 		return null;
 	}
@@ -301,28 +326,33 @@ function parseAgentFile(
 		);
 		return null;
 	}
+	const resolvedTools = tools ?? (frontmatter.permissionMode === "plan" ? [...READ_ONLY_TOOLS] : undefined);
+	const model = parseModelField(frontmatter.model);
+	const effort = parseEffortField(frontmatter.effort);
+	const modelAlias = parseModelAlias(frontmatter.model);
+	const skills = parseSkillsField(frontmatter.skills);
+	const memory = parseMemoryField(frontmatter.memory);
+	const maxTurns = parseMaxTurns(frontmatter.maxTurns);
+	const hooks = isRecord(frontmatter.hooks) ? frontmatter.hooks : undefined;
 	return {
 		name,
 		description,
-		tools: tools ?? (frontmatter.permissionMode === "plan" ? [...READ_ONLY_TOOLS] : undefined),
-		disallowedTools,
-		model: parseModelField(frontmatter.model),
-		effort: parseEffortField(frontmatter.effort),
-		modelAlias: parseModelAlias(frontmatter.model),
-		skills: parseSkillsField(frontmatter.skills),
+		...(resolvedTools !== undefined ? { tools: resolvedTools } : {}),
+		...(disallowedTools !== undefined ? { disallowedTools } : {}),
+		...(model !== undefined ? { model } : {}),
+		...(effort !== undefined ? { effort } : {}),
+		...(modelAlias !== undefined ? { modelAlias } : {}),
+		...(skills !== undefined ? { skills } : {}),
 		...parseAgentsField(frontmatter.agents),
-		memory: parseMemoryField(frontmatter.memory),
-		maxTurns: parseMaxTurns(frontmatter.maxTurns),
-		summarizeOnMaxTurns: frontmatter.summarizeOnMaxTurns === true ? true : undefined,
-		permissions,
-		isolation,
-		hooks:
-			frontmatter.hooks !== null && typeof frontmatter.hooks === "object" && !Array.isArray(frontmatter.hooks)
-				? (frontmatter.hooks as Record<string, unknown>)
-				: undefined,
-		background: frontmatter.background === true ? true : undefined,
-		omitClaudeMd: frontmatter.omitClaudeMd === true ? true : undefined,
-		override: frontmatter.override === true ? true : undefined,
+		...(memory !== undefined ? { memory } : {}),
+		...(maxTurns !== undefined ? { maxTurns } : {}),
+		...(frontmatter.summarizeOnMaxTurns === true ? { summarizeOnMaxTurns: true as const } : {}),
+		...(permissions !== undefined ? { permissions } : {}),
+		...(isolation !== undefined ? { isolation } : {}),
+		...(hooks !== undefined ? { hooks } : {}),
+		...(frontmatter.background === true ? { background: true } : {}),
+		...(frontmatter.omitClaudeMd === true ? { omitClaudeMd: true } : {}),
+		...(frontmatter.override === true ? { override: true } : {}),
 		systemPrompt: body,
 		source,
 		filePath,
@@ -403,27 +433,35 @@ function parseMaxTurns(raw: unknown): number | undefined {
 	return typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? raw : undefined;
 }
 
-const PERMISSION_MODES: readonly string[] = ["default", "dontAsk", "plan"];
 const PERMISSION_RULE_LISTS = ["allow", "ask", "deny"] as const;
+const ALLOWED_PERMISSION_KEYS = new Set<string>([...PERMISSION_RULE_LISTS, "mode"]);
 
 /** Nycode's `permissions:` frontmatter: rule lists and a mode for this agent's child (env NYCODE_AGENT_PERMISSIONS).
- * Absent or empty is undefined; a malformed value is null so the caller rejects the definition. */
+ * Absent or empty is undefined; unknown keys or malformed values return null so the caller rejects the definition
+ * rather than silently running less restricted. */
 function parsePermissionsField(raw: unknown): AgentPermissions | undefined | null {
 	if (raw === undefined) return undefined;
-	if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
-	const fields = raw as Record<string, unknown>;
+	if (!isRecord(raw)) return null;
+	for (const key of Object.keys(raw)) {
+		if (!ALLOWED_PERMISSION_KEYS.has(key)) return null;
+	}
 	const permissions: AgentPermissions = {};
 	for (const key of PERMISSION_RULE_LISTS) {
-		const list = fields[key];
+		const list = raw[key];
 		if (list === undefined) continue;
-		if (!Array.isArray(list) || list.some((rule) => typeof rule !== "string")) return null;
-		const rules = (list as string[]).map((rule) => rule.trim()).filter(Boolean);
+		if (!Array.isArray(list)) return null;
+		const rules: string[] = [];
+		for (const rule of list) {
+			if (typeof rule !== "string") return null;
+			const trimmed = rule.trim();
+			if (trimmed) rules.push(trimmed);
+		}
 		if (rules.length > 0) permissions[key] = rules;
 	}
-	const mode = fields.mode;
+	const mode = raw.mode;
 	if (mode !== undefined) {
-		if (typeof mode !== "string" || !PERMISSION_MODES.includes(mode)) return null;
-		permissions.mode = mode as AgentPermissions["mode"];
+		if (mode !== "default" && mode !== "dontAsk" && mode !== "plan") return null;
+		permissions.mode = mode;
 	}
 	return Object.keys(permissions).length > 0 ? permissions : undefined;
 }
@@ -484,6 +522,45 @@ export interface AgentDiscoveryResult {
  * synchronous reads from oversized files or virtual/procfs files whose stat size is 0. */
 export const MAX_AGENT_FILE_BYTES = 256 * 1024;
 
+export type BoundedReadResult =
+	| { kind: "ok"; content: string }
+	| { kind: "not-file" }
+	| { kind: "too-large" }
+	| { kind: "io" };
+
+/** Read a regular file non-blockingly up to `maxBytes`. Rejects special files (FIFOs, /dev/zero)
+ * and oversized or procfs-like streams before buffering the whole file in memory. */
+export function readBoundedRegularFile(realPath: string, maxBytes: number): BoundedReadResult {
+	let stat: fs.Stats;
+	try {
+		stat = fs.statSync(realPath);
+	} catch {
+		return { kind: "io" };
+	}
+	if (!stat.isFile()) return { kind: "not-file" };
+	if (stat.size > maxBytes) return { kind: "too-large" };
+	let fd: number | undefined;
+	try {
+		fd = fs.openSync(realPath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+		const fdStat = fs.fstatSync(fd);
+		if (!fdStat.isFile()) return { kind: "not-file" };
+		if (fdStat.size > maxBytes) return { kind: "too-large" };
+		const buf = Buffer.allocUnsafe(maxBytes + 1);
+		let total = 0;
+		while (total <= maxBytes) {
+			const n = fs.readSync(fd, buf, total, buf.length - total, null);
+			if (n === 0) break;
+			total += n;
+		}
+		if (total > maxBytes) return { kind: "too-large" };
+		return { kind: "ok", content: buf.subarray(0, total).toString("utf-8") };
+	} catch {
+		return { kind: "io" };
+	} finally {
+		if (fd !== undefined) fs.closeSync(fd);
+	}
+}
+
 /** Read an agent markdown file safely: resolve symlinks, confine project-scoped symlinks
  * to the project agents directory (user/builtin/plugin agents may still symlink regular
  * files from dotfiles), require a regular file so special files like /dev/zero or FIFOs
@@ -501,45 +578,20 @@ function readAgentMarkdown(filePath: string, confinedRoot: string | undefined): 
 		);
 		return undefined;
 	}
-	let stat: fs.Stats;
-	try {
-		stat = fs.statSync(realPath);
-	} catch {
-		return undefined;
-	}
-	if (!stat.isFile()) {
-		warnOnce(`nycode-subagent: ignoring agent ${filePath}: not a regular file`);
-		return undefined;
-	}
-	if (stat.size > MAX_AGENT_FILE_BYTES) {
-		warnOnce(
-			`nycode-subagent: ignoring agent ${filePath}: exceeds the ${MAX_AGENT_FILE_BYTES}-byte agent file limit`,
-		);
-		return undefined;
-	}
-	let fd: number | undefined;
-	try {
-		fd = fs.openSync(realPath, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
-		const fdStat = fs.fstatSync(fd);
-		if (!fdStat.isFile() || fdStat.size > MAX_AGENT_FILE_BYTES) return undefined;
-		const buf = Buffer.allocUnsafe(MAX_AGENT_FILE_BYTES + 1);
-		let total = 0;
-		while (total <= MAX_AGENT_FILE_BYTES) {
-			const n = fs.readSync(fd, buf, total, buf.length - total, null);
-			if (n === 0) break;
-			total += n;
-		}
-		if (total > MAX_AGENT_FILE_BYTES) {
+	const read = readBoundedRegularFile(realPath, MAX_AGENT_FILE_BYTES);
+	switch (read.kind) {
+		case "ok":
+			return read.content;
+		case "not-file":
+			warnOnce(`nycode-subagent: ignoring agent ${filePath}: not a regular file`);
+			return undefined;
+		case "too-large":
 			warnOnce(
 				`nycode-subagent: ignoring agent ${filePath}: exceeds the ${MAX_AGENT_FILE_BYTES}-byte agent file limit`,
 			);
 			return undefined;
-		}
-		return buf.subarray(0, total).toString("utf-8");
-	} catch {
-		return undefined;
-	} finally {
-		if (fd !== undefined) fs.closeSync(fd);
+		case "io":
+			return undefined;
 	}
 }
 

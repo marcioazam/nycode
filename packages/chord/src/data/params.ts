@@ -1,7 +1,7 @@
 // Params and identity: the checked params of a get, their key, and the in-process identity of an object.
 
 import type { Context } from "../context/index.ts";
-import { type Contract, contractData, type ParamsOf, type ShapeOf } from "../contracts/contract.ts";
+import { type Contract, contractData, type ParamsOf, type ShapeOf } from "../contracts/contract/contract.ts";
 import { type Address, addressKey } from "../contracts/host-kind.ts";
 import { joinKey, type ParamsData } from "../contracts/params.ts";
 import { check, validatorFor } from "./validator.ts";

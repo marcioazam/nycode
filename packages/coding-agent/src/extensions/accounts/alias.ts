@@ -16,7 +16,7 @@ import {
 	type ProviderId,
 	type TranscriptContext,
 } from "@nycode/ai";
-import { VIRTUAL_MODEL_API } from "../../core/virtual-models.ts";
+import { VIRTUAL_MODEL_API } from "../../core/models/virtual-models.ts";
 
 /** Provider tag given to the base account's assistant messages inside an alias request: another account's history. */
 export const OTHER_ACCOUNT = "@other-account";
@@ -106,18 +106,23 @@ export function aliasProvider(shape: Provider, aliasId: string, current: () => P
 	/** Re-emits the base stream with the messages tagged as this account: resume and context limits key on it. */
 	const relay = (inner: AssistantMessageEventStream): AssistantMessageEventStream => {
 		const out = createAssistantMessageEventStream();
-		const finish = () =>
-			inner.result().then((result) => {
+		void (async () => {
+			try {
+				for await (const event of inner) {
+					tagEvent(event);
+					out.push(event);
+				}
+			} catch {
+				// Fall through so finalization still resolves from inner.result() when available.
+			}
+			try {
+				const result = await inner.result();
 				tag(result);
 				out.end(result);
-			});
-		(async () => {
-			for await (const event of inner) {
-				tagEvent(event);
-				out.push(event);
+			} catch {
+				out.end();
 			}
-			await finish();
-		})().catch(() => finish());
+		})();
 		return out;
 	};
 
@@ -173,8 +178,8 @@ export function aliasProvider(shape: Provider, aliasId: string, current: () => P
 	if (shapeOAuth) {
 		auth.oauth = {
 			name: `${shapeOAuth.name} ${suffix}`,
-			isSubscription: shapeOAuth.isSubscription,
-			loginLabel: shapeOAuth.loginLabel,
+			...(shapeOAuth.isSubscription !== undefined ? { isSubscription: shapeOAuth.isSubscription } : {}),
+			...(shapeOAuth.loginLabel !== undefined ? { loginLabel: shapeOAuth.loginLabel } : {}),
 			login: (interaction, options) => baseOAuth().login(interaction, options),
 			refresh: (credential, signal) => baseOAuth().refresh(credential, signal),
 			toAuth: (credential) => baseOAuth().toAuth(credential),
@@ -184,8 +189,8 @@ export function aliasProvider(shape: Provider, aliasId: string, current: () => P
 	return {
 		id: aliasId,
 		name: `${shape.name} ${suffix}`,
-		baseUrl: shape.baseUrl,
-		headers: shape.headers,
+		...(shape.baseUrl !== undefined ? { baseUrl: shape.baseUrl } : {}),
+		...(shape.headers !== undefined ? { headers: shape.headers } : {}),
 		auth,
 		getModels: () => own(current().getModels()),
 		getAllModels: () => {
@@ -213,23 +218,38 @@ export function aliasProvider(shape: Provider, aliasId: string, current: () => P
 			: {}),
 		...(shape.fetchDeferred
 			? {
-					fetchDeferred: (model, handle, options) =>
-						relay(current().fetchDeferred!(toBase(model), handle, options)),
+					fetchDeferred: (model, handle, options) => {
+						const fn = current().fetchDeferred;
+						if (!fn) throw new Error(`multi-accounts: ${baseId} no longer supports fetchDeferred (${aliasId})`);
+						return relay(fn(toBase(model), handle, options));
+					},
 				}
 			: {}),
 		...(shape.cancelDeferred
 			? {
-					cancelDeferred: (model, handle, options) => current().cancelDeferred!(toBase(model), handle, options),
+					cancelDeferred: (model, handle, options) => {
+						const fn = current().cancelDeferred;
+						if (!fn) throw new Error(`multi-accounts: ${baseId} no longer supports cancelDeferred (${aliasId})`);
+						return fn(toBase(model), handle, options);
+					},
 				}
 			: {}),
 		...(shape.generateImages
 			? {
-					generateImages: (model, context, options) => current().generateImages!(toBase(model), context, options),
+					generateImages: (model, context, options) => {
+						const fn = current().generateImages;
+						if (!fn) throw new Error(`multi-accounts: ${baseId} no longer supports generateImages (${aliasId})`);
+						return fn(toBase(model), context, options);
+					},
 				}
 			: {}),
 		...(shape.classify
 			? {
-					classify: (model, context, options) => current().classify!(toBase(model), context, options),
+					classify: (model, context, options) => {
+						const fn = current().classify;
+						if (!fn) throw new Error(`multi-accounts: ${baseId} no longer supports classify (${aliasId})`);
+						return fn(toBase(model), context, options);
+					},
 				}
 			: {}),
 	};

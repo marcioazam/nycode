@@ -1,6 +1,6 @@
 # Names unset by nycode-test.sh and nycode-test.ps1 --no-env.
 # Union of the previous launcher list and every environment name in
-# packages/ai/src/env-api-keys.ts. scripts/nycode-no-env.test.mjs fails if
+# packages/ai/src/compat/env-api-keys.ts. scripts/dev/nycode-no-env.test.mjs fails if
 # that module names a variable missing here.
 AI_GATEWAY_API_KEY
 ANTHROPIC_API_KEY

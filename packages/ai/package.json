@@ -7,7 +7,7 @@
 	"types": "./dist/index.d.ts",
 	"sideEffects": [
 		"./dist/compat.js",
-		"./dist/images.js",
+		"./dist/images/images.js",
 		"./dist/providers/images/register-builtins.js"
 	],
 	"exports": {
@@ -16,8 +16,8 @@
 			"import": "./dist/index.js"
 		},
 		"./models": {
-			"types": "./dist/models.d.ts",
-			"import": "./dist/models.js"
+			"types": "./dist/models/models.d.ts",
+			"import": "./dist/models/models.js"
 		},
 		"./session-resources": {
 			"types": "./dist/session-resources.d.ts",
@@ -35,29 +35,701 @@
 			"types": "./dist/api/*.d.ts",
 			"import": "./dist/api/*.js"
 		},
+		"./api/anthropic-messages": {
+			"types": "./dist/api/anthropic/anthropic-messages.d.ts",
+			"import": "./dist/api/anthropic/anthropic-messages.js"
+		},
+		"./api/anthropic-messages.lazy": {
+			"types": "./dist/api/anthropic/anthropic-messages.lazy.d.ts",
+			"import": "./dist/api/anthropic/anthropic-messages.lazy.js"
+		},
+		"./api/azure-openai-config": {
+			"types": "./dist/api/azure/azure-openai-config.d.ts",
+			"import": "./dist/api/azure/azure-openai-config.js"
+		},
+		"./api/azure-openai-responses": {
+			"types": "./dist/api/azure/azure-openai-responses.d.ts",
+			"import": "./dist/api/azure/azure-openai-responses.js"
+		},
+		"./api/azure-openai-responses.lazy": {
+			"types": "./dist/api/azure/azure-openai-responses.lazy.d.ts",
+			"import": "./dist/api/azure/azure-openai-responses.lazy.js"
+		},
+		"./api/bedrock-converse-stream": {
+			"types": "./dist/api/bedrock/bedrock-converse-stream.d.ts",
+			"import": "./dist/api/bedrock/bedrock-converse-stream.js"
+		},
+		"./api/bedrock-converse-stream.lazy": {
+			"types": "./dist/api/bedrock/bedrock-converse-stream.lazy.d.ts",
+			"import": "./dist/api/bedrock/bedrock-converse-stream.lazy.js"
+		},
+		"./api/classifier-shared": {
+			"types": "./dist/api/classifiers/classifier-shared.d.ts",
+			"import": "./dist/api/classifiers/classifier-shared.js"
+		},
+		"./api/cloudflare": {
+			"types": "./dist/api/cloudflare/cloudflare.d.ts",
+			"import": "./dist/api/cloudflare/cloudflare.js"
+		},
+		"./api/cloudflare-ai-binding": {
+			"types": "./dist/api/cloudflare/cloudflare-ai-binding.d.ts",
+			"import": "./dist/api/cloudflare/cloudflare-ai-binding.js"
+		},
+		"./api/cloudflare-workers-ai-system-one": {
+			"types": "./dist/api/system-one/cloudflare-workers-ai-system-one.d.ts",
+			"import": "./dist/api/system-one/cloudflare-workers-ai-system-one.js"
+		},
+		"./api/cloudflare-workers-ai-system-one.lazy": {
+			"types": "./dist/api/system-one/cloudflare-workers-ai-system-one.lazy.d.ts",
+			"import": "./dist/api/system-one/cloudflare-workers-ai-system-one.lazy.js"
+		},
+		"./api/google-generative-ai": {
+			"types": "./dist/api/google/google-generative-ai.d.ts",
+			"import": "./dist/api/google/google-generative-ai.js"
+		},
+		"./api/google-generative-ai.lazy": {
+			"types": "./dist/api/google/google-generative-ai.lazy.d.ts",
+			"import": "./dist/api/google/google-generative-ai.lazy.js"
+		},
+		"./api/google-shared": {
+			"types": "./dist/api/google/google-shared.d.ts",
+			"import": "./dist/api/google/google-shared.js"
+		},
+		"./api/google-vertex": {
+			"types": "./dist/api/google/google-vertex.d.ts",
+			"import": "./dist/api/google/google-vertex.js"
+		},
+		"./api/google-vertex.lazy": {
+			"types": "./dist/api/google/google-vertex.lazy.d.ts",
+			"import": "./dist/api/google/google-vertex.lazy.js"
+		},
+		"./api/llama-cpp-classify": {
+			"types": "./dist/api/classifiers/llama-cpp-classify.d.ts",
+			"import": "./dist/api/classifiers/llama-cpp-classify.js"
+		},
+		"./api/llama-cpp-classify.lazy": {
+			"types": "./dist/api/classifiers/llama-cpp-classify.lazy.d.ts",
+			"import": "./dist/api/classifiers/llama-cpp-classify.lazy.js"
+		},
+		"./api/mistral-conversations": {
+			"types": "./dist/api/mistral/mistral-conversations.d.ts",
+			"import": "./dist/api/mistral/mistral-conversations.js"
+		},
+		"./api/mistral-conversations.lazy": {
+			"types": "./dist/api/mistral/mistral-conversations.lazy.d.ts",
+			"import": "./dist/api/mistral/mistral-conversations.lazy.js"
+		},
+		"./api/nycode-messages": {
+			"types": "./dist/api/nycode/nycode-messages.d.ts",
+			"import": "./dist/api/nycode/nycode-messages.js"
+		},
+		"./api/nycode-messages.lazy": {
+			"types": "./dist/api/nycode/nycode-messages.lazy.d.ts",
+			"import": "./dist/api/nycode/nycode-messages.lazy.js"
+		},
+		"./api/openai-codex-responses": {
+			"types": "./dist/api/openai-codex/openai-codex-responses.d.ts",
+			"import": "./dist/api/openai-codex/openai-codex-responses.js"
+		},
+		"./api/openai-codex-responses.lazy": {
+			"types": "./dist/api/openai-codex/openai-codex-responses.lazy.d.ts",
+			"import": "./dist/api/openai-codex/openai-codex-responses.lazy.js"
+		},
+		"./api/openai-completions": {
+			"types": "./dist/api/openai/openai-completions.d.ts",
+			"import": "./dist/api/openai/openai-completions.js"
+		},
+		"./api/openai-completions.lazy": {
+			"types": "./dist/api/openai/openai-completions.lazy.d.ts",
+			"import": "./dist/api/openai/openai-completions.lazy.js"
+		},
+		"./api/openai-decisions": {
+			"types": "./dist/api/classifiers/openai-decisions.d.ts",
+			"import": "./dist/api/classifiers/openai-decisions.js"
+		},
+		"./api/openai-decisions.lazy": {
+			"types": "./dist/api/classifiers/openai-decisions.lazy.d.ts",
+			"import": "./dist/api/classifiers/openai-decisions.lazy.js"
+		},
+		"./api/openai-prompt-cache": {
+			"types": "./dist/api/openai/openai-prompt-cache.d.ts",
+			"import": "./dist/api/openai/openai-prompt-cache.js"
+		},
+		"./api/openai-responses": {
+			"types": "./dist/api/openai/openai-responses.d.ts",
+			"import": "./dist/api/openai/openai-responses.js"
+		},
+		"./api/openai-responses-shared": {
+			"types": "./dist/api/openai/openai-responses-shared.d.ts",
+			"import": "./dist/api/openai/openai-responses-shared.js"
+		},
+		"./api/openai-responses.lazy": {
+			"types": "./dist/api/openai/openai-responses.lazy.d.ts",
+			"import": "./dist/api/openai/openai-responses.lazy.js"
+		},
+		"./api/openai-verbosity": {
+			"types": "./dist/api/openai/openai-verbosity.d.ts",
+			"import": "./dist/api/openai/openai-verbosity.js"
+		},
+		"./api/openrouter-images": {
+			"types": "./dist/api/images/openrouter-images.d.ts",
+			"import": "./dist/api/images/openrouter-images.js"
+		},
+		"./api/openrouter-images.lazy": {
+			"types": "./dist/api/images/openrouter-images.lazy.d.ts",
+			"import": "./dist/api/images/openrouter-images.lazy.js"
+		},
+		"./api/system-one-shared": {
+			"types": "./dist/api/system-one/system-one-shared.d.ts",
+			"import": "./dist/api/system-one/system-one-shared.js"
+		},
+		"./api/typesafe-system-one": {
+			"types": "./dist/api/system-one/typesafe-system-one.d.ts",
+			"import": "./dist/api/system-one/typesafe-system-one.js"
+		},
+		"./api/typesafe-system-one.lazy": {
+			"types": "./dist/api/system-one/typesafe-system-one.lazy.d.ts",
+			"import": "./dist/api/system-one/typesafe-system-one.lazy.js"
+		},
 		"./utils/*": {
 			"types": "./dist/utils/*.d.ts",
 			"import": "./dist/utils/*.js"
+		},
+		"./utils/abort": {
+			"types": "./dist/utils/abort/abort.d.ts",
+			"import": "./dist/utils/abort/abort.js"
+		},
+		"./utils/abort-signals": {
+			"types": "./dist/utils/abort/abort-signals.d.ts",
+			"import": "./dist/utils/abort/abort-signals.js"
+		},
+		"./utils/diagnostics": {
+			"types": "./dist/utils/errors/diagnostics.d.ts",
+			"import": "./dist/utils/errors/diagnostics.js"
+		},
+		"./utils/error-body": {
+			"types": "./dist/utils/errors/error-body.d.ts",
+			"import": "./dist/utils/errors/error-body.js"
+		},
+		"./utils/estimate": {
+			"types": "./dist/utils/usage/estimate.d.ts",
+			"import": "./dist/utils/usage/estimate.js"
+		},
+		"./utils/event-stream": {
+			"types": "./dist/utils/stream/event-stream.d.ts",
+			"import": "./dist/utils/stream/event-stream.js"
+		},
+		"./utils/hash": {
+			"types": "./dist/utils/ids/hash.d.ts",
+			"import": "./dist/utils/ids/hash.js"
+		},
+		"./utils/headers": {
+			"types": "./dist/utils/http/headers.d.ts",
+			"import": "./dist/utils/http/headers.js"
+		},
+		"./utils/host": {
+			"types": "./dist/utils/http/host.d.ts",
+			"import": "./dist/utils/http/host.js"
+		},
+		"./utils/json-parse": {
+			"types": "./dist/utils/json/json-parse.d.ts",
+			"import": "./dist/utils/json/json-parse.js"
+		},
+		"./utils/jwt": {
+			"types": "./dist/utils/oauth/jwt.d.ts",
+			"import": "./dist/utils/oauth/jwt.js"
+		},
+		"./utils/leaked-thinking": {
+			"types": "./dist/utils/text/leaked-thinking.d.ts",
+			"import": "./dist/utils/text/leaked-thinking.js"
+		},
+		"./utils/models-error": {
+			"types": "./dist/utils/errors/models-error.d.ts",
+			"import": "./dist/utils/errors/models-error.js"
+		},
+		"./utils/node-http-proxy": {
+			"types": "./dist/utils/http/node-http-proxy.d.ts",
+			"import": "./dist/utils/http/node-http-proxy.js"
+		},
+		"./utils/oauth-page": {
+			"types": "./dist/utils/oauth/oauth-page.d.ts",
+			"import": "./dist/utils/oauth/oauth-page.js"
+		},
+		"./utils/openrouter-cost": {
+			"types": "./dist/utils/usage/openrouter-cost.d.ts",
+			"import": "./dist/utils/usage/openrouter-cost.js"
+		},
+		"./utils/overflow": {
+			"types": "./dist/utils/errors/overflow.d.ts",
+			"import": "./dist/utils/errors/overflow.js"
+		},
+		"./utils/provider-retry": {
+			"types": "./dist/utils/retry/provider-retry.d.ts",
+			"import": "./dist/utils/retry/provider-retry.js"
+		},
+		"./utils/retry": {
+			"types": "./dist/utils/retry/retry.d.ts",
+			"import": "./dist/utils/retry/retry.js"
+		},
+		"./utils/sanitize-unicode": {
+			"types": "./dist/utils/text/sanitize-unicode.d.ts",
+			"import": "./dist/utils/text/sanitize-unicode.js"
+		},
+		"./utils/sleep": {
+			"types": "./dist/utils/abort/sleep.d.ts",
+			"import": "./dist/utils/abort/sleep.js"
+		},
+		"./utils/stream-idle": {
+			"types": "./dist/utils/stream/stream-idle.d.ts",
+			"import": "./dist/utils/stream/stream-idle.js"
+		},
+		"./utils/stream-replay-retry": {
+			"types": "./dist/utils/retry/stream-replay-retry.d.ts",
+			"import": "./dist/utils/retry/stream-replay-retry.js"
+		},
+		"./utils/streaming-json": {
+			"types": "./dist/utils/json/streaming-json.d.ts",
+			"import": "./dist/utils/json/streaming-json.js"
+		},
+		"./utils/text": {
+			"types": "./dist/utils/text/text.d.ts",
+			"import": "./dist/utils/text/text.js"
+		},
+		"./utils/uuid": {
+			"types": "./dist/utils/ids/uuid.d.ts",
+			"import": "./dist/utils/ids/uuid.js"
 		},
 		"./oauth": {
 			"types": "./dist/oauth.d.ts",
 			"import": "./dist/oauth.js"
 		},
 		"./bedrock-provider": {
-			"types": "./dist/bedrock-provider.d.ts",
-			"import": "./dist/bedrock-provider.js"
+			"types": "./dist/bedrock/bedrock-provider.d.ts",
+			"import": "./dist/bedrock/bedrock-provider.js"
 		},
 		"./bun-oauth": {
-			"types": "./dist/bun-oauth.d.ts",
-			"import": "./dist/bun-oauth.js"
+			"types": "./dist/auth/bun-oauth.d.ts",
+			"import": "./dist/auth/bun-oauth.js"
 		},
 		"./lazy-bedrock-provider": {
-			"types": "./dist/lazy-bedrock-provider.d.ts",
-			"import": "./dist/lazy-bedrock-provider.js"
+			"types": "./dist/bedrock/lazy-bedrock-provider.d.ts",
+			"import": "./dist/bedrock/lazy-bedrock-provider.js"
 		},
 		"./lazy-oauth": {
-			"types": "./dist/lazy-oauth.d.ts",
-			"import": "./dist/lazy-oauth.js"
+			"types": "./dist/auth/lazy-oauth.d.ts",
+			"import": "./dist/auth/lazy-oauth.js"
+		},
+		"./api/nycode-decision": {
+			"types": "./dist/api/nycode/nycode-decision.d.ts",
+			"import": "./dist/api/nycode/nycode-decision.js"
+		},
+		"./api/nycode-decision.lazy": {
+			"types": "./dist/api/nycode/nycode-decision.lazy.d.ts",
+			"import": "./dist/api/nycode/nycode-decision.lazy.js"
+		},
+		"./api/nycode-image": {
+			"types": "./dist/api/nycode/nycode-image.d.ts",
+			"import": "./dist/api/nycode/nycode-image.js"
+		},
+		"./api/nycode-image.lazy": {
+			"types": "./dist/api/nycode/nycode-image.lazy.d.ts",
+			"import": "./dist/api/nycode/nycode-image.lazy.js"
+		},
+		"./api/openai-completions-reasoning": {
+			"types": "./dist/api/openai/completions/reasoning/openai-completions-reasoning.d.ts",
+			"import": "./dist/api/openai/completions/reasoning/openai-completions-reasoning.js"
+		},
+		"./api/openrouter-chat-images": {
+			"types": "./dist/api/images/openrouter-chat-images.d.ts",
+			"import": "./dist/api/images/openrouter-chat-images.js"
+		},
+		"./api/openrouter-chat-images.lazy": {
+			"types": "./dist/api/images/openrouter-chat-images.lazy.d.ts",
+			"import": "./dist/api/images/openrouter-chat-images.lazy.js"
+		},
+		"./api/openrouter-images-shared": {
+			"types": "./dist/api/images/openrouter-images-shared.d.ts",
+			"import": "./dist/api/images/openrouter-images-shared.js"
+		},
+		"./providers/amazon-bedrock": {
+			"types": "./dist/providers/clouds/amazon-bedrock.d.ts",
+			"import": "./dist/providers/clouds/amazon-bedrock.js"
+		},
+		"./providers/amazon-bedrock.models": {
+			"types": "./dist/providers/models/clouds/amazon-bedrock.models.d.ts",
+			"import": "./dist/providers/models/clouds/amazon-bedrock.models.js"
+		},
+		"./providers/ant-ling": {
+			"types": "./dist/providers/labs-cn/ant-ling.d.ts",
+			"import": "./dist/providers/labs-cn/ant-ling.js"
+		},
+		"./providers/ant-ling.models": {
+			"types": "./dist/providers/models/labs-cn/ant-ling.models.d.ts",
+			"import": "./dist/providers/models/labs-cn/ant-ling.models.js"
+		},
+		"./providers/anthropic": {
+			"types": "./dist/providers/labs/anthropic.d.ts",
+			"import": "./dist/providers/labs/anthropic.js"
+		},
+		"./providers/anthropic.models": {
+			"types": "./dist/providers/models/labs/anthropic.models.d.ts",
+			"import": "./dist/providers/models/labs/anthropic.models.js"
+		},
+		"./providers/azure": {
+			"types": "./dist/providers/openai/azure.d.ts",
+			"import": "./dist/providers/openai/azure.js"
+		},
+		"./providers/azure.models": {
+			"types": "./dist/providers/models/openai/azure.models.d.ts",
+			"import": "./dist/providers/models/openai/azure.models.js"
+		},
+		"./providers/baseten": {
+			"types": "./dist/providers/open-model-hosts/baseten.d.ts",
+			"import": "./dist/providers/open-model-hosts/baseten.js"
+		},
+		"./providers/baseten.models": {
+			"types": "./dist/providers/models/open-model-hosts/baseten.models.d.ts",
+			"import": "./dist/providers/models/open-model-hosts/baseten.models.js"
+		},
+		"./providers/cerebras": {
+			"types": "./dist/providers/open-model-hosts/cerebras.d.ts",
+			"import": "./dist/providers/open-model-hosts/cerebras.js"
+		},
+		"./providers/cerebras.models": {
+			"types": "./dist/providers/models/open-model-hosts/cerebras.models.d.ts",
+			"import": "./dist/providers/models/open-model-hosts/cerebras.models.js"
+		},
+		"./providers/cloudflare-ai-gateway": {
+			"types": "./dist/providers/gateways/cloudflare-ai-gateway.d.ts",
+			"import": "./dist/providers/gateways/cloudflare-ai-gateway.js"
+		},
+		"./providers/cloudflare-ai-gateway.models": {
+			"types": "./dist/providers/models/gateways/cloudflare-ai-gateway.models.d.ts",
+			"import": "./dist/providers/models/gateways/cloudflare-ai-gateway.models.js"
+		},
+		"./providers/cloudflare-auth": {
+			"types": "./dist/providers/clouds/cloudflare-auth.d.ts",
+			"import": "./dist/providers/clouds/cloudflare-auth.js"
+		},
+		"./providers/cloudflare-stream": {
+			"types": "./dist/providers/clouds/cloudflare-stream.d.ts",
+			"import": "./dist/providers/clouds/cloudflare-stream.js"
+		},
+		"./providers/cloudflare-workers-ai": {
+			"types": "./dist/providers/clouds/cloudflare-workers-ai.d.ts",
+			"import": "./dist/providers/clouds/cloudflare-workers-ai.js"
+		},
+		"./providers/cloudflare-workers-ai.models": {
+			"types": "./dist/providers/models/clouds/cloudflare-workers-ai.models.d.ts",
+			"import": "./dist/providers/models/clouds/cloudflare-workers-ai.models.js"
+		},
+		"./providers/compat-schema": {
+			"types": "./dist/providers/models/compat-schema.d.ts",
+			"import": "./dist/providers/models/compat-schema.js"
+		},
+		"./providers/deepseek": {
+			"types": "./dist/providers/labs-cn/deepseek.d.ts",
+			"import": "./dist/providers/labs-cn/deepseek.js"
+		},
+		"./providers/deepseek.models": {
+			"types": "./dist/providers/models/labs-cn/deepseek.models.d.ts",
+			"import": "./dist/providers/models/labs-cn/deepseek.models.js"
+		},
+		"./providers/fireworks": {
+			"types": "./dist/providers/open-model-hosts/fireworks.d.ts",
+			"import": "./dist/providers/open-model-hosts/fireworks.js"
+		},
+		"./providers/fireworks.models": {
+			"types": "./dist/providers/models/open-model-hosts/fireworks.models.d.ts",
+			"import": "./dist/providers/models/open-model-hosts/fireworks.models.js"
+		},
+		"./providers/github-copilot": {
+			"types": "./dist/providers/gateways/github-copilot.d.ts",
+			"import": "./dist/providers/gateways/github-copilot.js"
+		},
+		"./providers/github-copilot.models": {
+			"types": "./dist/providers/models/gateways/github-copilot.models.d.ts",
+			"import": "./dist/providers/models/gateways/github-copilot.models.js"
+		},
+		"./providers/google": {
+			"types": "./dist/providers/labs/google.d.ts",
+			"import": "./dist/providers/labs/google.js"
+		},
+		"./providers/google-vertex": {
+			"types": "./dist/providers/clouds/google-vertex.d.ts",
+			"import": "./dist/providers/clouds/google-vertex.js"
+		},
+		"./providers/google-vertex.models": {
+			"types": "./dist/providers/models/clouds/google-vertex.models.d.ts",
+			"import": "./dist/providers/models/clouds/google-vertex.models.js"
+		},
+		"./providers/google.models": {
+			"types": "./dist/providers/models/labs/google.models.d.ts",
+			"import": "./dist/providers/models/labs/google.models.js"
+		},
+		"./providers/groq": {
+			"types": "./dist/providers/open-model-hosts/groq.d.ts",
+			"import": "./dist/providers/open-model-hosts/groq.js"
+		},
+		"./providers/groq.models": {
+			"types": "./dist/providers/models/open-model-hosts/groq.models.d.ts",
+			"import": "./dist/providers/models/open-model-hosts/groq.models.js"
+		},
+		"./providers/huggingface": {
+			"types": "./dist/providers/open-model-hosts/huggingface.d.ts",
+			"import": "./dist/providers/open-model-hosts/huggingface.js"
+		},
+		"./providers/huggingface.models": {
+			"types": "./dist/providers/models/open-model-hosts/huggingface.models.d.ts",
+			"import": "./dist/providers/models/open-model-hosts/huggingface.models.js"
+		},
+		"./providers/kimi-coding": {
+			"types": "./dist/providers/moonshot/kimi-coding.d.ts",
+			"import": "./dist/providers/moonshot/kimi-coding.js"
+		},
+		"./providers/kimi-coding.models": {
+			"types": "./dist/providers/models/moonshot/kimi-coding.models.d.ts",
+			"import": "./dist/providers/models/moonshot/kimi-coding.models.js"
+		},
+		"./providers/meta": {
+			"types": "./dist/providers/labs/meta.d.ts",
+			"import": "./dist/providers/labs/meta.js"
+		},
+		"./providers/meta.models": {
+			"types": "./dist/providers/models/labs/meta.models.d.ts",
+			"import": "./dist/providers/models/labs/meta.models.js"
+		},
+		"./providers/minimax": {
+			"types": "./dist/providers/labs-cn/minimax.d.ts",
+			"import": "./dist/providers/labs-cn/minimax.js"
+		},
+		"./providers/minimax-cn": {
+			"types": "./dist/providers/labs-cn/minimax-cn.d.ts",
+			"import": "./dist/providers/labs-cn/minimax-cn.js"
+		},
+		"./providers/minimax-cn.models": {
+			"types": "./dist/providers/models/labs-cn/minimax-cn.models.d.ts",
+			"import": "./dist/providers/models/labs-cn/minimax-cn.models.js"
+		},
+		"./providers/minimax.models": {
+			"types": "./dist/providers/models/labs-cn/minimax.models.d.ts",
+			"import": "./dist/providers/models/labs-cn/minimax.models.js"
+		},
+		"./providers/mistral": {
+			"types": "./dist/providers/labs/mistral.d.ts",
+			"import": "./dist/providers/labs/mistral.js"
+		},
+		"./providers/mistral.models": {
+			"types": "./dist/providers/models/labs/mistral.models.d.ts",
+			"import": "./dist/providers/models/labs/mistral.models.js"
+		},
+		"./providers/model-schema": {
+			"types": "./dist/providers/models/model-schema.d.ts",
+			"import": "./dist/providers/models/model-schema.js"
+		},
+		"./providers/moonshotai": {
+			"types": "./dist/providers/moonshot/moonshotai.d.ts",
+			"import": "./dist/providers/moonshot/moonshotai.js"
+		},
+		"./providers/moonshotai-cn": {
+			"types": "./dist/providers/moonshot/moonshotai-cn.d.ts",
+			"import": "./dist/providers/moonshot/moonshotai-cn.js"
+		},
+		"./providers/moonshotai-cn.models": {
+			"types": "./dist/providers/models/moonshot/moonshotai-cn.models.d.ts",
+			"import": "./dist/providers/models/moonshot/moonshotai-cn.models.js"
+		},
+		"./providers/moonshotai.models": {
+			"types": "./dist/providers/models/moonshot/moonshotai.models.d.ts",
+			"import": "./dist/providers/models/moonshot/moonshotai.models.js"
+		},
+		"./providers/nvidia": {
+			"types": "./dist/providers/open-model-hosts/nvidia.d.ts",
+			"import": "./dist/providers/open-model-hosts/nvidia.js"
+		},
+		"./providers/nvidia.models": {
+			"types": "./dist/providers/models/open-model-hosts/nvidia.models.d.ts",
+			"import": "./dist/providers/models/open-model-hosts/nvidia.models.js"
+		},
+		"./providers/openai": {
+			"types": "./dist/providers/openai/openai.d.ts",
+			"import": "./dist/providers/openai/openai.js"
+		},
+		"./providers/openai-codex": {
+			"types": "./dist/providers/openai/openai-codex.d.ts",
+			"import": "./dist/providers/openai/openai-codex.js"
+		},
+		"./providers/openai-codex.models": {
+			"types": "./dist/providers/models/openai/openai-codex.models.d.ts",
+			"import": "./dist/providers/models/openai/openai-codex.models.js"
+		},
+		"./providers/openai.models": {
+			"types": "./dist/providers/models/openai/openai.models.d.ts",
+			"import": "./dist/providers/models/openai/openai.models.js"
+		},
+		"./providers/opencode": {
+			"types": "./dist/providers/gateways/opencode.d.ts",
+			"import": "./dist/providers/gateways/opencode.js"
+		},
+		"./providers/opencode-go": {
+			"types": "./dist/providers/gateways/opencode-go.d.ts",
+			"import": "./dist/providers/gateways/opencode-go.js"
+		},
+		"./providers/opencode-go.models": {
+			"types": "./dist/providers/models/gateways/opencode-go.models.d.ts",
+			"import": "./dist/providers/models/gateways/opencode-go.models.js"
+		},
+		"./providers/opencode-headers": {
+			"types": "./dist/providers/gateways/opencode-headers.d.ts",
+			"import": "./dist/providers/gateways/opencode-headers.js"
+		},
+		"./providers/opencode.models": {
+			"types": "./dist/providers/models/gateways/opencode.models.d.ts",
+			"import": "./dist/providers/models/gateways/opencode.models.js"
+		},
+		"./providers/openrouter": {
+			"types": "./dist/providers/gateways/openrouter.d.ts",
+			"import": "./dist/providers/gateways/openrouter.js"
+		},
+		"./providers/openrouter-api": {
+			"types": "./dist/providers/models/openrouter-api.d.ts",
+			"import": "./dist/providers/models/openrouter-api.js"
+		},
+		"./providers/openrouter.models": {
+			"types": "./dist/providers/models/gateways/openrouter.models.d.ts",
+			"import": "./dist/providers/models/gateways/openrouter.models.js"
+		},
+		"./providers/qwen-token-plan": {
+			"types": "./dist/providers/qwen/qwen-token-plan.d.ts",
+			"import": "./dist/providers/qwen/qwen-token-plan.js"
+		},
+		"./providers/qwen-token-plan-cn": {
+			"types": "./dist/providers/qwen/qwen-token-plan-cn.d.ts",
+			"import": "./dist/providers/qwen/qwen-token-plan-cn.js"
+		},
+		"./providers/qwen-token-plan-cn.models": {
+			"types": "./dist/providers/models/qwen/qwen-token-plan-cn.models.d.ts",
+			"import": "./dist/providers/models/qwen/qwen-token-plan-cn.models.js"
+		},
+		"./providers/qwen-token-plan-individual": {
+			"types": "./dist/providers/qwen/qwen-token-plan-individual.d.ts",
+			"import": "./dist/providers/qwen/qwen-token-plan-individual.js"
+		},
+		"./providers/qwen-token-plan-individual-cn": {
+			"types": "./dist/providers/qwen/qwen-token-plan-individual-cn.d.ts",
+			"import": "./dist/providers/qwen/qwen-token-plan-individual-cn.js"
+		},
+		"./providers/qwen-token-plan-individual-cn.models": {
+			"types": "./dist/providers/models/qwen/qwen-token-plan-individual-cn.models.d.ts",
+			"import": "./dist/providers/models/qwen/qwen-token-plan-individual-cn.models.js"
+		},
+		"./providers/qwen-token-plan-individual.models": {
+			"types": "./dist/providers/models/qwen/qwen-token-plan-individual.models.d.ts",
+			"import": "./dist/providers/models/qwen/qwen-token-plan-individual.models.js"
+		},
+		"./providers/qwen-token-plan.models": {
+			"types": "./dist/providers/models/qwen/qwen-token-plan.models.d.ts",
+			"import": "./dist/providers/models/qwen/qwen-token-plan.models.js"
+		},
+		"./providers/radius": {
+			"types": "./dist/providers/radius/radius.d.ts",
+			"import": "./dist/providers/radius/radius.js"
+		},
+		"./providers/radius-config": {
+			"types": "./dist/providers/radius/radius-config.d.ts",
+			"import": "./dist/providers/radius/radius-config.js"
+		},
+		"./providers/schema-builders": {
+			"types": "./dist/providers/models/schema-builders.d.ts",
+			"import": "./dist/providers/models/schema-builders.js"
+		},
+		"./providers/together": {
+			"types": "./dist/providers/open-model-hosts/together.d.ts",
+			"import": "./dist/providers/open-model-hosts/together.js"
+		},
+		"./providers/together.models": {
+			"types": "./dist/providers/models/open-model-hosts/together.models.d.ts",
+			"import": "./dist/providers/models/open-model-hosts/together.models.js"
+		},
+		"./providers/typesafe": {
+			"types": "./dist/providers/labs/typesafe.d.ts",
+			"import": "./dist/providers/labs/typesafe.js"
+		},
+		"./providers/typesafe.models": {
+			"types": "./dist/providers/models/labs/typesafe.models.d.ts",
+			"import": "./dist/providers/models/labs/typesafe.models.js"
+		},
+		"./providers/vercel-ai-gateway": {
+			"types": "./dist/providers/gateways/vercel-ai-gateway.d.ts",
+			"import": "./dist/providers/gateways/vercel-ai-gateway.js"
+		},
+		"./providers/vercel-ai-gateway.models": {
+			"types": "./dist/providers/models/gateways/vercel-ai-gateway.models.d.ts",
+			"import": "./dist/providers/models/gateways/vercel-ai-gateway.models.js"
+		},
+		"./providers/xai": {
+			"types": "./dist/providers/labs/xai.d.ts",
+			"import": "./dist/providers/labs/xai.js"
+		},
+		"./providers/xai.models": {
+			"types": "./dist/providers/models/labs/xai.models.d.ts",
+			"import": "./dist/providers/models/labs/xai.models.js"
+		},
+		"./providers/xiaomi": {
+			"types": "./dist/providers/xiaomi/xiaomi.d.ts",
+			"import": "./dist/providers/xiaomi/xiaomi.js"
+		},
+		"./providers/xiaomi-token-plan-ams": {
+			"types": "./dist/providers/xiaomi/xiaomi-token-plan-ams.d.ts",
+			"import": "./dist/providers/xiaomi/xiaomi-token-plan-ams.js"
+		},
+		"./providers/xiaomi-token-plan-ams.models": {
+			"types": "./dist/providers/models/xiaomi/xiaomi-token-plan-ams.models.d.ts",
+			"import": "./dist/providers/models/xiaomi/xiaomi-token-plan-ams.models.js"
+		},
+		"./providers/xiaomi-token-plan-cn": {
+			"types": "./dist/providers/xiaomi/xiaomi-token-plan-cn.d.ts",
+			"import": "./dist/providers/xiaomi/xiaomi-token-plan-cn.js"
+		},
+		"./providers/xiaomi-token-plan-cn.models": {
+			"types": "./dist/providers/models/xiaomi/xiaomi-token-plan-cn.models.d.ts",
+			"import": "./dist/providers/models/xiaomi/xiaomi-token-plan-cn.models.js"
+		},
+		"./providers/xiaomi-token-plan-sgp": {
+			"types": "./dist/providers/xiaomi/xiaomi-token-plan-sgp.d.ts",
+			"import": "./dist/providers/xiaomi/xiaomi-token-plan-sgp.js"
+		},
+		"./providers/xiaomi-token-plan-sgp.models": {
+			"types": "./dist/providers/models/xiaomi/xiaomi-token-plan-sgp.models.d.ts",
+			"import": "./dist/providers/models/xiaomi/xiaomi-token-plan-sgp.models.js"
+		},
+		"./providers/xiaomi.models": {
+			"types": "./dist/providers/models/xiaomi/xiaomi.models.d.ts",
+			"import": "./dist/providers/models/xiaomi/xiaomi.models.js"
+		},
+		"./providers/zai": {
+			"types": "./dist/providers/labs-cn/zai.d.ts",
+			"import": "./dist/providers/labs-cn/zai.js"
+		},
+		"./providers/zai-coding-cn": {
+			"types": "./dist/providers/labs-cn/zai-coding-cn.d.ts",
+			"import": "./dist/providers/labs-cn/zai-coding-cn.js"
+		},
+		"./providers/zai-coding-cn.models": {
+			"types": "./dist/providers/models/labs-cn/zai-coding-cn.models.d.ts",
+			"import": "./dist/providers/models/labs-cn/zai-coding-cn.models.js"
+		},
+		"./providers/zai.models": {
+			"types": "./dist/providers/models/labs-cn/zai.models.d.ts",
+			"import": "./dist/providers/models/labs-cn/zai.models.js"
+		},
+		"./utils/openrouter-finish-reason": {
+			"types": "./dist/utils/stream/openrouter-finish-reason.d.ts",
+			"import": "./dist/utils/stream/openrouter-finish-reason.js"
+		},
+		"./utils/sse": {
+			"types": "./dist/utils/stream/sse.d.ts",
+			"import": "./dist/utils/stream/sse.js"
 		}
 	},
 	"bin": {
@@ -86,6 +758,7 @@
 		"@nycode/telemetry": "2.0.3",
 		"@google/genai": "3.6.1",
 		"@smithy/node-http-handler": "4.14.2",
+		"@smithy/types": "4.20.0",
 		"http-proxy-agent": "9.1.0",
 		"https-proxy-agent": "9.1.0",
 		"openai": "7.65.0",

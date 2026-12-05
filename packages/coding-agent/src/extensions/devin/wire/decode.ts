@@ -101,7 +101,13 @@ export function* decodeChatFrame(proto: Buffer): Generator<CloudChatEvent> {
 			}
 		}
 	}
-	if (signature) yield { kind: "reasoning_signature", signature, signatureType };
+	if (signature) {
+		yield {
+			kind: "reasoning_signature",
+			signature,
+			...(signatureType !== undefined ? { signatureType } : {}),
+		};
+	}
 }
 
 /** ModelUsageStats (#7): input 2, output 3, cache write 4, cache read 5, model uid 9, provider refusal 12. */
@@ -123,15 +129,18 @@ function* decodeModelUsageStats(buf: Buffer): Generator<CloudChatEvent> {
 	const cacheCreationInputTokens = counts.get(4);
 	const cachedInputTokens = counts.get(5);
 	if (promptTokens === undefined && completionTokens === undefined && !providerRefusal) return;
+	const metrics: UsageMetrics = {
+		...(promptTokens !== undefined ? { promptTokens } : {}),
+		...(completionTokens !== undefined ? { completionTokens } : {}),
+		...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+		...(cacheCreationInputTokens !== undefined ? { cacheCreationInputTokens } : {}),
+	};
 	yield {
 		kind: "usage",
 		source: "stats",
 		providerRefusal,
-		promptTokens,
-		completionTokens,
-		totalTokens: calculateUsageTotal({ promptTokens, completionTokens, cachedInputTokens, cacheCreationInputTokens }),
-		cachedInputTokens,
-		cacheCreationInputTokens,
+		...metrics,
+		totalTokens: calculateUsageTotal(metrics),
 	};
 }
 
@@ -161,13 +170,16 @@ function decodeUsage(buf: Buffer): CloudChatEvent | null {
 		else if (metric.includes("cache_creation")) cacheCreationInputTokens = n;
 	}
 	if (promptTokens === undefined && completionTokens === undefined) return null;
+	const metrics: UsageMetrics = {
+		...(promptTokens !== undefined ? { promptTokens } : {}),
+		...(completionTokens !== undefined ? { completionTokens } : {}),
+		...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+		...(cacheCreationInputTokens !== undefined ? { cacheCreationInputTokens } : {}),
+	};
 	return {
 		kind: "usage",
 		source: "trailer",
-		promptTokens,
-		completionTokens,
-		totalTokens: calculateUsageTotal({ promptTokens, completionTokens, cachedInputTokens, cacheCreationInputTokens }),
-		cachedInputTokens,
-		cacheCreationInputTokens,
+		...metrics,
+		totalTokens: calculateUsageTotal(metrics),
 	};
 }

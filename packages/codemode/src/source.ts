@@ -51,7 +51,7 @@ export class CodemodeSourceError extends Error {
 	}
 }
 
-function isSafeInteger(value: unknown): value is number {
+function isNonNegativeSafeInteger(value: unknown): value is number {
 	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
@@ -79,7 +79,7 @@ function parseOptions(directive: string): CodemodeSourceOptions {
 	const options: CodemodeSourceOptions = {};
 	const { max_output_tokens, timeout_ms } = fields;
 	if (max_output_tokens !== undefined) {
-		if (!isSafeInteger(max_output_tokens) || max_output_tokens > MAX_OUTPUT_TOKENS) {
+		if (!isNonNegativeSafeInteger(max_output_tokens) || max_output_tokens > MAX_OUTPUT_TOKENS) {
 			throw new CodemodeSourceError(
 				`@options field \`max_output_tokens\` must be a non-negative safe integer up to ${MAX_OUTPUT_TOKENS}`,
 			);
@@ -87,7 +87,7 @@ function parseOptions(directive: string): CodemodeSourceOptions {
 		options.maxOutputTokens = max_output_tokens;
 	}
 	if (timeout_ms !== undefined) {
-		if (!isSafeInteger(timeout_ms) || timeout_ms === 0 || timeout_ms > MAX_TIMEOUT_MS) {
+		if (!isNonNegativeSafeInteger(timeout_ms) || timeout_ms === 0 || timeout_ms > MAX_TIMEOUT_MS) {
 			throw new CodemodeSourceError(
 				`@options field \`timeout_ms\` must be a positive integer up to ${MAX_TIMEOUT_MS}`,
 			);
@@ -118,8 +118,8 @@ export function parseCodemodeSource(input: string): ParsedCodemodeSource {
 		);
 	}
 	const newline = input.indexOf("\n");
-	const firstLine = lines[0].replace(/\r$/, "");
-	const trimmed = firstLine.trimStart();
+	const firstLine = newline === -1 ? input : input.slice(0, newline);
+	const trimmed = firstLine.replace(/\r$/, "").trimStart();
 	if (!trimmed.startsWith(CODEMODE_OPTIONS_PREFIX)) return { code: input, options: {} };
 	const code = newline === -1 ? "" : input.slice(newline);
 	if (code.trim() === "") {

@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +11,15 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { build } from "esbuild";
-import { bundleOptions, checkExternals, checkLean, checkPlacement, checkVersions } from "../scripts/build-release.ts";
+import {
+	bundleOptions,
+	checkExternals,
+	checkLean,
+	checkPlacement,
+	checkVersions,
+	REPOSITORY,
+	SERVER_MODULES,
+} from "../scripts/build-release.ts";
 
 describe("the build's guards", () => {
 	/** An input importing `paths`, all left external. */
@@ -117,6 +126,15 @@ describe("the build's guards", () => {
 		}
 	});
 
+	it("name server modules that are files of Chord's", () => {
+		for (const module of SERVER_MODULES) {
+			assert.ok(
+				existsSync(join(REPOSITORY, "packages", "chord", "src", "node", module)),
+				`${module} is not a file of packages/chord/src/node`,
+			);
+		}
+	});
+
 	it("refuse a worker's or the supervisor's bundle that imports or holds the server's code, naming it", () => {
 		const bundle = (imports: string[], inputs: string[]) => ({
 			outputs: {
@@ -138,10 +156,7 @@ describe("the build's guards", () => {
 			[["node:http"], [], "node:http"],
 			[["https"], [], "https"],
 			[[], ["../../node_modules/ws/lib/websocket.js"], "ws/lib/websocket.js"],
-			[[], [`${chord}/node/http/http.ts`], "http/http.ts"],
-			[[], [`${chord}/node/workers/workers.ts`], "workers/workers.ts"],
-			[[], [`${chord}/node/workers/base.ts`], "workers/base.ts"],
-			[[], [`${chord}/node/plugins/build.ts`], "plugins/build.ts"],
+			...SERVER_MODULES.map((module) => [[], [`${chord}/node/${module}`], module] as const),
 		] as const) {
 			assert.throws(
 				() => checkLean(bundle([...imports], [...inputs]), "worker.js"),

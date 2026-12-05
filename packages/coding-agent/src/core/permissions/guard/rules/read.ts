@@ -66,9 +66,11 @@ export function inside(path: string, root: string): boolean {
 }
 
 /** Writing to /dev/* is denied outside null, zero, full, stdout, stderr, stdin, tty and fd, pts and shm entries. */
-export function devBlocked(target: string): boolean {
-	if (!target.startsWith("/")) return false;
-	const p = normpath(target).replace(/^\/+/, "/");
+export function devBlocked(target: string, cwd = ""): boolean {
+	// A relative target is judged where the command runs: `cd /dev && dd of=sda` writes /dev/sda.
+	const absolute = target.startsWith("/") ? target : cwd.startsWith("/") ? join(cwd, target) : "";
+	if (absolute === "") return false;
+	const p = normpath(absolute).replace(/^\/+/, "/");
 	return p.startsWith("/dev/") && !DEV_SAFE_RE.test(p);
 }
 

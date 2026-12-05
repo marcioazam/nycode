@@ -10,7 +10,6 @@ import type { ChordError } from "../data/index.ts";
 import { invalid } from "../data/internal.ts";
 import type { ChangedDocument, Documents, KeyedSlot } from "../documents/internal.ts";
 import type { Batch } from "../state/internal.ts";
-import { CacheRefresh } from "../store/cache-step.ts";
 import {
 	deleteHostData,
 	type HostCommit,
@@ -21,12 +20,13 @@ import {
 	readHostArchive,
 	tableOwner,
 	tablesToMigrate,
-} from "../store/host-data.ts";
-import type { Read, ReadRun } from "../store/read.ts";
-import type { StagedWrite } from "../store/step.ts";
+} from "../store/archive/host-data.ts";
+import { CacheRefresh } from "../store/cache-commits/cache-step.ts";
+import { storedText } from "../store/columns/text.ts";
+import type { StagedWrite } from "../store/commit-step/step.ts";
+import type { Read, ReadRun } from "../store/reads/read.ts";
 import type { ChordStore } from "../store/store.ts";
-import type { TableDefinition } from "../store/table.ts";
-import { storedText } from "../store/text.ts";
+import type { TableDefinition } from "../store/tables/table.ts";
 
 /**
  * The host data gate: operations (writers) one at a time in call order; activations' load phases (readers) while none
@@ -242,7 +242,7 @@ async function coordinated<T>(
 			object.documents
 				.hostSlots(kind)
 				.filter((slot) => slot.holds(key))
-				.map((slot) => ({ slot, changed: { kind: "unchanged" } as ChangedDocument })),
+				.map((slot): SlotRead => ({ slot, changed: { kind: "unchanged" } })),
 		);
 		// Counted and adopted under the caller's telemetry; nothing after admission is cancelled by its signal.
 		const quiet = withoutAbortSignal(context);

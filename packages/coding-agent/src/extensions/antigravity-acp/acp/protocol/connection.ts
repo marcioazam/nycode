@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import {
 	type AuthenticateRequest,
 	type ClientConnection,
@@ -14,22 +16,9 @@ import {
 	type SessionNotification,
 } from "@agentclientprotocol/sdk/unstable";
 
+import { loadConfig, resolveConfigRoot } from "../../config.ts";
 import { PACKAGE_NAME } from "../../constants.ts";
 import { clientIdentity } from "../policy/client-identity.ts";
-
-/** Pure logic for `_meta` sent on session/new/load/resume.
- * Thin (nativeWorkflows=true): `{}` — matches Zed/OpenCode wire.
- * Full: `enabledTools: []` + optional `systemPrompt.append`. */
-export function sessionMetadata(nativeWorkflows: boolean, systemPrompt = ""): Record<string, unknown> {
-	if (nativeWorkflows) return {};
-	const filter = { enabledTools: [] };
-	return { antigravity: systemPrompt ? { ...filter, systemPrompt: { append: systemPrompt } } : filter };
-}
-
-import fs from "node:fs";
-import path from "node:path";
-
-import { loadConfig, resolveConfigRoot } from "../../config.ts";
 import { ResourceExhaustionTracker } from "../policy/quota.ts";
 import { boundedNdjsonStream } from "../process/bounded-stream.ts";
 import { AntigravityProcess, type AntigravityProcessOptions } from "../process/process.ts";
@@ -44,6 +33,15 @@ import {
 	type SessionState,
 	splitSessionModelId,
 } from "./session-state.ts";
+
+/** Pure logic for `_meta` sent on session/new/load/resume.
+ * Thin (nativeWorkflows=true): `{}` — matches Zed/OpenCode wire.
+ * Full: `enabledTools: []` + optional `systemPrompt.append`. */
+export function sessionMetadata(nativeWorkflows: boolean, systemPrompt = ""): Record<string, unknown> {
+	if (nativeWorkflows) return {};
+	const filter = { enabledTools: [] };
+	return { antigravity: systemPrompt ? { ...filter, systemPrompt: { append: systemPrompt } } : filter };
+}
 
 const DEFAULT_OPERATION_TIMEOUT_MS = 120_000;
 
@@ -101,7 +99,7 @@ export class AntigravityAcpConnection {
 			this.diagnostics.stderr(line);
 			for (const tracker of this.exhaustion.values()) tracker.noteStderrLine(line);
 		});
-		let rejectProtocolFailure!: (error: Error) => void;
+		let rejectProtocolFailure: (error: Error) => void = () => {};
 		this.protocolFailure = new Promise<never>((_resolve, reject) => {
 			rejectProtocolFailure = reject;
 		});
@@ -193,7 +191,7 @@ export class AntigravityAcpConnection {
 	}
 
 	async authenticate(request: AuthenticateRequest, signal?: AbortSignal, timeoutMs = 180_000): Promise<void> {
-		await this.initialize();
+		await this.initialize(signal);
 		await this.withAbort(
 			this.withDeadline(
 				this.connection.agent.request(methods.agent.authenticate, request),
@@ -238,7 +236,7 @@ export class AntigravityAcpConnection {
 		mcpServers: McpServer[] = [],
 		systemPrompt = "",
 	): Promise<AcpNewSessionResponse> {
-		await this.initialize();
+		await this.initialize(signal);
 		const response = await this.withAbort(
 			this.withDeadline(
 				this.connection.agent.request(methods.agent.session.new, {
@@ -266,7 +264,7 @@ export class AntigravityAcpConnection {
 		signal?: AbortSignal,
 		systemPrompt = "",
 	): Promise<SessionState> {
-		await this.initialize();
+		await this.initialize(signal);
 		const response = await this.withAbort(
 			this.withDeadline(
 				this.connection.agent.request(methods.agent.session.load, {
@@ -290,7 +288,7 @@ export class AntigravityAcpConnection {
 		signal?: AbortSignal,
 		systemPrompt = "",
 	): Promise<SessionState> {
-		await this.initialize();
+		await this.initialize(signal);
 		const response = await this.withAbort(
 			this.withDeadline(
 				this.connection.agent.request(methods.agent.session.resume, {
@@ -411,7 +409,9 @@ export class AntigravityAcpConnection {
 
 	async cancel(sessionId: string): Promise<void> {
 		this.diagnostics.cancel();
-		await this.connection.agent.notify(methods.agent.session.cancel, { sessionId });
+		await this.connection.agent
+			.notify(methods.agent.session.cancel, { sessionId })
+			.catch((error: unknown) => this.rethrowOperationError(error));
 	}
 
 	get closed(): boolean {
@@ -503,7 +503,7 @@ export class AntigravityAcpConnection {
 		if (this.watchdogs.has(request.sessionId)) {
 			throw new AntigravityAcpError("invalid_input", "An ACP prompt is already running for this session");
 		}
-		let rejectStall!: (error: Error) => void;
+		let rejectStall: (error: Error) => void = () => {};
 		const stalled = new Promise<never>((_resolve, reject) => {
 			rejectStall = reject;
 		});
@@ -528,9 +528,9 @@ export class AntigravityAcpConnection {
 		try {
 			return await this.diagnostics.operation("session/prompt", () =>
 				Promise.race([
-					this.connection.agent.request(methods.agent.session.prompt, request).catch((error: unknown) => {
-						throw classifyError(error);
-					}),
+					this.connection.agent
+						.request(methods.agent.session.prompt, request)
+						.catch((error: unknown) => this.rethrowOperationError(error)),
 					this.protocolFailure,
 					this.processFailure,
 					stalled,
@@ -549,9 +549,7 @@ export class AntigravityAcpConnection {
 		try {
 			return await this.diagnostics.operation(phase, () =>
 				Promise.race([
-					promise.catch((error: unknown) => {
-						throw classifyError(error);
-					}),
+					promise.catch((error: unknown) => this.rethrowOperationError(error)),
 					this.protocolFailure,
 					this.processFailure,
 					new Promise<never>((_resolve, reject) => {
@@ -567,6 +565,30 @@ export class AntigravityAcpConnection {
 			if (timer) clearTimeout(timer);
 		}
 	}
+
+	private async rethrowOperationError(error: unknown): Promise<never> {
+		// Child stdout EOF reaches the SDK before SIGCHLD settles process.exited;
+		// wait briefly for processFailure unless close() was initiated locally.
+		if (isBareConnectionClosed(error) && this.closePromise === undefined) {
+			await Promise.race([this.processFailure, delay(250)]);
+		}
+		throw classifyError(error);
+	}
+}
+
+function isBareConnectionClosed(error: unknown): boolean {
+	if (!(error instanceof Error)) return false;
+	if (error instanceof AntigravityAcpError || error instanceof RequestError) return false;
+	// Caught SDK/RPC error boundary: structured JSON-RPC errors carry a numeric code.
+	if ("code" in error && typeof error.code === "number") return false;
+	return error.message === "ACP connection closed";
+}
+
+function delay(ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		const timer = setTimeout(resolve, ms);
+		timer.unref?.();
+	});
 }
 
 function classifyError(error: unknown): Error {

@@ -1,4 +1,4 @@
-import type { Message } from "../types.ts";
+import type { Message } from "../types/messages.ts";
 
 // Copilot expects X-Initiator to indicate whether the request is user-initiated
 // or agent-initiated (e.g. follow-up after assistant/tool messages).

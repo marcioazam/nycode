@@ -7,7 +7,7 @@
  */
 import { getAgentDir } from "../../config.ts";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { SettingsManager } from "../../core/settings-manager.ts";
+import { SettingsManager } from "../../core/settings/settings-manager.ts";
 import { isTopLevelHeadless } from "../headless-lean/index.ts";
 
 const ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];

@@ -15,7 +15,7 @@ import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
-import type { BridgeRequest } from "../../tui/bridge.ts";
+import type { BridgeRequest } from "../../tui/launcher-link/bridge.ts";
 
 /**
  * The launcher's prompt on the real terminal, `columns` wide: `ask` shows `lines` (the question last) and resolves

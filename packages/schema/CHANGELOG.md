@@ -6,6 +6,12 @@
 
 - `coerce` repairs structural mistakes before its three passes: a JSON string where the schema wants an object or an array is parsed, and keys that an explicitly closed object (`additionalProperties: false`) does not name are dropped. A repair is kept only when the repaired value validates against the node it repairs, so a wrong guess never replaces what the model sent (OpenCode audit finding 01)
 
+### Fixed
+
+- `coerce` reads only the value's own properties: a schema naming `properties.__proto__` no longer copies the inherited prototype into the result and replaces the copy's prototype
+- A `$ref` whose fragment has malformed percent-encoding (`#%zz`) throws `Unresolved $ref <ref> (malformed percent-encoding)` instead of a bare `URIError: URI malformed`
+- `uniqueItems` checks arrays longer than 32 items in linear time for primitives (a Set) instead of comparing every pair, so a long array in a tool argument no longer stalls validation; results are unchanged
+
 ## [2.0.3] - 2026-11-26
 
 ## [2.0.2] - 2026-11-23

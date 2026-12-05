@@ -32,26 +32,26 @@ export class RunSection {
 	get collapsed(): boolean {
 		return nav.isFolded("run");
 	}
-	selectedId?: string;
+	selectedId: string | undefined;
 	offset = 0;
 	follow = true;
 	expanded = false;
 	filter = "";
 	filtering = false;
 	now: () => number = Date.now;
-	private frozen?: string[];
-	private flash?: { text: string; until: number };
+	private frozen: string[] | undefined;
+	private flash: { text: string; until: number } | undefined;
 	private lineIds: Array<string | undefined> = [];
-	private tui?: Tui;
-	private theme?: UiTheme;
-	private ctx?: ExtensionContext;
-	private prev?: Prev;
+	private tui: Tui | undefined;
+	private theme: UiTheme | undefined;
+	private ctx: ExtensionContext | undefined;
+	private prev: Prev | undefined;
 	private nativeFocus = false;
 	private registered = false;
-	private offInput?: () => void;
-	private offChange?: () => void;
-	private offFleet?: () => void;
-	private timer?: ReturnType<typeof setInterval>;
+	private offInput: (() => void) | undefined;
+	private offChange: (() => void) | undefined;
+	private offFleet: (() => void) | undefined;
+	private timer: ReturnType<typeof setInterval> | undefined;
 
 	private readonly reg: RunRegistry;
 
@@ -245,15 +245,15 @@ export class RunSection {
 			now,
 			collapsed: this.collapsed,
 			focused: this.nativeFocus,
-			selectedId: this.selectedId,
+			...(this.selectedId !== undefined ? { selectedId: this.selectedId } : {}),
 			offset: this.offset,
 			follow: this.follow,
-			frozen: this.frozen,
+			...(this.frozen !== undefined ? { frozen: this.frozen } : {}),
 			expanded: this.expanded,
 			filter: this.filter,
 			filtering: this.filtering,
 			motion: motionEnabled(),
-			flash: this.flash && this.flash.until > now ? this.flash.text : undefined,
+			...(this.flash && this.flash.until > now ? { flash: this.flash.text } : {}),
 		};
 		const out = renderRun(view, theme, width);
 		this.lineIds = out.ids;
@@ -308,7 +308,7 @@ export class RunSection {
 			this.selectedId = n.id;
 			this.say(`repetido como ${n.id}`);
 		} catch (e) {
-			this.say((e as Error).message);
+			this.say(e instanceof Error ? e.message : String(e));
 		}
 	}
 

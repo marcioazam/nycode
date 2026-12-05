@@ -13,9 +13,9 @@ import { readFile, stat } from "node:fs/promises";
 import * as path from "node:path";
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { withFileMutationQueue } from "../../core/tools/file-mutation-queue.ts";
-import { resolveToCwd } from "../../core/tools/path-utils.ts";
-import { atomicWriteFile } from "../../utils/atomic-write.ts";
+import { withFileMutationQueue } from "../../core/tools/file-mutation/file-mutation-queue.ts";
+import { resolveToCwd } from "../../core/tools/path-resolution.ts";
+import { atomicWriteFile } from "../../fs/atomic-write.ts";
 import { stringEnum } from "../_shared/model/string-enum.ts";
 
 const TOOL_NAME = "notebook_edit";

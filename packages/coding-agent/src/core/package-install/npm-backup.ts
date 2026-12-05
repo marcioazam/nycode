@@ -36,9 +36,10 @@ export function backupNpmProject(
 	names: readonly string[],
 	rename: (from: string, to: string) => void = renameSync,
 ): NpmBackup {
-	for (const name of names) packageDir(installRoot, name); // validate every name before touching the disk
-	const dir = `${installRoot}.backup.${Date.now()}-${randomUUID().slice(0, 8)}`;
-	const liveOf = (name: string): string => packageDir(installRoot, name);
+	const root = resolve(installRoot);
+	for (const name of names) packageDir(root, name); // validate every name before touching the disk
+	const dir = `${root}.backup.${Date.now()}-${randomUUID().slice(0, 8)}`;
+	const liveOf = (name: string): string => packageDir(root, name);
 	const savedOf = (name: string): string => join(dir, "node_modules", name);
 	const hadPackage = new Set(names.filter((name) => existsSync(liveOf(name))));
 
@@ -56,8 +57,8 @@ export function backupNpmProject(
 		}
 		for (const file of PROJECT_FILES) {
 			const saved = join(dir, file);
-			if (existsSync(saved)) copyFileSync(saved, join(installRoot, file));
-			else rmSync(join(installRoot, file), { force: true });
+			if (existsSync(saved)) copyFileSync(saved, join(root, file));
+			else rmSync(join(root, file), { force: true });
 		}
 		rmSync(dir, { recursive: true, force: true });
 	};
@@ -65,7 +66,7 @@ export function backupNpmProject(
 	mkdirSync(dir, { recursive: true });
 	try {
 		for (const file of PROJECT_FILES) {
-			if (existsSync(join(installRoot, file))) copyFileSync(join(installRoot, file), join(dir, file));
+			if (existsSync(join(root, file))) copyFileSync(join(root, file), join(dir, file));
 		}
 		for (const name of hadPackage) {
 			mkdirSync(dirname(savedOf(name)), { recursive: true });

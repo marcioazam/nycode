@@ -1,0 +1,2 @@
+# CH10: object.test.ts split by mechanism; the rest is carved from the moved file into object/*.test.ts
+packages/chord/test/host/object/object.test.ts	packages/chord/test/host/object/object/lifetime.test.ts

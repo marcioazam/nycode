@@ -119,7 +119,8 @@ def _pending(sentence: str) -> bool:
 
 
 def classify(text: str) -> dict[str, bool]:
-    prose = _FENCE.sub(" ", text or "")
+    # Typographic apostrophes (couldn’t, don’t) must match the straight ones the patterns are written with.
+    prose = _FENCE.sub(" ", text or "").replace("\u2019", "'")
     sentences = _SPLIT.split(prose)
     blocked = bool(_BLOCK.search(prose))
     done = not blocked and any(_claims(s) for s in sentences)

@@ -2,6 +2,7 @@
 // and what runs another command (`bash -c`, `eval`, `xargs`, `find -exec`, `$( )`) is judged again, to a depth.
 // Port of `check_bash`, `check_segment` and `check_indirection` of the former Python guard.
 
+import { expandAnsiCQuotes } from "../ansi-c.ts";
 import { forkBomb, maskHeredocs } from "../lex/heredoc.ts";
 import { SEPARATORS, segments } from "../lex/segments.ts";
 import { extractSubstitutions, FETCH_SUBST, PLAIN_SUBST } from "../lex/substitutions.ts";
@@ -369,7 +370,7 @@ export function checkSegment(
 	if (fetchTag(real)) prevNames.add("<fetch>");
 	found.push(...checkIndirection(name, args, top, cwd, depth, feeds, hu));
 	for (const [i, t] of argv.entries()) {
-		if (REDIRECTS.has(t) && i + 1 < argv.length && devBlocked(argv[i + 1]))
+		if ((REDIRECTS.has(t) || t === "<>") && i + 1 < argv.length && devBlocked(argv[i + 1], cwd))
 			found.push(["deny", `escrita direta em disco ${argv[i + 1]}`]);
 	}
 	found.push(...commandFindings(name, args, top, cwd), ...protectedWriteFindings(name, argv, args, cwd));
@@ -488,7 +489,7 @@ export function checkBash(cmd: string, cwd = "", depth = 0, topInput?: string, h
 	if (depth > HARD_DEPTH) return [deepAsk];
 	if (cmd.length > MAX_CMD) return [["ask", `comando maior que ${MAX_CMD / 1024} KB: não analisado`]];
 	const found: Finding[] = depth > MAX_DEPTH ? [deepAsk] : [];
-	let text = maskHeredocs(joinContinuations(cmd));
+	let text = maskHeredocs(joinContinuations(expandAnsiCQuotes(cmd)));
 	if (forkBomb(text)) found.push(["deny", "fork bomb"]);
 	found.push(...checkSelfKill(cmd, top));
 	if (new RegExp(IFS_RE.source, "u").test(text)) {

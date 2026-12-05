@@ -5,7 +5,7 @@
 
 import { ChordError } from "../data/index.ts";
 import { invalid } from "../data/internal.ts";
-import type { UnboundClock } from "../host/unbound-clock.ts";
+import type { UnboundClock } from "../host/routing/unbound-clock.ts";
 import { type Batch, handedOut, type NativeStart } from "../state/internal.ts";
 import type { RegistryContribution } from "./contribution.ts";
 import type { ComposeContext, RegistryConflict, RegistryEntry, RegistryProvider, RegistryTable } from "./registry.ts";
@@ -331,6 +331,7 @@ export class RegistryRecord {
 		for (const contribution of this.#contributions) {
 			const entry = contribution.entry(version, provider);
 			if (entry === undefined) continue;
+			// `same` holds only while there is a previous table.
 			if (same && previous![table.length] !== entry) same = false;
 			table.push(entry);
 		}

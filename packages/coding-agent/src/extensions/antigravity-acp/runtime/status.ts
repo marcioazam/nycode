@@ -56,12 +56,11 @@ export function quotaFromPrompt(response: PromptResponse): QuotaSnapshot | undef
 	const reset = quota.resetTimestamp ?? quota.resetAt ?? quota.reset_time;
 	const tier = quota.tier ?? quota.plan;
 	const model = quota.model ?? quota.modelId;
+	const resetAt = formatResetAt(reset);
 	const snapshot: QuotaSnapshot = {
 		...(remaining !== undefined ? { remaining } : {}),
 		...(limit !== undefined ? { limit } : {}),
-		...(typeof reset === "string" || typeof reset === "number"
-			? { resetAt: typeof reset === "number" ? new Date(reset > 1e12 ? reset : reset * 1000).toISOString() : reset }
-			: {}),
+		...(resetAt !== undefined ? { resetAt } : {}),
 		...(typeof tier === "string" ? { tier } : {}),
 		...(typeof model === "string" ? { model } : {}),
 	};
@@ -70,6 +69,13 @@ export function quotaFromPrompt(response: PromptResponse): QuotaSnapshot | undef
 
 function record(value: unknown): Record<string, unknown> | undefined {
 	return value && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
+}
+
+function formatResetAt(value: unknown): string | undefined {
+	if (typeof value === "string") return value;
+	if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+	const date = new Date(value > 1e12 ? value : value * 1000);
+	return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
 function number(value: unknown): number | undefined {

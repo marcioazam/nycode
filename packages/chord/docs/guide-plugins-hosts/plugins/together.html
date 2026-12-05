@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plugins Using Plugins · Hosts and Plugins: a tutorial for Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="loading.html">&larr; Loading Plugins</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="reload.html">Changing a Plugin &rarr;</a></nav>
+<section class="chapter" id="together"><header class="opener"><div class="numeral">VII</div><h2>Plugins Using Plugins</h2><p class="lede">Two ways one plugin uses another, and the one it may not.</p></header>
+<p class="dropcap">A search plugin wants to search the notes. It <strong>imports the contract</strong> and asks for the object:</p>
+<pre><code><span class="tk-c">// plugins/search/worker.ts</span>
+<span class="tk-k">import</span> { <span class="tk-t">Notes</span> } <span class="tk-k">from</span> <span class="tk-s">"../notes/contract.ts"</span>;   <span class="tk-c">// a plugin of the same root, by relative path: copied into search's script</span>
+
+host.<span class="tk-f">serve</span>(<span class="tk-t">Search</span>, ({ project }, principal, self) =&gt; {
+	<span class="tk-k">const</span> notes = self.<span class="tk-f">get</span>(<span class="tk-t">Notes</span>, { project });   <span class="tk-c">// a dependency: Search goes live once Notes is</span>
+	<span class="tk-k">const</span> index = self.<span class="tk-f">derive</span>([notes.list], ([list]) =&gt; <span class="tk-f">buildIndex</span>(list.items));
+	<span class="tk-k">return</span> { find: <span class="tk-k">async</span> ({ q }) =&gt; <span class="tk-f">lookup</span>(index.value, q) };
+});</code></pre>
+<p>Which file a plugin imports decides which version of the contract it claims, so the rule is: <strong>a plugin carries the
+contract it was written against.</strong> Two cases:</p>
+<ul>
+<li><strong>Plugins that change together</strong> (the app&#39;s own, in its repository; a user&#39;s, in one root) import each other by
+relative path, <code>../notes/contract.ts</code>: the same commit holds both sides. The file is copied into the importer&#39;s
+script, so only contracts and other side-effect-free files belong there (a copied file may import only the API and
+files of its own plugin). A relative path leaving the root (into base code, into another root) is a build error.</li>
+<li><strong>Plugins from another repository</strong> take contracts as a dependency at a fixed version, by package name:
+<code>@bob/notes</code> (its <code>contract.ts</code>, through the package&#39;s <code>exports</code>), <code>@bob/notes/web</code> (its <code>contract.web.tsx</code>), pinned
+in <code>package.json</code> by an npm version or a git ref (<code>&quot;@bob/notes&quot;: &quot;github:bob/notes#&lt;commit&gt;&quot;</code>). The build inlines
+the installed version: when Bob&#39;s notes move to contract version 2, a consumer built against version 1 keeps
+claiming version 1, and the provider serves it through <code>accepts</code> or the consumer waits &quot;contract mismatch&quot;, visible,
+never silently wrong. A plugin inside a repository holding several (which lists them in its own <code>package.json</code>,
+<code>&quot;chord&quot;: { &quot;plugins&quot;: [&quot;./notes&quot;, &quot;./search&quot;] }</code>) is a dependency on the whole repository, imported by path into it:
+<code>@bob/plugins/notes/contract.ts</code>.</li>
+</ul>
+<p>A contract file may be for one kind: <code>contract.web.tsx</code> (React components in a type, a panel&#39;s registry token) is a
+<strong>web file</strong>. Importing it, directly or through other files, from a facet of another kind is a build error naming
+the chain (<code>server.ts → view.ts → ../notes/contract.web.tsx</code>). The shared <code>contract.ts</code> mentions native things only
+through <code>import type</code>.</p>
+<p><code>self.get</code> in a factory declares a dependency: Chord makes <code>Search</code> live only once <code>Notes</code> is, and if the notes
+plugin is missing, <code>Search</code> waits with a clear reason (&quot;waiting for notes: not served here&quot;) instead of failing.</p>
+<p>The other way is a <strong>registry</strong>: an extension point one plugin defines and others contribute to. The app&#39;s API
+defines <code>Panels</code> in its web module, and every plugin with a UI contributes one:</p>
+<pre><code><span class="tk-c">// plugins/notes/web.tsx</span>
+<span class="tk-k">import</span> { <span class="tk-t">Panels</span> } <span class="tk-k">from</span> <span class="tk-s">"@app/api/v1/web"</span>;
+<span class="tk-k">export</span> <span class="tk-k">default</span> <span class="tk-f">defineFacet</span>((host, self) =&gt; self.<span class="tk-f">contribute</span>(<span class="tk-t">Panels</span>, { title: <span class="tk-s">"Notes"</span>, <span class="tk-t">Component</span>: <span class="tk-t">NotesPanel</span> }));</code></pre>
+<p>What a plugin may not do is reach into another&#39;s data. Search never reads notes&#39; documents; it uses the <code>Notes</code>
+object&#39;s state. That rule is what lets the notes plugin change its storage without breaking search.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="loading.html">&larr; Loading Plugins</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="reload.html">Changing a Plugin &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

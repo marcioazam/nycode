@@ -11,7 +11,7 @@ vivo e devolver um identificador.
 
 ## Comportamento
 
-Com `PI_BASH_TIMEOUT_BG=1`, o hook `tool_call` de `extensions/bash-timeout` (harness Nycode; no Nycode absorvido em `packages/coding-agent/src/core/tools/bash.ts`, K8, F7) reescreve o comando do `bash`
+Com `PI_BASH_TIMEOUT_BG=1`, o hook `tool_call` de `extensions/bash-timeout` (harness Nycode; no Nycode absorvido em `packages/coding-agent/src/core/tools/shell/bash.ts`, K8, F7) reescreve o comando do `bash`
 (sem tocar no pi):
 
 1. T = `decide(timeout)` (padrão 600 s, teto 1800 s, como no T1); `timeout` do pi passa a T + 60 s, folga para o pi

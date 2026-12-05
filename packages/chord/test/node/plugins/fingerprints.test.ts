@@ -9,9 +9,9 @@ import { mkdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from "../../../src/context/index.ts";
-import { contentHash } from "../../../src/node/plugins/base-inputs.ts";
 import { ContentReads } from "../../../src/node/plugins/content-reads.ts";
 import { Fingerprints, type Look, MISSING, UNLISTED } from "../../../src/node/plugins/fingerprints.ts";
+import { contentHash } from "../../../src/node/plugins/scripts/base-inputs.ts";
 import { tempRoot } from "./support.ts";
 
 /** The hash of a file holding `text`. */

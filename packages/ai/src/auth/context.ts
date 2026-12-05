@@ -31,7 +31,8 @@ export function defaultProviderAuthContext(): AuthContext {
 			try {
 				const fs = (await importNodeModule("node:fs/promises")) as NodeFsModule;
 				let resolved = path;
-				if (resolved.startsWith("~")) {
+				// Only `~` and `~/...`: `~name` names another user's home, not this one's plus a suffix.
+				if (resolved === "~" || resolved.startsWith("~/") || resolved.startsWith("~\\")) {
 					const os = (await importNodeModule("node:os")) as NodeOsModule;
 					resolved = os.homedir() + resolved.slice(1);
 				}

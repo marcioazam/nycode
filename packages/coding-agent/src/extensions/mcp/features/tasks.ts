@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
 	CallToolResult,
@@ -9,6 +9,8 @@ import type {
 	McpTask,
 	McpTaskStatus,
 } from "@nycode/mcp";
+import { atomicWriteFileSync } from "../../../fs/atomic-write.ts";
+import { isRecord } from "../../_shared/util/values.ts";
 import type { RunRecord, RunRegistry } from "../../run/registry.ts";
 
 export const MIN_TASK_POLL_MS = 250;
@@ -49,8 +51,26 @@ export function clampTaskPollInterval(ms: number | undefined): number {
 	return Math.max(MIN_TASK_POLL_MS, Math.min(MAX_TASK_POLL_MS, Math.trunc(ms)));
 }
 
+function isMcpTaskStatus(value: unknown): value is McpTaskStatus {
+	return (
+		value === "working" ||
+		value === "input_required" ||
+		value === "completed" ||
+		value === "failed" ||
+		value === "cancelled"
+	);
+}
+
 function isTerminalStatus(status: McpTaskStatus): boolean {
 	return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+function isSymlink(filePath: string): boolean {
+	try {
+		return lstatSync(filePath).isSymbolicLink();
+	} catch {
+		return false;
+	}
 }
 
 /**
@@ -63,10 +83,12 @@ function isTerminalStatus(status: McpTaskStatus): boolean {
 export class McpTaskManager {
 	private readonly storePath: string;
 	private readonly cwd: string;
-	private readonly runRegistry?: RunRegistry;
-	private readonly onElicitation?: (server: string, params: ElicitationCreateParams) => Promise<ElicitationResult>;
-	private readonly onComplete?: (task: PersistedMcpTask, result: CallToolResult) => void;
-	private readonly onStatusChange?: (task: PersistedMcpTask) => void;
+	private readonly runRegistry: RunRegistry | undefined;
+	private readonly onElicitation:
+		| ((server: string, params: ElicitationCreateParams) => Promise<ElicitationResult>)
+		| undefined;
+	private readonly onComplete: ((task: PersistedMcpTask, result: CallToolResult) => void) | undefined;
+	private readonly onStatusChange: ((task: PersistedMcpTask) => void) | undefined;
 	private readonly now: () => number;
 	private readonly tasks = new Map<string, PersistedMcpTask>();
 	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -98,31 +120,34 @@ export class McpTaskManager {
 	}
 
 	loadPersisted(): PersistedMcpTask[] {
-		if (!existsSync(this.storePath)) return [];
+		if (!existsSync(this.storePath) || isSymlink(this.storePath)) return [];
 		try {
 			const parsed = JSON.parse(readFileSync(this.storePath, "utf8")) as unknown;
 			if (!Array.isArray(parsed)) return [];
 			const loaded: PersistedMcpTask[] = [];
 			for (const raw of parsed) {
 				if (
-					raw &&
-					typeof raw === "object" &&
-					typeof (raw as PersistedMcpTask).taskId === "string" &&
-					typeof (raw as PersistedMcpTask).server === "string" &&
-					typeof (raw as PersistedMcpTask).tool === "string" &&
-					typeof (raw as PersistedMcpTask).status === "string"
+					isRecord(raw) &&
+					typeof raw.taskId === "string" &&
+					typeof raw.server === "string" &&
+					typeof raw.tool === "string" &&
+					isMcpTaskStatus(raw.status)
 				) {
-					const item = raw as PersistedMcpTask;
-					this.tasks.set(item.taskId, {
-						taskId: item.taskId,
-						server: item.server,
-						tool: item.tool,
-						status: item.status,
-						pollIntervalMs: clampTaskPollInterval(item.pollIntervalMs),
-						updatedAt: typeof item.updatedAt === "number" ? item.updatedAt : this.now(),
-						...(item.statusMessage ? { statusMessage: item.statusMessage } : {}),
-					});
-					loaded.push(this.tasks.get(item.taskId)!);
+					const pollInterval = typeof raw.pollIntervalMs === "number" ? raw.pollIntervalMs : undefined;
+					const snapshot: PersistedMcpTask = {
+						taskId: raw.taskId,
+						server: raw.server,
+						tool: raw.tool,
+						status: raw.status,
+						pollIntervalMs: clampTaskPollInterval(pollInterval),
+						updatedAt:
+							typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) ? raw.updatedAt : this.now(),
+						...(typeof raw.statusMessage === "string" && raw.statusMessage
+							? { statusMessage: raw.statusMessage }
+							: {}),
+					};
+					this.tasks.set(snapshot.taskId, snapshot);
+					loaded.push({ ...snapshot });
 				}
 			}
 			return loaded;
@@ -133,11 +158,11 @@ export class McpTaskManager {
 
 	private persist(): void {
 		try {
+			if (isSymlink(this.storePath)) return;
 			const dir = dirname(this.storePath);
 			mkdirSync(dir, { recursive: true, mode: 0o700 });
 			chmodSync(dir, 0o700);
-			writeFileSync(this.storePath, `${JSON.stringify([...this.tasks.values()], null, 2)}\n`, { mode: 0o600 });
-			chmodSync(this.storePath, 0o600);
+			atomicWriteFileSync(this.storePath, `${JSON.stringify([...this.tasks.values()], null, 2)}\n`, { mode: 0o600 });
 		} catch {
 			// Persisting the task list is best-effort; the in-memory list stays authoritative.
 		}
@@ -193,7 +218,9 @@ export class McpTaskManager {
 		this.tasks.set(snapshot.taskId, snapshot);
 		this.persist();
 		this.registerRunRecord(snapshot);
-		if (!isTerminalStatus(snapshot.status)) {
+		if (isTerminalStatus(snapshot.status)) {
+			this.finishRunRecord(snapshot.taskId, snapshot.status);
+		} else {
 			this.schedulePoll(snapshot.taskId, () => Promise.resolve(client));
 		}
 		return { ...snapshot };
@@ -222,7 +249,8 @@ export class McpTaskManager {
 		current.status = latest.status;
 		current.pollIntervalMs = clampTaskPollInterval(latest.pollIntervalMs ?? current.pollIntervalMs);
 		current.updatedAt = this.now();
-		current.statusMessage = latest.statusMessage;
+		if (latest.statusMessage !== undefined) current.statusMessage = latest.statusMessage;
+		else delete current.statusMessage;
 		this.persist();
 		this.onStatusChange?.({ ...current });
 
@@ -285,7 +313,8 @@ export class McpTaskManager {
 			} catch {
 				// Polling stops on a transport error; the task keeps its last known state.
 			}
-			if (!this.disposed && this.tasks.has(taskId) && !isTerminalStatus(this.tasks.get(taskId)!.status)) {
+			const remaining = this.tasks.get(taskId);
+			if (!this.disposed && remaining && !isTerminalStatus(remaining.status)) {
 				this.schedulePoll(taskId, getClient);
 			}
 		}, snapshot.pollIntervalMs);

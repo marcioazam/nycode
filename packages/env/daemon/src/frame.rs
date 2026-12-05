@@ -117,4 +117,41 @@ mod tests {
         assert_eq!(frame.payload, vec![0, 255, 10]);
         assert!(read_frame(&mut &[][..]).unwrap().is_none());
     }
+
+    fn raw(length: u32, json_length: u32, rest: &[u8]) -> Vec<u8> {
+        let mut bytes = length.to_be_bytes().to_vec();
+        bytes.push(REQUEST);
+        bytes.extend_from_slice(&1u32.to_be_bytes());
+        bytes.extend_from_slice(&json_length.to_be_bytes());
+        bytes.extend_from_slice(rest);
+        bytes
+    }
+
+    #[test]
+    fn refuses_hostile_framing_without_panicking() {
+        let too_large = (MAX_FRAME + 1) as u32;
+        for (name, bytes) in [
+            ("length below the header", 8u32.to_be_bytes().to_vec()),
+            ("length above MAX_FRAME", too_large.to_be_bytes().to_vec()),
+            ("length u32::MAX", u32::MAX.to_be_bytes().to_vec()),
+            ("JSON beyond the frame", raw(10, 2, b"{")),
+            ("JSON length u32::MAX", raw(9, u32::MAX, b"")),
+            ("truncated body", raw(20, 0, b"abc")),
+        ] {
+            let error = read_frame(&mut bytes.as_slice()).err();
+            assert!(error.is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn keeps_framing_for_unparseable_json() {
+        let mut bytes = raw(9 + 3, 3, b"{x}");
+        bytes.extend(raw(9, 0, b""));
+        let mut input = bytes.as_slice();
+        let first = read_frame(&mut input).unwrap().unwrap();
+        assert_eq!(first.json, Value::Null);
+        let second = read_frame(&mut input).unwrap().unwrap();
+        assert_eq!(second.json, json!({}));
+        assert!(read_frame(&mut input).unwrap().is_none());
+    }
 }

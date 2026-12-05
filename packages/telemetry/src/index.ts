@@ -443,11 +443,13 @@ function bindTypedSpanStarter<Schemas extends TelemetrySchemaTuple>(
 	): Promise<unknown> =>
 		telemetryContext.startSpan({ name, attributes }, (span) =>
 			callback(
+				// Schema types only narrow event and attribute names of the same runtime span.
 				span as SpanInSchema<Schemas[number], SpanNameInSchemas<Schemas>>,
 				bindTypedSpanStarter<Schemas>(span),
 			),
 		);
 
+	// One runtime function backs the per-name overload set, which TypeScript cannot derive from the schemas.
 	return startSpan as TypedSpanStarter<Schemas>;
 }
 
@@ -471,15 +473,19 @@ export type {
 export { InMemoryTelemetryContext, telemetryNow } from "./memory.ts";
 
 const MAX_OPERATIONAL_STRING_LENGTH = 256;
-// Sensitive key filter applied at the arbitrary SpanAttributes boundary in recordStructuredSpan.
+// Sensitive key filter applied at the arbitrary SpanAttributes boundary in recordStructuredSpan. A `code` segment is
+// a payload (source, a one-time code) unless it names a status or exit code, which the builders below emit.
 const SENSITIVE_OPERATIONAL_KEY_PATTERN =
-	/(^|[._-])(token|secret|password|authorization|apikey|api_key|cookie|prompt|code|command|patch|body|payload|credential|raw_input|raw_output)([._-]|$)/i;
+	/(^|[._-])(token|secret|password|authorization|apikey|api_key|cookie|prompt|(?<!(?:status|exit)[._-])code|command|patch|body|payload|credential|raw_input|raw_output)([._-]|$)/i;
 
+/** `value` without control characters (C0, DEL, C1), capped at 256 UTF-16 units and trimmed. */
 function sanitizeOperationalLabel(value: string): string {
 	let cleaned = "";
-	for (let index = 0; index < value.length && cleaned.length < MAX_OPERATIONAL_STRING_LENGTH; index += 1) {
-		const code = value.charCodeAt(index);
-		if (code >= 0x20 && code !== 0x7f) cleaned += value[index];
+	// By code point, so the cap never keeps half of a surrogate pair.
+	for (const char of value) {
+		if (cleaned.length + char.length > MAX_OPERATIONAL_STRING_LENGTH) break;
+		const code = char.charCodeAt(0);
+		if (code >= 0x20 && (code < 0x7f || code > 0x9f)) cleaned += char;
 	}
 	return cleaned.trim();
 }
@@ -493,6 +499,7 @@ function sanitizeOperationalAttributes(attributes: SpanAttributes): Readonly<Spa
 			if (Number.isFinite(value)) sanitized[key] = value;
 		} else if (typeof value === "boolean") sanitized[key] = value;
 		else if (Array.isArray(value)) {
+			// Mapping keeps the array homogeneous; TypeScript widens it to a mixed array.
 			sanitized[key] = Object.freeze(
 				value.map((entry) => (typeof entry === "string" ? sanitizeOperationalLabel(entry) : entry)),
 			) as AttributeValue;
@@ -752,10 +759,12 @@ export function recordStructuredSpan(
 			}),
 		),
 	);
+	const parentId = sanitizeOperationalLabel(options.parentId ?? "");
 	const span: StoredSpan = Object.freeze({
-		id: options.id ? sanitizeOperationalLabel(options.id) : crypto.randomUUID(),
-		traceId: options.traceId ? sanitizeOperationalLabel(options.traceId) : crypto.randomUUID(),
-		...(options.parentId ? { parentId: sanitizeOperationalLabel(options.parentId) } : {}),
+		// An id that is absent, or empty once sanitized, is generated.
+		id: sanitizeOperationalLabel(options.id ?? "") || crypto.randomUUID(),
+		traceId: sanitizeOperationalLabel(options.traceId ?? "") || crypto.randomUUID(),
+		...(parentId ? { parentId } : {}),
 		name: sanitizeOperationalLabel(options.name),
 		startedMs,
 		endedMs,

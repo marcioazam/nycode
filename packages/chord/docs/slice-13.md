@@ -16,20 +16,20 @@ component's security baseline"); `design.md` §3, §4, §10, §21, §23 (all of 
 ```ts
 // start.ts (the app's start script)
 const app = await startApp<P>({
-	name: "acme",                                   // the default data directory: ~/.acme
-	dataDir: process.argv[2],                       // optional; no environment variables
-	listen: { host: "127.0.0.1", port: 8788 },
-	api: { name: "@acme/app", versions: ["v3"], modules: { "@acme/app/v3": apiV3, "@acme/app/v3/server": apiV3Server } },
-	kinds: { server: { platform: "node" }, worker: { platform: "node" }, web: { platform: "browser", packages: { react, "react/jsx-runtime": jsx } } },
-	principal: { server: { kind: "server" }, worker: (address) => ({ kind: "worker", key: address.key }) },
-	workers: [{
-		kind: Project,                              // a host kind the app defines, any params
-		entry: "./worker.ts",
-		start: (address, ctx) => ({ id: address.params.id }),
-		authorize: (principal, address) => mayReach(principal, address),
-		idleMs: () => 5 * 60_000,
-	}],
-	onError: (error) => log(error),
+ name: "acme",                                   // the default data directory: ~/.acme
+ dataDir: process.argv[2],                       // optional; no environment variables
+ listen: { host: "127.0.0.1", port: 8788 },
+ api: { name: "@acme/app", versions: ["v3"], modules: { "@acme/app/v3": apiV3, "@acme/app/v3/server": apiV3Server } },
+ kinds: { server: { platform: "node" }, worker: { platform: "node" }, web: { platform: "browser", packages: { react, "react/jsx-runtime": jsx } } },
+ principal: { server: { kind: "server" }, worker: (address) => ({ kind: "worker", key: address.key }) },
+ workers: [{
+  kind: Project,                              // a host kind the app defines, any params
+  entry: "./worker.ts",
+  start: (address, ctx) => ({ id: address.params.id }),
+  authorize: (principal, address) => mayReach(principal, address),
+  idleMs: () => 5 * 60_000,
+ }],
+ onError: (error) => log(error),
 }, ctx);
 // app.host, app.http, app.workers, app.plugins, app.applyChanges(ctx), app.exportAddress(address, ctx),
 // app.importAddress(archive, address, ctx), app.ownerLink(), app.close(ctx)
@@ -57,7 +57,7 @@ await startWorker<P>({ api, kinds, onError });   // reads the start message, ope
 - The app's principal type `P`; the kit needs only `principal.server` and `principal.worker(address)`. The kit adds
   one variant for its owner: `{ kind: "owner" }` must be assignable to `P` (a type check). (Superseded: decision "The
   kit's owner is a principal the app chooses".)
-- **Sign-ins** (`SignIns`, `app/sign-ins.ts`; named `Sessions` until 2026-11-13, decision "Sign-ins, not sessions"; a kit object on the server, persisted in the server store): `issue(principal,
+- **Sign-ins** (`SignIns`, `app/auth/sign-ins.ts`; named `Sessions` until 2026-11-13, decision "Sign-ins, not sessions"; a kit object on the server, persisted in the server store): `issue(principal,
   { label, kind: "browser" | "device" }, ctx)` returns a token; tokens stored hashed; `revoke(id)`; `list` (watchable:
   label, kind, created, last used). The kit's authenticator (contributed to `Authenticators`) reads the sign-in cookie
   (signed, `HttpOnly`, `SameSite=Strict`) or an `Authorization: Bearer` header, and gives its principal.

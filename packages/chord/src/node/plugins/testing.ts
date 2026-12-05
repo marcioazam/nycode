@@ -29,9 +29,9 @@ import {
 import { openNodeSqliteDatabase } from "../../sqlite/node.ts";
 import { openStore, sqliteBackend } from "../../store/index.ts";
 import type { ChordStore } from "../../store/store.ts";
-import { type AppApi, buildFacet } from "./build.ts";
-import { discoverPlugins, type Plugin } from "./discover.ts";
-import { evaluateFacet, type HostPackages } from "./evaluate.ts";
+import { type AppApi, buildFacet } from "./scripts/build.ts";
+import { evaluateFacet, type HostPackages } from "./scripts/evaluate.ts";
+import { discoverPlugins, type Plugin } from "./sources/discover.ts";
 
 /** What `testPlugin` takes besides the plugin's directory. */
 export type TestPluginOptions<P extends Principal = Principal> = {

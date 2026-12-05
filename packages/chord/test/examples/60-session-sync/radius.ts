@@ -9,7 +9,7 @@ import { ChordError } from "../../../src/data/index.ts";
 import { openNodeSqliteDatabase } from "../../../src/sqlite/node.ts";
 // Internal: the sync layer's batch apply (exported from `chord` marked internal) takes the `ChordStore` that
 // `openStore` returns behind the app-facing `Store` type.
-import { applyBatch } from "../../../src/store/apply-batch.ts";
+import { applyBatch } from "../../../src/store/commits/apply-batch.ts";
 import {
 	decodeJsonl,
 	importStore,

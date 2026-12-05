@@ -6,7 +6,7 @@ import { relative, resolve } from "node:path";
 import { contentAdvisory, scanUntrustedContent } from "../../core/content-safety/scan.ts";
 import { shrinkVerdict } from "../../core/content-safety/shrink.ts";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { experimentalEnabled } from "../../core/settings-nycode.ts";
+import { experimentalEnabled } from "../../core/settings/settings-nycode.ts";
 
 const SCANNED = new Set(["read", "web_fetch"]);
 

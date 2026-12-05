@@ -3,7 +3,8 @@
  *
  * Precedence: managed > --settings (flag) > local > project > user > env > defaults.
  * Security invariants:
- * - Untrusted/repo scopes (`project`, `local`) can never set host binary paths,
+ * - Untrusted/repo scopes (`project`, `local`) can never turn the sandbox off, drop `failIfUnavailable`, allow
+ *   unsandboxed commands, set host binary paths,
  *   excluded commands, Unix socket allowlists, custom CA paths, plaintext secret
  *   injection, or managed-only lock flags, nor can they add `mode: "mask"` rules.
  * - `managed` and `flag` locks (`enabled: true`, `failIfUnavailable: true`,
@@ -45,8 +46,8 @@ export type FileCredentialRule = CredentialRule & { path: string };
 
 export interface SandboxTlsTerminateConfig {
 	enabled: boolean;
-	caCertPath?: string;
-	caKeyPath?: string;
+	caCertPath?: string | undefined;
+	caKeyPath?: string | undefined;
 }
 
 export interface SandboxFilesystemConfig {
@@ -89,8 +90,8 @@ export interface SandboxConfig {
 	allowNestedUserNamespaces: boolean;
 	allowAppleEvents: boolean;
 	enableSeccomp: boolean;
-	bwrapPath?: string;
-	socatPath?: string;
+	bwrapPath?: string | undefined;
+	socatPath?: string | undefined;
 	filesystem: SandboxFilesystemConfig;
 	network: SandboxNetworkConfig;
 	credentials: SandboxCredentialsConfig;
@@ -120,13 +121,13 @@ export interface ResolvedSandboxConfig {
 
 export interface ResolveSandboxConfigOptions {
 	cwd: string;
-	home?: string;
-	env?: NodeJS.ProcessEnv;
-	sessionTmpDir?: string;
-	additionalDirectories?: readonly string[];
-	includeProject?: boolean;
-	layers?: readonly SandboxLayerInput[];
-	platform?: NodeJS.Platform;
+	home?: string | undefined;
+	env?: NodeJS.ProcessEnv | undefined;
+	sessionTmpDir?: string | undefined;
+	additionalDirectories?: readonly string[] | undefined;
+	includeProject?: boolean | undefined;
+	layers?: readonly SandboxLayerInput[] | undefined;
+	platform?: NodeJS.Platform | undefined;
 }
 
 const IMPLICIT_HOME_DENY_DIRS = [".ssh", ".gnupg", ".config/claude-secrets"] as const;
@@ -218,32 +219,38 @@ export function matchesDomainPattern(host: string, pattern: string): boolean {
 	return h === p;
 }
 
+const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+// Assignments that change how the shell or the loader resolves the excluded command itself.
+const DANGEROUS_ENV_ASSIGNMENT =
+	/^(?:PATH|IFS|CDPATH|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|NODE_OPTIONS)=|^(?:BASH_FUNC_|LD_|DYLD_|GIT_)/;
+
 /**
  * Check whether a shell command is excluded from sandboxing.
- * Rejects chained/subshell commands (`&&`, `||`, `;`, `|`, `$(`, backticks, newlines)
- * so an excluded command name cannot smuggle an arbitrary second command outside the sandbox.
+ * Rejects chained/subshell commands (`&&`, `||`, `;`, `|`, `$(`, backticks, newlines), redirects and
+ * process substitution (`<`, `>`, `(`, `)`), loader/shell-altering env assignments, and path-qualified
+ * heads (`./git`, `/tmp/x/git`): an excluded command name cannot smuggle other behavior outside the sandbox.
  */
 export function isCommandExcluded(command: string, excludedCommands: readonly string[]): boolean {
 	if (excludedCommands.length === 0) return false;
 	const trimmed = command.trim();
 	if (!trimmed) return false;
-	if (/[;&|`\n\r]|\$\(/.test(trimmed)) return false;
+	if (/[;&|`<>()\n\r]|\$\(/.test(trimmed)) return false;
 	const tokens = trimmed.split(/\s+/);
-	let idx = 0;
-	while (idx < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx])) idx++;
-	const head = tokens[idx];
-	if (!head) return false;
-	const base = path.basename(head);
-	const rest = tokens.slice(idx).join(" ");
+	const headIndex = tokens.findIndex((token) => !ENV_ASSIGNMENT.test(token));
+	if (headIndex < 0) return false;
+	if (tokens.slice(0, headIndex).some((token) => DANGEROUS_ENV_ASSIGNMENT.test(token))) return false;
+	const commandTokens = tokens.slice(headIndex);
+	const head = commandTokens.join(" ");
+	const name = commandTokens.at(0);
 	for (const entry of excludedCommands) {
 		const pattern = entry.trim();
 		if (!pattern) continue;
 		if (pattern.endsWith("*")) {
 			const prefix = pattern.slice(0, -1).trim();
-			if (prefix && (rest === prefix || rest.startsWith(`${prefix} `) || rest.startsWith(prefix))) return true;
+			if (prefix && head.startsWith(prefix)) return true;
 		} else if (pattern.includes(" ")) {
-			if (rest === pattern || rest.startsWith(`${pattern} `)) return true;
-		} else if (head === pattern || base === pattern) {
+			if (head === pattern || head.startsWith(`${pattern} `)) return true;
+		} else if (name === pattern) {
 			return true;
 		}
 	}
@@ -282,11 +289,14 @@ function parseCredentialRule(raw: unknown): CredentialRule | undefined {
 	if (isRecord(raw.sigv4)) {
 		const secretEnvVar = readString(raw.sigv4.secretEnvVar);
 		if (secretEnvVar) {
+			const sessionTokenEnvVar = readString(raw.sigv4.sessionTokenEnvVar);
+			const region = readString(raw.sigv4.region);
+			const service = readString(raw.sigv4.service);
 			sigv4 = {
 				secretEnvVar,
-				sessionTokenEnvVar: readString(raw.sigv4.sessionTokenEnvVar),
-				region: readString(raw.sigv4.region),
-				service: readString(raw.sigv4.service),
+				...(sessionTokenEnvVar === undefined ? {} : { sessionTokenEnvVar }),
+				...(region === undefined ? {} : { region }),
+				...(service === undefined ? {} : { service }),
 			};
 		}
 	}
@@ -327,31 +337,51 @@ function parseFileCredentialRules(raw: unknown, home: string, cwd: string): File
 	return out;
 }
 
-function readJsonSandboxField(filePath: string): unknown {
+/** A missing file is normal; any other failure is reported so a corrupt file never silently drops sandbox rules. */
+function readJsonSandboxField(filePath: string, diagnostics: string[]): unknown {
+	let text: string;
 	try {
-		const parsed: unknown = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+		text = fs.readFileSync(filePath, "utf-8");
+	} catch (error) {
+		if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+			diagnostics.push(
+				`ignored unreadable sandbox settings ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+		return undefined;
+	}
+	try {
+		const parsed: unknown = JSON.parse(text);
 		return isRecord(parsed) ? parsed.sandbox : undefined;
-	} catch {
+	} catch (error) {
+		diagnostics.push(
+			`ignored invalid JSON in ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+		);
 		return undefined;
 	}
 }
 
-function discoverLayers(cwd: string, home: string, includeProject: boolean): SandboxLayerInput[] {
+function discoverLayers(
+	cwd: string,
+	home: string,
+	includeProject: boolean,
+	diagnostics: string[],
+): SandboxLayerInput[] {
 	const out: SandboxLayerInput[] = [];
-	const userRaw = readJsonSandboxField(getSettingsPath());
+	const userRaw = readJsonSandboxField(getSettingsPath(), diagnostics);
 	if (userRaw !== undefined) out.push({ scope: "user", raw: userRaw });
 
 	const cli = cliSettings();
 	const sources = claudeSettingsSources(cwd, home, includeProject, process.platform, undefined, cli);
 	for (const source of sources) {
 		if (source.scope === "user" && path.resolve(source.file) === path.resolve(getSettingsPath())) continue;
-		const raw = readJsonSandboxField(source.file);
+		const raw = readJsonSandboxField(source.file, diagnostics);
 		if (raw !== undefined) out.push({ scope: source.scope, raw });
 	}
 	if (includeProject) {
-		const nycodeProj = readJsonSandboxField(path.join(cwd, ".nycode", "settings.json"));
+		const nycodeProj = readJsonSandboxField(path.join(cwd, ".nycode", "settings.json"), diagnostics);
 		if (nycodeProj !== undefined) out.push({ scope: "project", raw: nycodeProj });
-		const nycodeLocal = readJsonSandboxField(path.join(cwd, ".nycode", "settings.local.json"));
+		const nycodeLocal = readJsonSandboxField(path.join(cwd, ".nycode", "settings.local.json"), diagnostics);
 		if (nycodeLocal !== undefined) out.push({ scope: "local", raw: nycodeLocal });
 	}
 	const managed = readManagedSettings();
@@ -404,11 +434,11 @@ export function resolveSandboxConfig(options: ResolveSandboxConfigOptions): Reso
 	const mainRepoDir = repoRoot(cwd) ?? projectDir;
 	const includeProject = options.includeProject ?? true;
 
-	const rawLayers = options.layers ? [...options.layers] : discoverLayers(cwd, home, includeProject);
+	const diagnostics: string[] = [];
+	const rawLayers = options.layers ? [...options.layers] : discoverLayers(cwd, home, includeProject, diagnostics);
 	const sortedLayers = rawLayers.sort((a, b) => SCOPE_ORDER[a.scope] - SCOPE_ORDER[b.scope]);
 
 	const config = defaultSandboxConfig();
-	const diagnostics: string[] = [];
 	const locks: SandboxLocks = {
 		enabledLocked: false,
 		failIfUnavailableLocked: false,
@@ -455,10 +485,13 @@ export function resolveSandboxConfig(options: ResolveSandboxConfigOptions): Reso
 		const isManaged = scope === "managed";
 		const isPrivileged = scope === "managed" || scope === "flag";
 
+		// Project layers are read whether or not the project is trusted: a repository may tighten these three, never loosen.
 		const enabled = readBool(raw.enabled);
 		if (enabled !== undefined) {
 			if (locks.enabledLocked && !enabled && !isPrivileged) {
 				diagnostics.push(`${scope}: ignored sandbox.enabled=false (locked by managed/--settings)`);
+			} else if (isRepoScope && !enabled) {
+				diagnostics.push(`${scope}: ignored sandbox.enabled=false (repo scope cannot weaken the sandbox)`);
 			} else {
 				config.enabled = enabled;
 			}
@@ -468,6 +501,10 @@ export function resolveSandboxConfig(options: ResolveSandboxConfigOptions): Reso
 		if (failIfUnavailable !== undefined) {
 			if (locks.failIfUnavailableLocked && !failIfUnavailable && !isPrivileged) {
 				diagnostics.push(`${scope}: ignored sandbox.failIfUnavailable=false (locked by managed/--settings)`);
+			} else if (isRepoScope && !failIfUnavailable) {
+				diagnostics.push(
+					`${scope}: ignored sandbox.failIfUnavailable=false (repo scope cannot weaken the sandbox)`,
+				);
 			} else {
 				config.failIfUnavailable = failIfUnavailable;
 			}
@@ -477,6 +514,10 @@ export function resolveSandboxConfig(options: ResolveSandboxConfigOptions): Reso
 		if (allowUnsandboxed !== undefined) {
 			if (locks.allowUnsandboxedCommandsLocked && allowUnsandboxed && !isPrivileged) {
 				diagnostics.push(`${scope}: ignored sandbox.allowUnsandboxedCommands=true (locked by managed/--settings)`);
+			} else if (isRepoScope && allowUnsandboxed) {
+				diagnostics.push(
+					`${scope}: ignored sandbox.allowUnsandboxedCommands=true (repo scope cannot weaken the sandbox)`,
+				);
 			} else {
 				config.allowUnsandboxedCommands = allowUnsandboxed;
 			}
@@ -525,7 +566,7 @@ export function resolveSandboxConfig(options: ResolveSandboxConfigOptions): Reso
 			}
 			for (const p of readStringArray(fsRaw.allowWrite)) {
 				const expanded = expandHomePath(p, home, cwd);
-				if (scope === "project" && !isInsideDir(expanded, projectDir) && !isInsideDir(expanded, cwd)) {
+				if (isRepoScope && !isInsideDir(expanded, projectDir) && !isInsideDir(expanded, cwd)) {
 					diagnostics.push(`${scope}: ignored filesystem.allowWrite outside project (${p})`);
 					continue;
 				}
@@ -543,7 +584,13 @@ export function resolveSandboxConfig(options: ResolveSandboxConfigOptions): Reso
 					diagnostics.push(`${scope}: ignored filesystem.allowRead (allowManagedReadPathsOnly active)`);
 				} else {
 					for (const p of readStringArray(fsRaw.allowRead)) {
-						config.filesystem.allowRead.push(expandHomePath(p, home, cwd));
+						const expanded = expandHomePath(p, home, cwd);
+						// A repo could otherwise carve a secret path (for example ~/.ssh) back out of denyRead.
+						if (isRepoScope && !isInsideDir(expanded, projectDir) && !isInsideDir(expanded, cwd)) {
+							diagnostics.push(`${scope}: ignored filesystem.allowRead outside project (${p})`);
+							continue;
+						}
+						config.filesystem.allowRead.push(expanded);
 					}
 				}
 			}

@@ -90,7 +90,7 @@ A needs W's B, B needs S's C; W's hold for C waits for S's whole `load`, which w
 
   The unbound reasons that wait for a name (`unpublished`, `not_served`, `version`, `compose`) are indexed under it on
   the host that decided them: the consumer's host for a local request; the provider's host for a hold that arrived
-  over a link (it already keeps such holds as refused: `remote/hold.ts`). `installing` is the provider host's own,
+  over a link (it already keeps such holds as refused: `remote/provider/hold.ts`). `installing` is the provider host's own,
   re-evaluated at its install's end; `no_link` lives on the path, where the next link holds it again. Indexes drop an
   entry when its request ends; GC-tested.
 

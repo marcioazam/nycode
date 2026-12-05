@@ -76,7 +76,7 @@ function isProjectTooling(dir: string, cwd: string): boolean {
 	const relative = path.relative(cwd, dir);
 	if (relative === "") return true;
 	// Lexical containment: `..tools/...` is a directory inside cwd, only `..` itself or
-	// `../...` leaves it (the shape claude-rules.ts's containment check spells out).
+	// `../...` leaves it (the shape core/permissions/rules/path-rules.ts's containment check spells out).
 	if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return false;
 	return relative.split(path.sep).some((segment) => PROJECT_TOOLING_DIRS.has(segment));
 }

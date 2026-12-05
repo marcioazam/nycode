@@ -2,31 +2,31 @@
  * InteractiveMode methods, applied to InteractiveMode.prototype in interactive-mode.ts; `this` is the mode.
  */
 
-/**
- * Interactive mode for the coding agent.
- * Handles TUI rendering and user interaction, delegating business logic to AgentSession.
- */
-
 import type { ThinkingLevel } from "@nycode/agent-core";
 import type { Model } from "@nycode/ai/compat";
 import { type Component, TuiAltScreen } from "@nycode/tui";
 import { APP_NAME } from "../../../config.ts";
-import type { PromptDisposition } from "../../../core/agent-session.ts";
-import { modelSwitchCacheLoss } from "../../../core/cache-stats.ts";
-import { DEFAULT_THINKING_LEVEL, THINKING_LEVEL_OPTIONS } from "../../../core/defaults.ts";
-import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../../core/http-dispatcher.ts";
-import { findExactModelReferenceMatch } from "../../../core/model-resolver.ts";
-import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../../core/trust-manager.ts";
-import { formatTokens } from "../components/footer.ts";
-import { ModelSelectorComponent } from "../components/model-selector.ts";
-import { SettingsSelectorComponent } from "../components/settings-selector.ts";
-import { ThinkingSelectorComponent } from "../components/thinking-selector.ts";
-import { ToolExecutionComponent } from "../components/tool-execution.ts";
-import { TrustSelectorComponent } from "../components/trust-selector.ts";
+import type { PromptDisposition } from "../../../core/agent-session/agent-session-types.ts";
+import { configureHttpDispatcher, formatHttpIdleTimeoutMs } from "../../../core/http/http-dispatcher.ts";
+import { findExactModelReferenceMatch } from "../../../core/models/model-resolver.ts";
+import { DEFAULT_THINKING_LEVEL, THINKING_LEVEL_OPTIONS } from "../../../core/models/thinking-levels.ts";
+import { modelSwitchCacheLoss } from "../../../core/prompt-cache/cache-stats.ts";
+import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../../../core/trust/trust-manager.ts";
+import { formatTokens } from "../components/input-area/footer.ts";
+import { ModelSelectorComponent } from "../components/model-selectors/model-selector.ts";
+import { ThinkingSelectorComponent } from "../components/model-selectors/thinking-selector.ts";
+import { SettingsSelectorComponent } from "../components/settings/settings-selector.ts";
+import { TrustSelectorComponent } from "../components/startup-dialogs/trust-selector.ts";
+import { ToolExecutionComponent } from "../components/tool-output/tool-execution.ts";
 import type { InteractiveMode } from "../interactive-mode.ts";
-import { ANTHROPIC_SUBSCRIPTION_AUTH_WARNING, isAnthropicSubscriptionAuthKey } from "../mode/helpers.ts";
+import {
+	ANTHROPIC_SUBSCRIPTION_AUTH_WARNING,
+	isAnthropicSubscriptionAuthKey,
+} from "../mode-ui/provider-auth/anthropic-subscription.ts";
+import type { CompactionQueuedMessage } from "../mode-ui/transcript-items/compaction-types.ts";
 import { refreshModelCatalogs } from "../model-catalog-refresh.ts";
-import { getAvailableThemes, SYSTEM_THEME_NAME } from "../theme/theme.ts";
+import { SYSTEM_THEME_NAME } from "../theme/system-theme.ts";
+import { getAvailableThemes } from "../theme/theme.ts";
 
 /** Suffix for the model-switch status line: what the switch costs in uncached prompt tokens, or nothing. */
 export function cacheLossNotice(mode: InteractiveMode, model: Model<any>): string {
@@ -63,8 +63,7 @@ export const selectorMethods = {
 			);
 		};
 
-		const replayQueuedMessage = async (index: number): Promise<void> => {
-			const message = queuedMessages[index];
+		const replayQueuedMessage = async (message: CompactionQueuedMessage, index: number): Promise<void> => {
 			if (this.isExtensionCommand(message.text)) {
 				await this.session.prompt(message.text);
 				consumed.add(index);
@@ -77,42 +76,41 @@ export const selectorMethods = {
 			}
 		};
 
+		const replayFrom = async (start: number): Promise<void> => {
+			for (const [offset, message] of queuedMessages.slice(start).entries()) {
+				await replayQueuedMessage(message, start + offset);
+			}
+		};
+
 		try {
 			if (options?.willRetry) {
 				// When retry is pending, queue messages for the retry turn
-				for (let index = 0; index < queuedMessages.length; index++) {
-					await replayQueuedMessage(index);
-				}
+				await replayFrom(0);
 				this.updatePendingMessagesDisplay();
 				return;
 			}
 
 			// Find first non-extension-command message to use as prompt
-			const firstPromptIndex = queuedMessages.findIndex((message) => !this.isExtensionCommand(message.text));
-			if (firstPromptIndex === -1) {
+			const firstPrompt = queuedMessages.find((message) => !this.isExtensionCommand(message.text));
+			if (!firstPrompt) {
 				// All extension commands - execute them all
-				for (let index = 0; index < queuedMessages.length; index++) {
-					await this.session.prompt(queuedMessages[index].text);
+				for (const [index, message] of queuedMessages.entries()) {
+					await this.session.prompt(message.text);
 					consumed.add(index);
 				}
 				return;
 			}
+			const firstPromptIndex = queuedMessages.indexOf(firstPrompt);
 
 			// Execute any extension commands before the first prompt
-			for (let index = 0; index < firstPromptIndex; index++) {
-				await this.session.prompt(queuedMessages[index].text);
+			for (const [index, message] of queuedMessages.slice(0, firstPromptIndex).entries()) {
+				await this.session.prompt(message.text);
 				consumed.add(index);
 			}
 
-			const firstPrompt = queuedMessages[firstPromptIndex];
 			let preflightDisposition: PromptDisposition | undefined;
 			let preflightSettled = false;
-			let resolvePreflight!: () => void;
-			let rejectPreflight!: (error: unknown) => void;
-			const preflightReady = new Promise<void>((resolve, reject) => {
-				resolvePreflight = resolve;
-				rejectPreflight = reject;
-			});
+			const preflight = Promise.withResolvers<void>();
 
 			// Start a prompt when idle, or queue it into a run still finishing compaction.
 			// Wait for preflight to accept or reject before replaying the rest of the queue.
@@ -122,20 +120,20 @@ export const selectorMethods = {
 					if (preflightSettled) return;
 					preflightSettled = true;
 					preflightDisposition = disposition;
-					resolvePreflight();
+					preflight.resolve();
 				},
 			});
 			void promptPromise.then(
 				() => {
 					if (!preflightSettled) {
 						preflightSettled = true;
-						resolvePreflight();
+						preflight.resolve();
 					}
 				},
 				(error) => {
 					if (!preflightSettled) {
 						preflightSettled = true;
-						rejectPreflight(error);
+						preflight.reject(error);
 					} else {
 						this.showError(
 							`Failed to send queued message: ${error instanceof Error ? error.message : String(error)}`,
@@ -144,15 +142,13 @@ export const selectorMethods = {
 				},
 			);
 
-			await preflightReady;
+			await preflight.promise;
 			if (preflightDisposition !== "queued") {
 				consumed.add(firstPromptIndex);
 			}
 
 			// Queue remaining messages
-			for (let index = firstPromptIndex + 1; index < queuedMessages.length; index++) {
-				await replayQueuedMessage(index);
-			}
+			await replayFrom(firstPromptIndex + 1);
 			this.updatePendingMessagesDisplay();
 		} catch (error) {
 			restoreQueue(error);
@@ -622,15 +618,30 @@ export const selectorMethods = {
 	showTrustSelector(this: InteractiveMode): void {
 		const cwd = this.sessionManager.getCwd();
 		const trustStore = new ProjectTrustStore(this.runtimeHost.services.agentDir);
-		const savedDecision = trustStore.getEntry(cwd);
+		let savedDecision: ReturnType<ProjectTrustStore["getEntry"]>;
+		try {
+			savedDecision = trustStore.getEntry(cwd);
+		} catch (error) {
+			this.showError(
+				`Could not read the project trust store: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			return;
+		}
 		this.showSelector((done) => {
 			const selector = new TrustSelectorComponent({
 				cwd,
 				savedDecision,
 				projectTrusted: this.settingsManager.isProjectTrusted(),
 				onSelect: (selection) => {
-					trustStore.setMany(selection.updates);
 					done();
+					try {
+						trustStore.setMany(selection.updates);
+					} catch (error) {
+						this.showError(
+							`Could not save the trust decision: ${error instanceof Error ? error.message : String(error)}`,
+						);
+						return;
+					}
 					this.showStatus(
 						`Saved trust decision: ${selection.trusted ? "trusted" : "untrusted"}. Restart ${APP_NAME} for this to take effect.`,
 					);

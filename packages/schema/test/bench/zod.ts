@@ -36,8 +36,8 @@ const richText = z.strictObject({
 type PageBlock = {
 	type: "paragraph" | "heading_1" | "heading_2" | "bulleted_list_item" | "to_do";
 	rich_text: z.infer<typeof richText>[];
-	checked?: boolean;
-	children?: PageBlock[];
+	checked?: boolean | undefined;
+	children?: PageBlock[] | undefined;
 };
 
 const pageBlock: z.ZodType<PageBlock> = z.lazy(() =>
@@ -139,7 +139,9 @@ type Json = Record<string, unknown>;
 export function nativeZod(schema: Json, root: Json = schema): z.ZodType {
 	if (typeof schema.$ref === "string") {
 		const name = schema.$ref.replace("#/$defs/", "");
-		return nativeZod((root.$defs as Record<string, Json>)[name], root);
+		const definition = (root.$defs as Record<string, Json>)[name];
+		if (definition === undefined) throw new Error(`no $defs entry for ${schema.$ref}`);
+		return nativeZod(definition, root);
 	}
 	const built = nativeType(schema, root);
 	return typeof schema.description === "string" ? built.describe(schema.description) : built;

@@ -42,6 +42,10 @@ def shrunk_rates(
     _, ref = report._load(ref_dir)
     a, b = report._clean([ny, ref])
     tasks = sorted(a)
+    if not tasks:
+        raise ValueError(
+            "no task ran in both arms without an errored run: nothing to simulate"
+        )
 
     def shrink(arm: dict[str, stats.TaskStat]) -> list[float]:
         counts = [(round(arm[t]["rate"] * arm[t]["n"]), arm[t]["n"]) for t in tasks]
@@ -166,16 +170,14 @@ def render(data: dict[str, Any]) -> str:
 
 
 def run(ny_dir: Path, ref_dir: Path, deltas: str, ks: str, ns: str, sims: int, json_out: Path | None) -> str:  # fmt: skip
+    ks_, ns_ = [int(x) for x in ks.split(",")], [int(x) for x in ns.split(",")]
+    if (
+        sims < 1 or min(ks_) < 1 or min(ns_) < 1
+    ):  # k = 0 divides by zero in `simulate`, n = 0 has no tasks to test
+        raise ValueError("--ks, --ns and --sims must be positive")
     ny, ref = shrunk_rates(ny_dir, ref_dir)
     ds = [float(x) for x in deltas.split(",")]
-    cells = grid(
-        ny,
-        ref,
-        ds,
-        [int(x) for x in ks.split(",")],
-        [int(x) for x in ns.split(",")],
-        sims,
-    )
+    cells = grid(ny, ref, ds, ks_, ns_, sims)
     data = {
         "tasks": len(ref),
         "sims": sims,

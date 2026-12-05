@@ -85,11 +85,11 @@ function encodeChatMessagePrompt(
 	content: ContentPart[],
 	source: number,
 	opts: {
-		toolCallId?: string;
-		toolCalls?: ChatToolCall[];
-		thinking?: ChatThinking;
-		isError?: boolean;
-		geminiSignature?: string;
+		toolCallId?: string | undefined;
+		toolCalls?: ChatToolCall[] | undefined;
+		thinking?: ChatThinking | undefined;
+		isError?: boolean | undefined;
+		geminiSignature?: string | undefined;
 	},
 ): Buffer {
 	const text = content

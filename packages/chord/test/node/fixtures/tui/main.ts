@@ -5,8 +5,8 @@
 // process; each Ctrl-C it gets is a line `ctrl-c` (it ends nothing).
 
 import * as chord from "../../../../src/index.ts";
-import type { Bridge } from "../../../../src/tui/bridge.ts";
 import { startTerminalRuntime, TuiScope } from "../../../../src/tui/index.ts";
+import type { Bridge } from "../../../../src/tui/launcher-link/bridge.ts";
 import * as tuiApi from "./api.ts";
 import { emitterEscape, escapes, getterEscape, importEscape, processShape } from "./escapes.ts";
 

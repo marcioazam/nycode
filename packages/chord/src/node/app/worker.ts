@@ -17,8 +17,8 @@ import { sendWorkerTelemetry, TelemetryRecorder } from "../../telemetry-ingest/i
 import type { Watchable } from "../../watch.ts";
 import { workerMain } from "../workers/child.ts";
 import type { AppApi, AppKind, KitStart } from "./app.ts";
-import { hostDataFacet } from "./data.ts";
-import { filesFacet } from "./files.ts";
+import { hostDataFacet } from "./archive/data.ts";
+import { filesFacet } from "./files/files.ts";
 import { workerInfoFacet } from "./info.ts";
 import { privateDirectory, privateStore } from "./layout.ts";
 

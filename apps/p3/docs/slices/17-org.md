@@ -12,9 +12,9 @@ The brief is filled out when the slice is next.
 
 **Also read (docs audit, 2026-11-14; "Chord dec." is `packages/chord/docs/decisions.md` by entry title and line, "archive" is `../archive/`, "research" is `/home/badlogic/chord-notes/research/p3-people-2026-11-13/` on slayer):**
 
--  `people/book.md:395-418` (profile JSON); decisions.md:153-174 (withdrawn, but the enrollment specifics
+- `people/book.md:395-418` (profile JSON); decisions.md:153-174 (withdrawn, but the enrollment specifics
   match book.md) and :207-210 (dates); `research/org-consult-*.md` (adversaries, cache, "needs now"); conflict
-  2.2 #14; `apps/p2/plugins/envs/` (Gondolin), `apps/p2/docs/remote-envs.md`; `src/node/plugins/discover.ts` (first
+  2.2 #14; `apps/p2/plugins/envs/` (Gondolin), `apps/p2/docs/remote-envs.md`; `src/node/plugins/sources/discover.ts` (first
   root wins).
 
 **Open or to carry (docs audit):**

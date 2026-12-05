@@ -1,14 +1,14 @@
 /**
  * Plan management (UI): the user's own marks over the plan items (skip), the detail drawer of one step,
  * the keys that are valid for it, and opening the plan as a file. No I/O except `openPlanFile`.
- * Record: docs/nycode-interactive-display-2026-11-13.md ("Plan: gestão interativa").
  */
 import { spawn } from "node:child_process";
 import { truncateToWidth, wrapTextWithAnsi } from "@nycode/tui";
 
+import { sanitizarTextoPlano } from "../_shared/ui/a11y.ts";
 import type { UiTheme } from "../subagent/fleet-ui/panel.ts";
+import type { TodoItem } from "./plan-tasks.ts";
 import { formatDuration, formatSpend, type PlanTimes, spendSince } from "./table.ts";
-import type { TodoItem } from "./utils.ts";
 
 /** What the user did to a step; never touches a step the agent has already completed. */
 export interface Mark {
@@ -44,12 +44,22 @@ export interface DrawerInfo {
 	file?: string;
 }
 
+const cleanInline = (text: string): string =>
+	sanitizarTextoPlano(text)
+		.replace(/[\t\n]+/g, " ")
+		.trim();
+
 /** The drawer under the selected row: a framed block of facts; empty facts are left out. */
 export function drawerLines(item: TodoItem, info: DrawerInfo, theme: UiTheme, width: number): string[] {
 	const dim = (s: string): string => theme.fg("dim", s);
+	const safeState = cleanInline(info.state);
+	const safeAgent = info.agent ? cleanInline(info.agent) : "";
+	const safeNote = item.note ? cleanInline(item.note) : "";
+	const safeText = cleanInline(item.text);
+	const safeFile = info.file ? cleanInline(info.file) : "";
 	const facts = [
-		info.state,
-		info.agent ? `agente ${info.agent}` : "",
+		safeState,
+		safeAgent ? `agente ${safeAgent}` : "",
 		info.tookMs !== undefined
 			? `levou ${formatDuration(info.tookMs)}`
 			: info.runningMs !== undefined
@@ -58,17 +68,18 @@ export function drawerLines(item: TodoItem, info: DrawerInfo, theme: UiTheme, wi
 		info.spend && (info.spend.tokens > 0 || info.spend.cost > 0) ? formatSpend(info.spend) : "",
 	].filter(Boolean);
 	// The step's description (bullets of the plan text): at most 6 wrapped lines, then `…`.
-	const wrapped = (item.description ?? "")
+	const wrapped = sanitizarTextoPlano(item.description ?? "")
 		.split("\n")
+		.map((l) => l.replace(/\t+/g, " "))
 		.filter(Boolean)
 		.flatMap((l) => wrapTextWithAnsi(l, Math.max(8, Math.min(width, 72) - 3)));
 	const description = wrapped.length > 6 ? [...wrapped.slice(0, 6), "…"] : wrapped;
 	const body = [
 		dim("│ ") + facts.join(dim(" · ")),
 		...description.map((l) => dim("│ ") + dim(l)),
-		item.note ? dim("│ ") + theme.fg(item.status === "skipped" ? "dim" : "warning", `nota: ${item.note}`) : "",
-		dim("│ ") + dim(`tarefa: ${item.text}`),
-		info.file ? dim("│ ") + dim(`plano: ${info.file}`) : "",
+		safeNote ? dim("│ ") + theme.fg(item.status === "skipped" ? "dim" : "warning", `nota: ${safeNote}`) : "",
+		dim("│ ") + dim(`tarefa: ${safeText}`),
+		safeFile ? dim("│ ") + dim(`plano: ${safeFile}`) : "",
 	].filter(Boolean);
 	const title = `passo ${String(item.step).padStart(2, "0")}`;
 	return [

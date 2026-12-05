@@ -15,24 +15,21 @@ import { createHost, type Host, type HostError, type Reference } from "../../src
 import { type Link, memoryLinkPair } from "../../src/link/index.ts";
 import { binaryCodec, Channel, type Message, textCodec } from "../../src/link/internal.ts";
 import { chordMetrics } from "../../src/telemetry.ts";
-import { pendingWait } from "../pending.ts";
+import { SERVER_ADDRESS, Server } from "../support/hosts.ts";
 import {
 	bindNext,
-	expectCollected,
-	flushed,
 	forEachCodec,
 	linked,
-	metered,
 	Notes,
 	RAW_PEER,
 	RawPeer,
 	rawLinked,
 	rawProvider,
-	SERVER_ADDRESS,
-	Server,
 	testCodec,
 	transported,
-} from "../support.ts";
+} from "../support/links.ts";
+import { expectCollected, flushed, metered } from "../support/observation.ts";
+import { pendingWait } from "../waiting/pending.ts";
 import { socketLink } from "./fixtures/socket-link.ts";
 import { Counter } from "./fixtures/stall.ts";
 
@@ -184,6 +181,26 @@ describe("the heartbeat", () => {
 		// Reported once, and counted with its reason (slice 15 §4): nothing else would tell that holders wait.
 		expect(errors).toEqual([{ kind: "link_closed", reason: "heartbeat", role: "parent" }]);
 		expect(closedReasons(meter)).toEqual(["heartbeat"]);
+	});
+
+	it("counts the heartbeat's pings and pongs in chord.link.bytes, as every encoded message (U07-CH05-001)", async () => {
+		const meter = await metered();
+		const { peer } = await rawLinked(() => {}, { telemetry: meter.context.telemetry });
+		const sent = () =>
+			meter.telemetry
+				.getMetrics()
+				.filter(({ name, attributes }) => name === "chord.link.bytes" && attributes.direction === "sent")
+				.reduce((sum, { value }) => sum + value, 0);
+		await transported();
+		const before = sent();
+		await elapse(16_000);
+		const pingBytes = testCodec().encode({ kind: "ping" }).byteLength;
+		const pongBytes = testCodec().encode({ kind: "pong" }).byteLength;
+		// One liveness ping went out, unanswered; nothing else did.
+		expect(sent() - before).toBe(pingBytes);
+		peer.send({ kind: "ping" });
+		await transported();
+		expect(sent() - before).toBe(pingBytes + pongBytes);
 	});
 
 	it("counts every closed link by its reason, and reports only the heartbeat's", async () => {

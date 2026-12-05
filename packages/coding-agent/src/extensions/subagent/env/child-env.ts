@@ -1,9 +1,9 @@
 // Env a subagent child receives from its agent definition and the experimental flags: per-agent permissions,
 // the max-turns summary step and the parent's cache affinity key.
 import type { ExtensionAPI } from "../../../core/extensions/types.ts";
-import { MAX_TURNS_ENV, MAX_TURNS_SUMMARY_ENV } from "../../../core/max-turns-summary.ts";
 import { AGENT_PERMISSIONS_ENV, chainAgentPermissions } from "../../../core/permissions/rules/agent-layer.ts";
-import { type ExperimentalFeature, experimentalEnabled } from "../../../core/settings-nycode.ts";
+import { type ExperimentalFeature, experimentalEnabled } from "../../../core/settings/settings-nycode.ts";
+import { MAX_TURNS_ENV, MAX_TURNS_SUMMARY_ENV } from "../../../core/subagent/max-turns-summary.ts";
 import type { AgentConfig } from "../registry/agents.ts";
 
 /** Routing key the child sends to its provider instead of its own session id (experimental.subagentCacheAffinity). */
@@ -44,6 +44,22 @@ function summarizesOnMaxTurns(agent: AgentConfig): boolean {
 export function turnKillLimit(agent: AgentConfig): number | undefined {
 	if (agent.maxTurns === undefined) return undefined;
 	return summarizesOnMaxTurns(agent) ? agent.maxTurns + 1 : agent.maxTurns;
+}
+
+const TRACEPARENT_LOOKUP = Symbol.for("nycode:diag-traceparent");
+
+/** TRACEPARENT of the `subagent` tool span in flight, so the child's spans nest under it (G2): the diagnostics
+ * extension publishes a per-toolCallId lookup; absent (diagnostics off, unknown id) the child keeps what it inherits. */
+export function traceparentEnv(toolCallId: string | undefined): Record<string, string> {
+	if (!toolCallId) return {};
+	try {
+		const lookup = (globalThis as Record<symbol, unknown>)[TRACEPARENT_LOOKUP];
+		if (typeof lookup !== "function") return {};
+		const tp = (lookup as (id: string) => unknown)(toolCallId);
+		return typeof tp === "string" && tp !== "" ? { TRACEPARENT: tp } : {};
+	} catch {
+		return {};
+	}
 }
 
 /** Child env for one agent run; empty when the agent and the flags ask for nothing. */

@@ -7,9 +7,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import type { Context } from "../../context/index.ts";
-import type { Connection } from "./admission.ts";
-import { type Incoming, isForwarding } from "./incoming.ts";
-import type { Answer } from "./response.ts";
+import type { Connection } from "./request/admission.ts";
+import { type Incoming, isForwarding } from "./request/incoming.ts";
+import type { Answer } from "./response/response.ts";
 import { UNCARRIED } from "./router.ts";
 
 /** Where a listener listens. */
@@ -175,6 +175,7 @@ export function nodeRequest(message: IncomingMessage, res: ServerResponse): Node
 function webRequestOf(message: IncomingMessage, url: string, signal?: AbortSignal): Request {
 	const headers = new Headers();
 	const raw = message.rawHeaders;
+	// `!`s: Node's rawHeaders is name/value pairs, so `index` and `index + 1` are both inside it.
 	for (let index = 0; index < raw.length; index += 2) headers.append(raw[index]!, raw[index + 1]!);
 	const method = message.method ?? "GET";
 	const init: RequestInit & { duplex?: "half" } = { method, headers, ...(signal === undefined ? {} : { signal }) };

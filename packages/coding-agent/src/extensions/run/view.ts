@@ -110,10 +110,11 @@ export const KEYS = [
 export function footer(theme: UiTheme, width: number, view: View): string {
 	if (view.filtering)
 		return truncateToWidth(theme.fg("dim", `/ filtro: ${sanitize(view.filter)}▮ · ⏎ aplicar · esc limpar`), width);
+	const escKey = KEYS[KEYS.length - 1] ?? "esc voltar";
 	const keys = KEYS.slice(0, -1);
 	const fit: string[] = [];
-	for (const k of keys) if (visibleWidth([...fit, k, KEYS.at(-1)!].join(" · ")) <= width) fit.push(k);
-	const text = [...fit, KEYS.at(-1)!].join(" · ");
+	for (const k of keys) if (visibleWidth([...fit, k, escKey].join(" · ")) <= width) fit.push(k);
+	const text = [...fit, escKey].join(" · ");
 	return truncateToWidth(theme.fg("dim", text), width);
 }
 
@@ -141,7 +142,7 @@ export function renderRun(
 		theme,
 	);
 	// Spinner beside the count while any run is live (user request 2026-11-14), the Sub Agents spinner and cadence.
-	const spin = view.motion && st.some((s) => !ended(s)) ? `${theme.fg("text", SPINNER[spinnerAt(now)]!)} ` : "";
+	const spin = view.motion && st.some((s) => !ended(s)) ? `${theme.fg("text", SPINNER[spinnerAt(now)] ?? "")} ` : "";
 	const plainHead = truncateToWidth(
 		`${chip("run", theme, view.focused ? "accent" : undefined)} ${spin}${summary}${filterNote}`,
 		width,
@@ -168,7 +169,8 @@ export function renderRun(
 	for (const r of shown) {
 		const st = displayState(r, now);
 		const sel = view.focused && r.id === view.selectedId;
-		const glyph = st === "running" && view.motion ? PULSE[Math.floor(now / 200) % PULSE.length]! : GLYPH[st];
+		const glyph =
+			st === "running" && view.motion ? (PULSE[Math.floor(now / 200) % PULSE.length] ?? GLYPH[st]) : GLYPH[st];
 		const time = clock((r.endedAt ?? now) - r.startedAt).padStart(TIME_W);
 		const info = detail(r, st, now);
 		const infoW = infoCol;

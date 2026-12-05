@@ -5,26 +5,21 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
-import type { ExtensionAPI, ExtensionCommandContext } from "../../../../core/extensions/types.ts";
-import { addPromptSection } from "../../../_shared/commands/prompt-options.ts";
+import type { ExtensionCommandContext } from "../../../../core/extensions/types.ts";
+import type { SessionEntry } from "../../../../core/session/session-manager.ts";
+import { addPromptSection, type PromptEvent } from "../../../_shared/commands/prompt-options.ts";
+import { findBlockedSecretDir, safeReal } from "../../directory/path.ts";
 import { agentDir } from "../settings/store.ts";
 
 export const ENTRY = "claude-add-dir";
 export const MAX_DIRS = 16;
+const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /** Diretórios de segredos/credenciais nunca viram "diretório de trabalho". */
 function blocked(real: string, home: string, agent: string): string | undefined {
 	if (real === sep) return "a raiz do sistema é ampla demais";
-	if (real === home) return "o diretório home inteiro é amplo demais";
-	const bad = [
-		join(home, ".ssh"),
-		join(home, ".aws"),
-		join(home, ".gnupg"),
-		join(home, ".config", "gcloud"),
-		join(home, ".kube"),
-		agent,
-	];
-	const hit = bad.find((b) => real === b || real.startsWith(b + sep));
+	if (real === safeReal(home)) return "o diretório home inteiro é amplo demais";
+	const hit = findBlockedSecretDir(real, home, agent);
 	return hit ? `${hit} guarda segredos/credenciais` : undefined;
 }
 
@@ -35,7 +30,15 @@ export function validateDir(
 	agent = agentDir(),
 ): { ok: true; dir: string } | { ok: false; error: string } {
 	if (!input) return { ok: false, error: "informe um diretório" };
-	const p = input.startsWith("~") ? join(home, input.slice(1)) : isAbsolute(input) ? input : resolve(cwd, input);
+	if (CONTROL.test(input)) return { ok: false, error: "caminho com caracteres de controle" };
+	const p =
+		input === "~"
+			? home
+			: input.startsWith("~/")
+				? join(home, input.slice(2))
+				: isAbsolute(input)
+					? input
+					: resolve(cwd, input);
 	let real: string;
 	try {
 		real = realpathSync(p);
@@ -43,32 +46,47 @@ export function validateDir(
 	} catch {
 		return { ok: false, error: `${input} não existe ou não é acessível` };
 	}
-	const why = blocked(real, realpathSyncSafe(home), realpathSyncSafe(agent));
+	if (CONTROL.test(real)) return { ok: false, error: "caminho com caracteres de controle" };
+	const why = blocked(real, home, agent);
 	return why ? { ok: false, error: `recusado: ${why}` } : { ok: true, dir: real };
 }
-const realpathSyncSafe = (p: string) => {
-	try {
-		return realpathSync(p);
-	} catch {
-		return p;
-	}
-};
 
-type Ctx = Pick<ExtensionCommandContext, "ui" | "cwd">;
-type Api = Pick<ExtensionAPI, "appendEntry" | "on" | "registerCommand">;
+export interface AddDirCommandContext {
+	ui: Pick<ExtensionCommandContext["ui"], "notify">;
+	cwd: string;
+}
+export interface AddDirSessionContext {
+	sessionManager: { getEntries(): readonly SessionEntry[] };
+}
+export interface AddDirRegisterAPI {
+	appendEntry(customType: string, data?: unknown): void;
+	on(event: "session_start", handler: (event: unknown, ctx: AddDirSessionContext) => Promise<void> | void): void;
+	on(
+		event: "before_agent_start",
+		handler: (
+			event: PromptEvent,
+		) => Promise<{ systemPrompt?: string } | undefined> | { systemPrompt?: string } | undefined,
+	): void;
+	registerCommand(
+		name: string,
+		options: { description?: string; handler: (args: string, ctx: AddDirCommandContext) => Promise<void> },
+	): void;
+}
+type Ctx = AddDirCommandContext;
 
-export function registerAddDir(nycode: Api): void {
+export function registerAddDir(nycode: AddDirRegisterAPI): void {
 	let dirs: string[] = [];
 	const save = () => nycode.appendEntry(ENTRY, { dirs });
 	nycode.on("session_start", async (_e, ctx) => {
 		dirs = [];
-		for (const e of ctx.sessionManager.getEntries() as {
-			type: string;
-			customType?: string;
-			data?: { dirs?: unknown };
-		}[])
-			if (e.type === "custom" && e.customType === ENTRY && Array.isArray(e.data?.dirs))
-				dirs = e.data.dirs.filter((d): d is string => typeof d === "string");
+		for (const e of ctx.sessionManager.getEntries()) {
+			if (e.type === "custom" && e.customType === ENTRY) {
+				const rawDirs: unknown = e.data && typeof e.data === "object" ? Reflect.get(e.data, "dirs") : undefined;
+				if (Array.isArray(rawDirs)) {
+					dirs = rawDirs.filter((d): d is string => typeof d === "string" && !CONTROL.test(d));
+				}
+			}
+		}
 	});
 	nycode.on("before_agent_start", async (event) => {
 		if (!dirs.length) return undefined;

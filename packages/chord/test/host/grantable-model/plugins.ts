@@ -16,11 +16,12 @@ import {
 } from "../../../src/contracts/index.ts";
 import { type DocumentDefinition, defineDocument } from "../../../src/documents/index.ts";
 import { allow, defineFacet, deny, type FacetHost, type Self } from "../../../src/host/index.ts";
-import type { PluginFacet } from "../../../src/host/staging.ts";
+import type { PluginFacet } from "../../../src/host/reload/staging.ts";
 import type { JsonValue } from "../../../src/json.ts";
 import { constant } from "../../../src/state/index.ts";
 import type { Watchable } from "../../../src/watch.ts";
-import { Server, type TestPrincipal, tickLabel } from "../../support.ts";
+import { Server, type TestPrincipal } from "../../support/hosts.ts";
+import { tickLabel } from "../../support/links.ts";
 import {
 	type AcceptsSpec,
 	type Case,

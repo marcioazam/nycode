@@ -1,8 +1,6 @@
 // A `write` that would wipe most of a curated document (experimental.contentGuards): overwriting docs, plans or agent
 // instruction files with a fraction of their lines (the "... rest unchanged" mistake) is stopped and the model is
 // pointed at `edit`. Only curated files of 40 lines or more count; a result under 40% of the old lines is a shrink.
-import path from "node:path";
-
 export const SHRINK_MIN_LINES = 40;
 export const SHRINK_MIN_RATIO = 0.4;
 const CURATED_NAMES = new Set([
@@ -19,11 +17,9 @@ export type ShrinkVerdict = { readonly kind: "ok" } | { readonly kind: "blocked"
 
 /** Whether `file` (relative to the project) is a curated document: under docs/ or plans/, or a known file name. */
 export function isCuratedDocument(file: string): boolean {
-	const parts = file.split(/[\\/]/);
-	return (
-		CURATED_NAMES.has(path.basename(file)) ||
-		(file.endsWith(".md") && (parts.includes("docs") || parts.includes("plans")))
-	);
+	const parts = file.split(/[\\/]/).filter(Boolean);
+	const base = parts.at(-1) ?? "";
+	return CURATED_NAMES.has(base) || (file.endsWith(".md") && (parts.includes("docs") || parts.includes("plans")));
 }
 
 const lineCount = (text: string) => (text === "" ? 0 : text.split("\n").length);

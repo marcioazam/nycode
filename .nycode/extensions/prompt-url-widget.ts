@@ -13,14 +13,18 @@ type PromptMatch = {
 	target: string;
 };
 
+// `| undefined` on every property: the gh API JSON and the fallback objects omit or
+// carry undefined freely, and every reader treats undefined as absent (`??`, truthiness).
 type GhMetadata = {
-	title?: string;
-	detail?: string;
-	displayUrl?: string;
-	author?: {
-		login?: string;
-		name?: string | null;
-	};
+	title?: string | undefined;
+	detail?: string | undefined;
+	displayUrl?: string | undefined;
+	author?:
+		| {
+				login?: string;
+				name?: string | null;
+		  }
+		| undefined;
 };
 
 type GitHubAdvisoryMetadata = {
@@ -79,10 +83,7 @@ function parseAdvisoryUrl(value: string): AdvisoryRef | undefined {
 
 function unquoteYamlValue(value: string): string {
 	const trimmed = value.trim();
-	if (
-		(trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-		(trimmed.startsWith("'") && trimmed.endsWith("'"))
-	) {
+	if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
 		return trimmed.slice(1, -1);
 	}
 	return trimmed;
@@ -114,7 +115,11 @@ function formatAdvisoryDetail(advisory: GitHubAdvisoryMetadata): string | undefi
 	return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
-async function fetchAdvisoryMetadata(nycode: ExtensionAPI, cwd: string, target: string): Promise<GhMetadata | undefined> {
+async function fetchAdvisoryMetadata(
+	nycode: ExtensionAPI,
+	cwd: string,
+	target: string,
+): Promise<GhMetadata | undefined> {
 	const advisoryRef = parseAdvisoryUrl(target) ?? (await readAdvisoryRefFromDraft(cwd, target));
 	if (!advisoryRef) return undefined;
 
@@ -191,7 +196,7 @@ export default function promptUrlWidgetExtension(nycode: ExtensionAPI) {
 		});
 	};
 
-	const applySessionName = (ctx: ExtensionContext, match: PromptMatch, metadata?: GhMetadata) => {
+	const applySessionName = (match: PromptMatch, metadata?: GhMetadata) => {
 		const label = getPromptLabel(match.kind);
 		const displayTarget = metadata?.displayUrl ?? match.target;
 		const trimmedTitle = metadata?.title?.trim();
@@ -210,10 +215,10 @@ export default function promptUrlWidgetExtension(nycode: ExtensionAPI) {
 
 	const updatePromptContext = (ctx: ExtensionContext, match: PromptMatch) => {
 		setWidget(ctx, match);
-		applySessionName(ctx, match);
+		applySessionName(match);
 		void fetchGhMetadata(nycode, match.kind, match.target, ctx.cwd).then((meta) => {
 			setWidget(ctx, match, meta);
-			applySessionName(ctx, match, meta);
+			applySessionName(match, meta);
 		});
 	};
 
@@ -225,10 +230,6 @@ export default function promptUrlWidgetExtension(nycode: ExtensionAPI) {
 		}
 
 		updatePromptContext(ctx, match);
-	});
-
-	nycode.on("session_switch", async (_event, ctx) => {
-		rebuildFromSession(ctx);
 	});
 
 	const getUserText = (content: string | { type: string; text?: string }[] | undefined): string => {

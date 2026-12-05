@@ -38,31 +38,68 @@ export interface ChatStreamArgs {
 	firstByteTimeoutMs?: number;
 }
 
+/** Maximum number of distinct API keys whose generated session/cascade/trajectory IDs are cached in memory. */
+export const SESSION_CACHE_LIMIT = 64;
+
 const sessionCache = new Map<string, { sessionId: string; cascadeId: string; trajectoryId: string }>();
 
 function sessionIds(apiKey: string) {
-	let ids = sessionCache.get(apiKey);
-	if (!ids) {
-		ids = { sessionId: randomUUID(), cascadeId: randomUUID(), trajectoryId: randomUUID() };
-		sessionCache.set(apiKey, ids);
+	const existing = sessionCache.get(apiKey);
+	if (existing) {
+		sessionCache.delete(apiKey);
+		sessionCache.set(apiKey, existing);
+		return existing;
 	}
-	return ids;
+	if (sessionCache.size >= SESSION_CACHE_LIMIT) {
+		const oldest = sessionCache.keys().next().value;
+		if (oldest !== undefined) sessionCache.delete(oldest);
+	}
+	const created = { sessionId: randomUUID(), cascadeId: randomUUID(), trajectoryId: randomUUID() };
+	sessionCache.set(apiKey, created);
+	return created;
 }
 
 function timeoutError(what: string, ms: number): DevinError {
 	return new DevinError({ kind: "transient", message: `${what} within ${Math.round(ms / 1000)}s (timeout)` });
 }
 
-function readWithTimeout(reader: ReadableStreamDefaultReader<Uint8Array>, ms: number, onTimeout: () => Error) {
+function readWithTimeout(
+	reader: ReadableStreamDefaultReader<Uint8Array>,
+	ms: number,
+	onTimeout: () => Error,
+	signal?: AbortSignal,
+) {
+	if (signal?.aborted) return Promise.reject(new Error("Aborted"));
 	return new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
-		const timer = setTimeout(() => reject(onTimeout()), ms);
+		let settled = false;
+		const cleanup = (): void => {
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", onAbort);
+		};
+		const onAbort = (): void => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			reject(new Error("Aborted"));
+		};
+		const timer = setTimeout(() => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			reject(onTimeout());
+		}, ms);
+		signal?.addEventListener("abort", onAbort, { once: true });
 		reader.read().then(
 			(result) => {
-				clearTimeout(timer);
+				if (settled) return;
+				settled = true;
+				cleanup();
 				resolve(result);
 			},
 			(error) => {
-				clearTimeout(timer);
+				if (settled) return;
+				settled = true;
+				cleanup();
 				reject(error);
 			},
 		);
@@ -100,19 +137,19 @@ async function* chatOnce(args: ChatStreamArgs, host: string, userJwt: string): A
 		apiKey: args.apiKey,
 		userJwt,
 		modelUid: args.modelUid,
-		systemPrompt: args.systemPrompt,
+		...(args.systemPrompt !== undefined ? { systemPrompt: args.systemPrompt } : {}),
 		messages: args.messages,
-		tools: args.tools,
+		...(args.tools !== undefined ? { tools: args.tools } : {}),
 		cascadeId: ids.cascadeId,
 		trajectoryId: ids.trajectoryId,
 		promptId: randomUUID(),
 		sessionId: ids.sessionId,
 		requestId: BigInt(Date.now()),
 		triggerId: randomUUID(),
-		maxTokens: args.maxTokens,
-		temperature: args.temperature,
-		topP: args.topP,
-		toolChoice: args.toolChoice,
+		...(args.maxTokens !== undefined ? { maxTokens: args.maxTokens } : {}),
+		...(args.temperature !== undefined ? { temperature: args.temperature } : {}),
+		...(args.topP !== undefined ? { topP: args.topP } : {}),
+		...(args.toolChoice !== undefined ? { toolChoice: args.toolChoice } : {}),
 		ide: identity.ide,
 		version: identity.version,
 	});
@@ -163,13 +200,17 @@ async function* chatOnce(args: ChatStreamArgs, host: string, userJwt: string): A
 	try {
 		while (true) {
 			const { value, done } = firstRead
-				? await readWithTimeout(reader, Math.max(1, firstByteMs - (Date.now() - startedAt)), () =>
-						timeoutError("Devin sent no response", firstByteMs),
+				? await readWithTimeout(
+						reader,
+						Math.max(1, firstByteMs - (Date.now() - startedAt)),
+						() => timeoutError("Devin sent no response", firstByteMs),
+						args.signal,
 					)
 				: await readWithTimeout(
 						reader,
 						idleMs,
 						() => new Error(`Devin stream stalled for ${Math.round(idleMs / 1000)}s (timeout)`),
+						args.signal,
 					);
 			firstRead = false;
 			if (done) break;
@@ -188,13 +229,20 @@ async function* chatOnce(args: ChatStreamArgs, host: string, userJwt: string): A
 		}
 	} finally {
 		try {
+			// Cancel via reader first: when readWithTimeout rejects while reader.read() is still pending,
+			// releaseLock() throws TypeError and leaves resp.body locked so resp.body.cancel() would also fail.
+			// await: on an errored stream cancel() returns a rejected promise that `void` would leak as unhandled.
+			await reader.cancel();
+		} catch {
+			// ignore
+		}
+		try {
 			reader.releaseLock();
 		} catch {
 			// ignore
 		}
 		try {
-			// await: on an errored stream cancel() returns a rejected promise that `void` would leak as unhandled.
-			await resp.body.cancel();
+			if (!resp.body.locked) await resp.body.cancel();
 		} catch {
 			// ignore
 		}

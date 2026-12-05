@@ -33,6 +33,11 @@
 
 - `validateToolArguments` applies `@nycode/schema`'s input repair: unknown keys of a closed object are dropped and a JSON string where an array or object is expected is parsed, when the result validates; before, the first was rejected and the second wrapped as a one-item array (OpenCode audit finding 01)
 - Retry de provedores aplica jitter positivo e classifica codigos de negocio (auth, modelo, quota) antes de decidir retry (achado 03 da auditoria ZCode)
+- Anthropic Messages: an SSE line or event larger than 16 MiB fails the stream instead of growing memory without limit
+- OpenRouter image usage cost uses the model's tiered pricing
+- `healLeakedReasoningText` also extracts `<think>` in any letter case; a DSML tag containing `<` before its `>` is no longer stripped
+- `sanitizeErrorText` no longer masks a JWT glued to a preceding `-` (the linear-time scan needs a token boundary before `eyJ`)
+- `ClientIdentity` fields accept `undefined`, which counts as absent (as before at runtime)
 
 ### Fixed
 
@@ -42,7 +47,56 @@
 - `nycode-messages` refuses redirects and base URLs with embedded credentials
 - Fixed quadratic regex backtracking (ReDoS) in base-URL trailing-slash trimming, WebSocket 1009 detection, Cloudflare `cf-ray` extraction and 401 `Bearer` token parsing
 - A `zstd`-encoded Codex SSE response is decompressed transparently instead of being read as text
+- Anthropic Messages: a CRLF split across two network chunks no longer ends an SSE event early
+- Anthropic Messages: the response body is cancelled when the stream ends on an error event, an idle timeout or an abort
+- Anthropic Messages: the stop reasons `model_context_window_exceeded` and `compaction` map to `length` and `stop` instead of failing the reply
+- Anthropic Messages: a `redacted_thinking` block without its payload is no longer replayed
+- OpenAI Responses: session affinity treated any base URL whose path mentions `openrouter.ai` as OpenRouter; only the host counts now
+- OpenAI Responses: usage reported a total of 0 tokens when the provider omits `total_tokens`; the total is now input plus output tokens
+- OAuth callback server no longer crashes the process on a request target such as `//`; it answers 400
+- Anthropic OAuth sends a random `state` instead of the PKCE verifier and checks it on the callback
+- ChatGPT OAuth callback ignores `?error=` redirects that do not carry the login's `state`
+- OAuth redaction also covers object and array values and `authorization_code`, `code_verifier`, `device_code` and `device_auth_id`; a failed Codex device authorization no longer echoes the raw response
+- Kimi Code OAuth host overrides must be `https` (loopback may use `http`) and carry no credentials
+- GitHub Copilot derives its API base URL from the token only when `proxy-ep` is a bare host
+- OAuth token, refresh and device-code requests of Codex, ChatGPT, Radius, xAI and GitHub Copilot time out after 30 s
+- A non-finite device-code `interval` falls back to 5 s instead of flooding the endpoint
+- `lazyOAuth` retries after a failed load; `fileExists("~name")` no longer resolves under the home directory
+- Mistral and nycode-messages streams cap a single SSE event at 16 MiB, read error bodies with a bound and an abort signal, and release the connection after a terminal event, a failure or an idle timeout
+- Mistral streams keep parallel tool calls that share an index apart when each carries its own id; in-stream error events report the provider message; a choice without a delta no longer throws
+- nycode-messages rejects `done`/`error` events without usage and delta events that target a block of another kind, and keeps the content that already streamed when the call fails or is aborted
+- Bedrock: the `totalTokens` fallback includes cache tokens; caller headers replace SDK headers regardless of case; a missing `contentBlockIndex` or event stream is an explicit error
+- Codex: WebSocket handshake callbacks that throw no longer leave a pooled socket open and busy
+- Codex: SSE parsing no longer grows its buffer without limit when an event never ends (16 MiB cap, protocol error)
+- Codex: error events with header values `Headers` rejects no longer hide the Codex error message
+- Codex: WebSocket frames are delivered in the order the socket fired them when Blob frames decode at different speeds
+- Codex: a huge `Retry-After` waits (timer delay clamped to 2^31-1 ms); closing a session drops its WebSocket debug stats and SSE-fallback cooldown
+- `thinkingBudgetForLevel` uses the default budget for a level set to `undefined`
+- Azure OpenAI base URLs with credentials or a non-http(s) scheme are rejected, and the invalid-URL error no longer echoes the URL; a deployment-name failure is an `error` event instead of an unhandled rejection
+- The llama.cpp classifier no longer fails a call that joined a shared label lookup started by an aborted call
+- System One image classification rejects a MIME type that names an `Object.prototype` member
+- OpenRouter image generation reports a 200 response without `choices` as an error instead of crashing
+- Google Vertex sends a 512-token thinking budget (the model's minimum) for `gemini-2.5-flash-lite` at `minimal`
+- `readBoundedResponseText`/`readBoundedResponseJson` no longer return a partial body as success when the signal aborts mid-body
+- The invalid proxy URL error no longer echoes the proxy credentials
+- `Retry-After` hints in error text ("retry after 5 minutes") are no longer read as seconds; a negative `Retry-After` header no longer retries at once, and delays above 2^31-1 ms no longer fire after 1 ms
+- `withStreamIdleTimeout` honours an abort while the source is stalled
+- Provider-level retry treats plan, billing and `subscription_sharing_*` limits as fatal, and `classifyAssistantRetry` reads gateway business codes
+- Leaked-thinking healing, context overflow detection and `sanitizeErrorText` scan hostile input in linear time
+- `StringEnum` keeps an empty-string default
+- `catalog/generate.ts --json-output <dir>` no longer deletes the whole directory; it replaces only the catalog JSON files it writes and rejects a flag where the directory belongs
+- Catalog generation upstream fetches stop after 60 seconds instead of hanging the build
+- models.dev `gte` context-size price tiers start one token earlier, matching how nycode applies tiers; a null `when.context` no longer aborts generation
+- Catalog generation rejects two providers with the same id, and model data hydration keeps the current data if the new data cannot be put in place
+- `withReplaySafeStreamRetry` no longer hangs when `produceStream` throws or the stream stops without a final event; it ends with an error message (new optional `model` option for its identity)
+- `loadRadiusGatewayConfig` times out after 15 s instead of hanging on a silent gateway
+- Faux provider messages no longer share one mutable `usage` object
+- The `nycode-ai` CLI no longer discards a corrupt `auth.json` silently, and `saveAuth` writes atomically with mode 0600
+- OpenRouter infinite prices from the catalog response fall back to 0
+- `NYCODE_OFFLINE=true` or `yes` now also turns off retries and WebSocket prewarming (only `1` did); `isOfflineEnvValue` in `utils/provider-env` is the one reading of the variable
+- A lazily loaded provider stream that ends without a done or error event (and without a result) ends with an error message instead of leaving `result()` pending forever
 - Anthropic (`anthropic-messages`) now calls `onResponse` with HTTP status and headers on HTTP errors (such as 429), and the `"Server requested Ns retry delay"` error keeps the provider error as `cause`
+- Anthropic provider errors are reported as `<status> <type>: <message>` with the request id when present, instead of echoing the raw error JSON (L-010)
 
 ## [2.0.3] - 2026-11-26
 

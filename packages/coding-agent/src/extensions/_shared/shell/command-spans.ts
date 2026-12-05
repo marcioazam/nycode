@@ -8,6 +8,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { escapeXmlAttr } from "../../../text/xml-escape.ts";
 import { bashBinary } from "./shell-resolve.ts";
 import { splitSegments } from "./shell-split.ts";
 import { type Fence, fenceMarker, stepFence } from "./strip-comments.ts";
@@ -160,8 +161,10 @@ export type SpanShell = "bash" | "powershell";
 
 const isCarveoutSegment = (segment: string, shell: SpanShell): boolean => {
 	const words = segment.trim().split(/\s+/);
-	if (words[0] === "git") return words[1] === "diff" || words[1] === "grep";
-	return (shell === "powershell" ? EXIT_ONE_OK_POWERSHELL : EXIT_ONE_OK).has(words[0]);
+	const first = words[0];
+	if (first === undefined) return false;
+	if (first === "git") return words[1] === "diff" || words[1] === "grep";
+	return (shell === "powershell" ? EXIT_ONE_OK_POWERSHELL : EXIT_ONE_OK).has(first);
 };
 
 export function benignExitOne(command: string, shell: SpanShell = "bash"): boolean {
@@ -196,9 +199,13 @@ async function runSpan(exec: CommandExec, command: string, pattern: string, shel
 const inRanges = (ranges: Array<[number, number]>, index: number): boolean =>
 	ranges.some(([start, end]) => index >= start && index < end);
 
-/** Read a `@path` reference, confined to the working directory. Returns undefined
- * when the path escapes it or cannot be read, so the reference stays literal. */
+const MAX_REFERENCE_BYTES = 2 * 1024 * 1024;
+
+/** Read a `@path` reference, confined to the working directory and bounded in size.
+ * Returns undefined when the path escapes it, exceeds the cap, or cannot be read,
+ * so the reference stays literal. */
 function readReference(cwd: string, reference: string): string | undefined {
+	let fd: number | undefined;
 	try {
 		// Both sides canonicalised: on macOS /var is itself a symlink, so comparing a
 		// resolved path against an unresolved root rejects every legitimate read.
@@ -206,11 +213,30 @@ function readReference(cwd: string, reference: string): string | undefined {
 		// Confinement is checked after symlinks resolve: a lexical check passes a link
 		// that points outside the project, and the read would follow it.
 		const real = fs.realpathSync(path.resolve(cwd, reference));
-		if (real !== root && !real.startsWith(root + path.sep)) return undefined;
-		if (!fs.statSync(real).isFile()) return undefined;
-		return fs.readFileSync(real, "utf-8");
+		const rel = path.relative(root, real);
+		if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return undefined;
+		fd = fs.openSync(real, "r");
+		const stat = fs.fstatSync(fd);
+		if (!stat.isFile() || stat.size > MAX_REFERENCE_BYTES) return undefined;
+		const buf = Buffer.allocUnsafe(Math.min(stat.size + 1, MAX_REFERENCE_BYTES + 1));
+		let total = 0;
+		while (total < buf.length) {
+			const n = fs.readSync(fd, buf, total, buf.length - total, total);
+			if (n === 0) break;
+			total += n;
+		}
+		if (total > MAX_REFERENCE_BYTES) return undefined;
+		return buf.subarray(0, total).toString("utf-8");
 	} catch {
 		return undefined;
+	} finally {
+		if (fd !== undefined) {
+			try {
+				fs.closeSync(fd);
+			} catch {
+				// Best-effort close.
+			}
+		}
 	}
 }
 
@@ -265,7 +291,9 @@ export async function expandDynamicContent(
 	const bashPattern = /(^|\s)!`([^`]+)`/g;
 	for (let m = bashPattern.exec(body); m !== null; m = bashPattern.exec(body)) {
 		if (literal(m.index)) continue;
-		const [span, lead, command] = m;
+		const span = m[0];
+		const lead = m[1] ?? "";
+		const command = m[2] ?? "";
 		spans.push({
 			start: m.index,
 			end: m.index + span.length,
@@ -279,7 +307,9 @@ export async function expandDynamicContent(
 	const atPattern = /(^|\s)@(\S+)/g;
 	for (let m = atPattern.exec(body); m !== null; m = atPattern.exec(body)) {
 		if (literal(m.index)) continue;
-		const [whole, lead, reference] = m;
+		const whole = m[0];
+		const lead = m[1] ?? "";
+		const reference = m[2] ?? "";
 		spans.push({
 			start: m.index,
 			end: m.index + whole.length,
@@ -288,7 +318,7 @@ export async function expandDynamicContent(
 				const content = readReference(cwd, expandedReference);
 				if (content === undefined) return apply(whole, "literal");
 				const expandedLead = apply(lead, "literal");
-				return `${expandedLead}\n<file path="${expandedReference}">\n${content.trimEnd()}\n</file>\n`;
+				return `${expandedLead}\n<file path="${escapeXmlAttr(expandedReference)}">\n${content.trimEnd()}\n</file>\n`;
 			},
 		});
 	}

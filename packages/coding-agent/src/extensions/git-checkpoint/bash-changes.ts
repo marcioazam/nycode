@@ -16,6 +16,8 @@ import type { ExtensionContext } from "../../core/extensions/types.ts";
 import {
 	BASELINE_MESSAGE,
 	fileStamp,
+	isOutsideBase,
+	isSafeWorkTreeRelPath,
 	isUnsafeCheckpointTarget,
 	NO_KEEP_FILES,
 	removalBlocker,
@@ -63,38 +65,50 @@ export function statusPaths(stdout: string): string[] {
 	const tokens = stdout.split("\0");
 	const paths: string[] = [];
 	for (let i = 0; i < tokens.length; i++) {
-		const token = tokens[i]!;
+		const token = tokens[i];
+		if (!token) continue;
 		switch (token[0]) {
 			case "?":
-				paths.push(token.slice(2));
+				if (token.startsWith("? ") && token.length > 2) paths.push(token.slice(2));
 				break;
-			case "1":
-				paths.push(afterFields(token, 8));
-				break;
-			case "2": {
-				paths.push(afterFields(token, 9));
-				const origin = tokens[++i];
-				if (origin) paths.push(origin);
+			case "1": {
+				const entry = afterFields(token, 8);
+				if (entry !== undefined) paths.push(entry);
 				break;
 			}
-			case "u":
-				paths.push(afterFields(token, 10));
+			case "2": {
+				const entry = afterFields(token, 9);
+				if (entry !== undefined) {
+					paths.push(entry);
+					const origin = tokens[++i];
+					if (origin) paths.push(origin);
+				}
 				break;
+			}
+			case "u": {
+				const entry = afterFields(token, 10);
+				if (entry !== undefined) paths.push(entry);
+				break;
+			}
 		}
 	}
 	return paths;
 }
 
 /** The text after the first `count` space-separated fields (the path, which may itself hold spaces). */
-function afterFields(line: string, count: number): string {
+function afterFields(line: string, count: number): string | undefined {
 	let at = 0;
-	for (let i = 0; i < count; i++) at = line.indexOf(" ", at) + 1;
-	return line.slice(at);
+	for (let i = 0; i < count; i++) {
+		const space = line.indexOf(" ", at);
+		if (space === -1) return undefined;
+		at = space + 1;
+	}
+	return at < line.length ? line.slice(at) : undefined;
 }
 
 function cwdRelative(realCwd: string, top: string, repoPath: string): string | undefined {
 	const rel = path.relative(realCwd, path.join(top, repoPath));
-	if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return undefined;
+	if (rel === "" || isOutsideBase(rel)) return undefined;
 	return rel.split(path.sep).join("/");
 }
 
@@ -181,8 +195,19 @@ export class ShellChanges {
 			// --no-filters: the shadow must hold the bytes on disk, not a clean/smudge conversion.
 			const hashed = await this.shadow.gitShadow(["hash-object", "-w", "--no-filters", "--", ...chunk]); // NOSONAR typescript:S9382 - sequential keeps the arg list and memory bounded
 			const ids = hashed.stdout.split("\n").filter(Boolean);
-			if (hashed.code !== 0 || ids.length !== chunk.length) continue;
-			for (const [n, rel] of chunk.entries()) blobs.set(rel, ids[n]!);
+			if (hashed.code === 0 && ids.length === chunk.length) {
+				for (const [n, rel] of chunk.entries()) {
+					const id = ids[n];
+					if (id !== undefined) blobs.set(rel, id);
+				}
+				continue;
+			}
+			// One transient file disappearing must not drop pre-command blobs for the rest of the chunk.
+			for (const rel of chunk) {
+				const single = await this.shadow.gitShadow(["hash-object", "-w", "--no-filters", "--", rel]); // NOSONAR typescript:S9382 - per-file fallback after chunk failure
+				const id = single.stdout.trim();
+				if (single.code === 0 && id !== "") blobs.set(rel, id);
+			}
 		}
 		return blobs;
 	}
@@ -217,16 +242,20 @@ export class ShellChanges {
 			return false;
 		}
 		if (!preBlob || !isRegular(before)) return false;
-		return this.commitBaseline(rel, file, { mode: before.split(":")[1]!, blob: preBlob });
+		const mode = before.split(":")[1];
+		if (!mode) return false;
+		return this.commitBaseline(rel, file, { mode, blob: preBlob });
 	}
 
 	/** The mode and blob HEAD holds for a path, relative to `cwd`. */
 	private async headEntry(rel: string, cwd: string): Promise<{ mode: string; blob: string } | undefined> {
 		const listed = await this.shadow.git(["--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", rel], cwd);
 		const match = /^(\d+) blob ([0-9a-f]+)\t/.exec(listed.stdout);
-		if (listed.code !== 0 || !match) return undefined;
+		const mode = match?.[1];
+		const blob = match?.[2];
+		if (listed.code !== 0 || mode === undefined || blob === undefined) return undefined;
 		// The blob lives in the real repo's object store; the shadow reads it through an alternate.
-		return (await this.borrowObjects(cwd)) ? { mode: match[1]!, blob: match[2]! } : undefined;
+		return (await this.borrowObjects(cwd)) ? { mode, blob } : undefined;
 	}
 
 	/** Let the shadow repo read the real repository's objects (read-only), so a HEAD blob can join a shadow commit. */
@@ -275,12 +304,20 @@ export class ShellChanges {
  * differs) or reached through a symlink stays too, and the user is told.
  */
 export async function removeShellCreated(
-	ctx: Pick<ExtensionContext, "ui" | "hasUI">,
+	ctx: { hasUI: boolean; ui: Pick<ExtensionContext["ui"], "select" | "notify"> },
 	workTree: string,
 	files: readonly string[],
 	stamps: Readonly<Record<string, string>>,
 ): Promise<void> {
-	const existing = files.filter((rel) => fs.existsSync(path.join(workTree, rel)));
+	const safeCandidates: string[] = [];
+	for (const rel of files) {
+		if (!isSafeWorkTreeRelPath(rel)) {
+			ctx.ui.notify(`Arquivo mantido (caminho fora da árvore de trabalho): ${rel}`, "warning");
+			continue;
+		}
+		safeCandidates.push(rel);
+	}
+	const existing = safeCandidates.filter((rel) => fs.existsSync(path.join(workTree, rel)));
 	if (existing.length === 0 || !ctx.hasUI) return;
 	const listed = existing.slice(0, LISTED_FILES).map((rel) => `  ${rel}`);
 	if (existing.length > LISTED_FILES) listed.push(`  … e mais ${existing.length - LISTED_FILES}`);

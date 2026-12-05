@@ -2,7 +2,7 @@
 
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fuzzyFindText, normalizeToLF } from "../../core/tools/edit-diff.ts";
+import { fuzzyFindText, normalizeToLF } from "../../core/tools/file-mutation/edit-diff.ts";
 
 /** Aborts per user turn; past this the guard steps aside and the edit tool reports the miss itself. */
 export const MAX_STREAM_EDIT_ABORTS = 2;

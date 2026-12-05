@@ -28,8 +28,9 @@ import {
 	LIST_MCP_RESOURCE_TEMPLATES_TOOL,
 	LIST_MCP_RESOURCES_TOOL,
 	READ_MCP_RESOURCE_TOOL,
-} from "../../core/mcp-servers.ts";
-import { neutralizeSystemReminderTags } from "../../utils/sanitize-invisible.ts";
+} from "../../core/mcp/mcp-servers.ts";
+import { neutralizeSystemReminderTags } from "../../text/sanitize-invisible.ts";
+import { errorMessage } from "../_shared/util/values.ts";
 import type { McpExposure } from "./config.ts";
 import { type McpToolDetails, saveToTempFile, toToolExposure } from "./tools.ts";
 
@@ -174,10 +175,6 @@ function stringArgument(params: unknown, key: string): string | undefined {
 	return value || undefined;
 }
 
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 async function jsonResult(
 	tool: string,
 	server: string | undefined,
@@ -233,7 +230,10 @@ export function createMcpResourceToolDefinitions(options: {
 		const visible = (item: T) => !isMcpAppResource(item as { uri?: string; uriTemplate?: string; mimeType?: string });
 		if (serverName) {
 			const server = findServer(serverName);
-			const result = await page(server, cursor, { signal, timeoutMs: server.timeoutMs });
+			const result = await page(server, cursor, {
+				...(signal !== undefined ? { signal } : {}),
+				timeoutMs: server.timeoutMs,
+			});
 			return {
 				server: server.name,
 				[key]: result.items.filter(visible).map((item) => listed(server.name, item)),
@@ -242,17 +242,25 @@ export function createMcpResourceToolDefinitions(options: {
 		}
 		if (cursor) throw new Error("cursor can only be used when a server is specified");
 		const servers = [...options.servers()].sort((a, b) => a.name.localeCompare(b.name));
-		const results = await Promise.allSettled(
-			servers.map((server) => all(server, { signal, timeoutMs: server.timeoutMs })),
+		const settled = await Promise.all(
+			servers.map(async (server) => {
+				try {
+					const value = await all(server, {
+						...(signal !== undefined ? { signal } : {}),
+						timeoutMs: server.timeoutMs,
+					});
+					return { server: server.name, ok: true as const, value };
+				} catch (reason) {
+					return { server: server.name, ok: false as const, reason };
+				}
+			}),
 		);
 		const items: Record<string, unknown>[] = [];
 		const errors: { server: string; error: string }[] = [];
-		results.forEach((result, index) => {
-			const server = servers[index].name;
-			if (result.status === "fulfilled")
-				items.push(...result.value.filter(visible).map((item) => listed(server, item)));
-			else errors.push({ server, error: errorMessage(result.reason) });
-		});
+		for (const entry of settled) {
+			if (entry.ok) items.push(...entry.value.filter(visible).map((item) => listed(entry.server, item)));
+			else errors.push({ server: entry.server, error: errorMessage(entry.reason) });
+		}
 		return { [key]: items, ...(errors.length > 0 ? { errors } : {}) };
 	};
 
@@ -272,7 +280,10 @@ export function createMcpResourceToolDefinitions(options: {
 				"resources",
 				async (server, cursor, requestOptions) => {
 					const result = await server.resourcesPage(cursor, requestOptions);
-					return { items: result.resources, nextCursor: result.nextCursor };
+					return {
+						items: result.resources,
+						...(result.nextCursor !== undefined ? { nextCursor: result.nextCursor } : {}),
+					};
 				},
 				(server, requestOptions) => server.allResources(requestOptions),
 			);
@@ -296,7 +307,10 @@ export function createMcpResourceToolDefinitions(options: {
 				"resourceTemplates",
 				async (server, cursor, requestOptions) => {
 					const result = await server.resourceTemplatesPage(cursor, requestOptions);
-					return { items: result.resourceTemplates, nextCursor: result.nextCursor };
+					return {
+						items: result.resourceTemplates,
+						...(result.nextCursor !== undefined ? { nextCursor: result.nextCursor } : {}),
+					};
 				},
 				(server, requestOptions) => server.allResourceTemplates(requestOptions),
 			);
@@ -318,15 +332,17 @@ export function createMcpResourceToolDefinitions(options: {
 			if (!serverName) throw new Error("server must be provided");
 			if (!uri) throw new Error("uri must be provided");
 			const server = findServer(serverName);
-			const result = await server.readResource(uri, { signal, timeoutMs: server.timeoutMs });
+			const result = await server.readResource(uri, {
+				...(signal !== undefined ? { signal } : {}),
+				timeoutMs: server.timeoutMs,
+			});
 			// Several contents (for example a directory) are labeled with their URIs.
 			const blocks: ContentBlock[] = result.contents.flatMap((contents) => [
 				...(result.contents.length > 1 ? [{ type: "text" as const, text: `${contents.uri}:` }] : []),
 				{ type: "resource" as const, resource: contents },
 			]);
 			const converted = await toMcpModelContent(server.name, { content: blocks }, { saveOutput: saveToTempFile });
-			for (let i = 0; i < converted.length; i++) {
-				const block = converted[i]!;
+			for (const [i, block] of converted.entries()) {
 				if (block.type === "text") converted[i] = { ...block, text: neutralizeSystemReminderTags(block.text) };
 			}
 			const { content, fullOutputPath } = await limitMcpContent(

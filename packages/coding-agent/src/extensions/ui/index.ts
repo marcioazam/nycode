@@ -2,10 +2,10 @@
 
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
 import a11y from "../_shared/ui/a11y.ts";
-import btw from "./btw/index.ts";
 import diff from "./diff.ts";
 import editor from "./editor.ts";
 import handoff from "./handoff/index.ts";
+import btw from "./side-question/index.ts";
 import terminal from "./terminal.ts";
 
 export default function (nycode: ExtensionAPI) {

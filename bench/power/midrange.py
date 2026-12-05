@@ -1,13 +1,17 @@
 """Mid-difficulty task filter (arXiv 2603.23749): tasks whose pooled pass rate over stored rounds is in [lo, hi].
 
 Such tasks discriminate between arms. It ranks arms only and never gates a change (docs/bench/RUNBOOK.md).
-Reads stored runs.jsonl files; no API call. Stdlib only."""
+Reads stored runs.jsonl files; no API call. Which runs count follows the gate (bench/stats.py): an errored run that
+says nothing about the agent is left out, and an agent timeout that spent money is a failure."""
 
+import collections
 import glob
 import json
 import os
 from pathlib import Path
 from typing import Any, NamedTuple
+
+from bench import stats
 
 SUGGEST_MIN = 8  # tasks in range before a dedicated tier is worth suggesting
 
@@ -44,8 +48,14 @@ def _meta(f: Path) -> dict[str, Any] | None:
 
 
 def pool(files: list[Path], arm: str, model: str) -> Pool:
+    """Runs and passes per task over the files of this arm and model.
+
+    A run line that several files repeat counts once: bench worktrees keep committed copies of old rounds, so a
+    pool of the whole state directory would count those runs twice. Lines are compared whole (a run line carries
+    its rep, cost and wall time); one file may still hold equal lines, and then the file with the most copies wins."""
     tasks: dict[tuple[str, str], tuple[int, int]] = {}
     read = skipped = 0
+    counted: collections.Counter[str] = collections.Counter()
     for f in files:
         meta = _meta(f)
         if meta is None:
@@ -54,16 +64,22 @@ def pool(files: list[Path], arm: str, model: str) -> Pool:
         if meta.get("arm") != arm or meta.get("model") != model:
             continue
         read += 1
-        for line in f.read_text().splitlines():
+        here = collections.Counter(x for x in f.read_text().splitlines() if x.strip())
+        for line, copies in here.items():
+            new = copies - counted[line]
+            if new <= 0:
+                continue
+            counted[line] = copies
             try:
                 r = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if not isinstance(r, dict) or r.get("error"):
+            if not isinstance(r, dict) or stats.excluded_run(r):
                 continue
             key = (str(r.get("suite")), str(r.get("task_id")))
             n, p = tasks.get(key, (0, 0))
-            tasks[key] = (n + 1, p + bool(r.get("passed")))
+            passed = bool(r.get("passed")) and not stats.agent_timeout(r)
+            tasks[key] = (n + new, p + new * passed)
     return Pool(tasks, read, skipped)
 
 

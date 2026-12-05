@@ -53,7 +53,9 @@ export function askViaOverlay(
 	timeoutMs?: number,
 	remote?: RemoteQuestion,
 	batch?: Batch,
+	signal?: AbortSignal,
 ): Promise<Answer> {
+	if (signal?.aborted) return Promise.resolve(null);
 	return ctx.ui.custom<Answer>(
 		(
 			tui: Parameters<Parameters<ExtensionContext["ui"]["custom"]>[0]>[0],
@@ -81,15 +83,25 @@ export function askViaOverlay(
 			let deadline: number | undefined = timeoutMs !== undefined ? Date.now() + timeoutMs : undefined;
 			let idleTimer: ReturnType<typeof setInterval> | undefined;
 			let lastCountdown: number | undefined;
+			let finished = false;
 
 			function stopIdleTimer(): void {
 				if (idleTimer !== undefined) clearInterval(idleTimer);
 				idleTimer = undefined;
 			}
 
+			const onAbort = (): void => finish(null);
+
+			function cleanup(): void {
+				stopIdleTimer();
+				signal?.removeEventListener("abort", onAbort);
+			}
+
 			/** Every exit path (an answer, a cancel, or the timeout itself) goes through
 			 * here, so the interval can never outlive the overlay it belongs to. */
 			function finish(value: Answer): void {
+				if (finished) return;
+				finished = true;
 				if (
 					multiSelect &&
 					value &&
@@ -103,15 +115,18 @@ export function askViaOverlay(
 				) {
 					const indices: number[] = [];
 					for (let i = 0; i < allOptions.length; i++) {
-						if (!allOptions[i]!.isChat && st.checked[i]) indices.push(i);
+						const option = allOptions[i];
+						if (option && !option.isChat && st.checked[i]) indices.push(i);
 					}
 					recordSelectedIndices(value, indices);
 				}
-				stopIdleTimer();
+				cleanup();
 				// Closed before done, so a remote reply racing a local answer is rejected.
 				remote?.close();
 				done(value);
 			}
+
+			signal?.addEventListener("abort", onAbort, { once: true });
 
 			function resetIdleTimer(): void {
 				if (timeoutMs === undefined) return;
@@ -129,7 +144,7 @@ export function askViaOverlay(
 			}
 
 			function idleTick(): void {
-				if (deadline === undefined) return;
+				if (finished || deadline === undefined) return;
 				const remainingMs = deadline - Date.now();
 				if (remainingMs <= 0) {
 					fireTimeout();
@@ -182,7 +197,7 @@ export function askViaOverlay(
 						let optIdx = 0;
 						st.checked = allOptions.map((o) => (!o.isChat ? picked.has(optIdx++) : false));
 					}
-				} else if (init.index) {
+				} else if (init.index && init.index >= 1 && init.index <= allOptions.length) {
 					st.index = init.index - 1;
 					confirmed = st.index;
 				}
@@ -198,13 +213,14 @@ export function askViaOverlay(
 				const text = value.trim();
 				const note = text ? { note: text } : {};
 				if (st.edit === "delegate") finish({ answer: "", wasCustom: false, delegated: true, ...note });
-				else if (st.edit === "note")
+				else if (st.edit === "note") {
+					const focused = allOptions[st.index];
 					finish(
 						multiSelect
 							? { answer: selectedLabels(allOptions, st.checked), wasCustom: false, ...note }
-							: { answer: allOptions[st.index].label, wasCustom: false, index: st.index + 1, ...note },
+							: { answer: focused ? focused.label : "", wasCustom: false, index: st.index + 1, ...note },
 					);
-				else if (text && multiSelect) {
+				} else if (text && multiSelect) {
 					// multi-select: the checked options plus the typed answer, the checks kept as indices
 					const picked = selectedLabels(allOptions, st.checked);
 					const value = { answer: picked ? `${picked}, ${text}` : text, wasCustom: true };
@@ -234,8 +250,8 @@ export function askViaOverlay(
 
 			function apply(effect: ReturnType<typeof selectKey>): void {
 				if (effect === undefined) return;
-				if (effect === "redraw") refresh();
-				else if ("done" in effect) finish(effect.done);
+				if (effect.kind === "redraw") refresh();
+				else if (effect.kind === "done") finish(effect.done);
 				else {
 					if (draftKind !== effect.edit) editor.setText("");
 					draftKind = effect.edit;
@@ -245,6 +261,7 @@ export function askViaOverlay(
 			}
 
 			function handleInput(data: string) {
+				if (finished) return;
 				// Claude: "Press any key to restart the timer." Every branch below returns
 				// through this function, so resetting unconditionally on entry covers all of
 				// them, including the ones (arrow keys, space) that never reach `finish`.
@@ -298,10 +315,13 @@ export function askViaOverlay(
 					cachedLines = undefined;
 				},
 				handleInput,
-				// Belt and suspenders alongside finish()'s own stopIdleTimer: if the host ever
+				// Belt and suspenders alongside finish()'s own cleanup: if the host ever
 				// tears the overlay down through a path that does not go through `done`
-				// (finish's only caller), the interval still gets cleared here.
-				dispose: stopIdleTimer,
+				// (finish's only caller), the interval and abort listener still get cleared here.
+				dispose: () => {
+					finished = true;
+					cleanup();
+				},
 			};
 		},
 	);
@@ -310,27 +330,52 @@ export function askViaOverlay(
 /** Dialog-primitive fallback for UI without a terminal (RPC mode supports
  * select/input/notify but not custom components). Mirrors the overlay's result
  * shape; a dismissed dialog reads as a cancel, same as Escape in the overlay. */
+async function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
+	if (!signal) return promise;
+	if (signal.aborted) {
+		void promise.catch(() => undefined);
+		return undefined;
+	}
+	let onAbort: (() => void) | undefined;
+	try {
+		return await Promise.race([
+			promise,
+			new Promise<undefined>((resolve) => {
+				onAbort = () => {
+					void promise.catch(() => undefined);
+					resolve(undefined);
+				};
+				signal.addEventListener("abort", onAbort, { once: true });
+			}),
+		]);
+	} finally {
+		if (onAbort) signal.removeEventListener("abort", onAbort);
+	}
+}
+
 export async function askViaDialogs(
 	params: QuestionSpec,
 	ctx: ExtensionContext,
 	allOptions: DisplayOption[],
 	multiSelect: boolean,
+	signal?: AbortSignal,
 ): Promise<{ answer: string; wasCustom: boolean; index?: number; timedOut?: boolean } | null> {
+	if (signal?.aborted) return null;
 	const header = shortHeader(params.header);
 	const title = header ? `[${header}] ${params.question}` : params.question;
 	// Number the labels: ctx.ui.select returns the chosen label string, so duplicate
 	// labels (or a model-supplied option named like the free-text entry) would be
 	// ambiguous by text alone; the number is the unambiguous way back to the option.
 	const labels = allOptions.map((option, i) => `${i + 1}. ${option.label}`);
-	const choice = await ctx.ui.select(title, labels);
-	if (choice === undefined) return null;
+	const choice = await raceAbort(ctx.ui.select(title, labels), signal);
+	if (choice === undefined || signal?.aborted) return null;
 	const index = labels.indexOf(choice);
 	const chosen = allOptions[index];
 	if (chosen?.isOther === true) {
-		const typed = await ctx.ui.input(params.question, "Your answer");
+		const typed = await raceAbort(ctx.ui.input(params.question, "Your answer"), signal);
 		// A dismissed dialog cancels; a submitted empty answer is an (empty) answer, not a
 		// cancel, so one accidental blank Enter does not abort the rest of a question batch.
-		if (typed === undefined) return null;
+		if (typed === undefined || signal?.aborted) return null;
 		return { answer: typed.trim(), wasCustom: true };
 	}
 	const answer = chosen?.label ?? choice;

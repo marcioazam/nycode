@@ -1,11 +1,12 @@
 // compile() and Validator: checks, errors, values, options and schemas from other sources.
 
+import * as fc from "fast-check";
 import Type from "typebox";
 import { Check } from "typebox/value";
 import { describe, expect, it, vi } from "vitest";
-import { Compiler } from "../src/compiler.ts";
+import { Compiler } from "../src/compile/compiler.ts";
 import { formats } from "../src/formats/index.ts";
-import { compile } from "../src/index.ts";
+import { compile, equal } from "../src/index.ts";
 
 const read = {
 	type: "object",
@@ -202,6 +203,21 @@ describe("options", () => {
 	it("throws for a $ref that names nothing", () => {
 		expect(() => compile({ $ref: "https://example.com/missing.json" })).toThrow(/Unresolved \$ref/);
 		expect(() => compile({ $ref: "#/$defs/missing" })).toThrow(/Unresolved \$ref/);
+	});
+
+	it("names the reference whose fragment has malformed percent-encoding", () => {
+		expect(() => compile({ $ref: "#%zz" })).toThrow("Unresolved $ref #%zz (malformed percent-encoding)");
+	});
+
+	it("resolves a JSON Pointer fragment to any $defs key, escaped and percent-encoded", () => {
+		fc.assert(
+			fc.property(fc.string({ unit: "binary", maxLength: 12 }), (key) => {
+				const token = key.replaceAll("~", "~0").replaceAll("/", "~1");
+				const { check } = compile({ $defs: { [key]: { const: 1 } }, $ref: `#/$defs/${encodeURIComponent(token)}` });
+				expect(check(1)).toBe(true);
+				expect(check(2)).toBe(false);
+			}),
+		);
 	});
 
 	it("applies draft 7 semantics: $ref overrides its siblings", () => {
@@ -435,6 +451,72 @@ describe("leaf checks inlined by object and array loops", () => {
 	});
 });
 
+describe("uniqueItems", () => {
+	it("checks a long array of distinct primitives without comparing every pair", () => {
+		const { check } = compile({ type: "array", uniqueItems: true });
+		const distinct = Array.from({ length: 300_000 }, (_, i) => (i % 2 === 0 ? i : `s${i}`));
+		expect(check(distinct)).toBe(true);
+		expect(check([...distinct, 0])).toBe(false);
+	}, 3000);
+
+	it("compares long arrays as JSON equality does, like short ones", () => {
+		const { check } = compile({ type: "array", uniqueItems: true });
+		const padding = Array.from({ length: 40 }, (_, i) => `pad${i}`);
+		const unique: unknown[][] = [
+			[1, "1"],
+			[1, 1n],
+			[0, false, null, "", undefined],
+			[Number.NaN, Number.NaN],
+			[[1], [2], { a: 1 }, { a: 2 }, {}, []],
+			[{ 0: 1 }, [1]],
+		];
+		const repeated: unknown[][] = [
+			[1, 1],
+			[0, -0],
+			[null, null],
+			[undefined, undefined],
+			["pad3"],
+			[
+				[1, [2]],
+				[1, [2]],
+			],
+			[
+				{ a: 1, b: [1] },
+				{ b: [1], a: 1 },
+			],
+		];
+		for (const items of unique) {
+			expect(check(items), JSON.stringify(items, bigintAsText)).toBe(true);
+			expect(check([...padding, ...items]), JSON.stringify(items, bigintAsText)).toBe(true);
+		}
+		for (const items of repeated) {
+			expect(check([...padding, ...items]), JSON.stringify(items)).toBe(false);
+		}
+	});
+
+	it("gives a long array the answer of comparing every pair with equal()", () => {
+		const { check } = compile({ type: "array", uniqueItems: true });
+		const padding = Array.from({ length: 40 }, (_, i) => `pad${i}`);
+		// A small domain, so generated arrays often repeat a value.
+		const item = fc.oneof(
+			fc.integer({ min: -2, max: 2 }),
+			fc.constantFrom(-0, "a", "b", true, false, null),
+			fc.array(fc.integer({ min: 0, max: 1 }), { maxLength: 2 }),
+			fc.dictionary(fc.constantFrom("x", "y"), fc.integer({ min: 0, max: 1 }), { maxKeys: 2 }),
+		);
+		fc.assert(
+			fc.property(fc.array(item, { maxLength: 12 }), (items) => {
+				const unique = items.every((a, i) => items.slice(0, i).every((b) => !equal(a, b)));
+				expect(check([...padding, ...items])).toBe(unique);
+			}),
+		);
+	});
+});
+
+function bigintAsText(_key: string, value: unknown): unknown {
+	return typeof value === "bigint" ? `${value}n` : value;
+}
+
 describe("string lengths", () => {
 	it("count an unpaired high surrogate as one code point and a pair as one", () => {
 		expect(compile({ type: "string", minLength: 2 }).check("\ud800A")).toBe(true);
@@ -452,7 +534,7 @@ describe("error messages", () => {
 		const validator = compile({ type: "object", properties: { e: { type: "string", enum: values } } });
 		expect(validator.check({ e: "v4999" })).toBe(true);
 		const [error] = validator.errors({ e: "v5000" });
-		expect(error.message).toBe(
+		expect(error?.message).toBe(
 			`expected one of ${JSON.stringify(values.slice(0, 20)).slice(0, -1)}, ... and 4980 more]`,
 		);
 		expect(compile({ enum: ["a", "b"] }).errors("c")).toEqual([

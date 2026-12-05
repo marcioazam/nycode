@@ -3,7 +3,7 @@
 
 import { statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../trust-manager.ts";
+import { hasTrustRequiringProjectResources, ProjectTrustStore } from "../trust/trust-manager.ts";
 import { type CwdSessionManager, type CwdTransaction, setCwdTransaction } from "./transaction.ts";
 
 /** Marker read by the `directory` extension: the transition exists in this core. */

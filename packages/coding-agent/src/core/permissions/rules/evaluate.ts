@@ -7,7 +7,9 @@
  * `Agent(...)`, `Skill(...)`) and `Tool(param:value)` in `deny`/`ask` lists.
  */
 
+import { resolve } from "node:path";
 import { escapeRegExp } from "../../../extensions/_shared/util/values.ts";
+import { realpath } from "../guard/py-path.ts";
 import { matchesBashActionRule, matchesBashRules } from "./bash-rules.ts";
 import { CLAUDE_TOOL_MAP, foldToolName, isMcpToolName } from "./claude-tool-names.ts";
 import { matchesPathRules, type PathAnchors } from "./path-rules.ts";
@@ -276,7 +278,15 @@ function specifierMatchesCall(rule: CompiledRule, call: RuleCall): boolean {
 		}
 		case "path": {
 			const named = str(call.input.file_path) || str(call.input.path);
-			return named.length > 0 && matchesPathRules(asNycodeReadsIt(named), [specifier.pattern], call.anchors);
+			if (named.length === 0) return false;
+			const target = asNycodeReadsIt(named);
+			if (matchesPathRules(target, [specifier.pattern], call.anchors)) return true;
+			// A deny or ask rule also judges where a symlink leads, or a link would walk around it. An allow rule stays
+			// lexical: requiring the real path to match too would break a symlinked temp or home directory.
+			return (
+				rule.action !== "allow" &&
+				matchesPathRules(realpath(resolve(call.anchors.cwd, target)), [specifier.pattern], call.anchors)
+			);
 		}
 		case "domain":
 			return matchesDomainRules(str(call.input.url), [specifier.pattern]);

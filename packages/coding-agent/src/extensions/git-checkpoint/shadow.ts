@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { getAgentDir } from "../../config.ts";
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
-import { buildSafeGitArgs, cleanGitEnv } from "../../utils/safe-git.ts";
+import { buildSafeGitArgs, cleanGitEnv } from "../../git/hardened-git.ts";
 import { errorMessage } from "../_shared/util/values.ts";
 import {
 	ADDED_FILES_LOG,
@@ -18,6 +18,7 @@ import {
 	checkpointRetentionDays,
 	cwdSlug,
 	firstAdditions,
+	isOutsideBase,
 	isUnsafeCheckpointTarget,
 	parseNumstatSummary,
 	partitionSafeCheckpointFiles,
@@ -27,10 +28,26 @@ import {
 	sessionSlug,
 } from "./checkpoints.ts";
 
+/** Claude Code 2.1.333 continues after 30 s when a git call stalls; the checkpoint git gets the same bound. */
+export const GIT_TIMEOUT_MS = 30_000;
+
+const DISABLED_RESULT = {
+	stdout: "",
+	stderr: "checkpoints disabled after a git timeout",
+	code: 1,
+	killed: false,
+	truncated: false,
+};
+
 export class ShadowRepo {
-	readonly nycode: ExtensionAPI;
+	readonly nycode: Pick<ExtensionAPI, "exec">;
 	shadowDir: string | undefined;
 	workTree: string | undefined;
+	// Latched when a git process is killed on the timeout: checkpoints stay off for the rest of the
+	// session rather than letting one stalled git stall every later turn. Reset at session_start.
+	disabled = false;
+	/** Fired once, when the timeout latch flips; the extension turns it into the session's one warning. */
+	onDisabled: (() => void) | undefined;
 	// Set in ensureShadow: whether the live session has no session file (--no-session),
 	// whose shadow repo session_shutdown then knows is safe to remove on a real quit.
 	ephemeral = false;
@@ -42,13 +59,25 @@ export class ShadowRepo {
 	runRef: string | undefined;
 	refSeq = 0;
 
-	constructor(nycode: ExtensionAPI) {
+	constructor(nycode: Pick<ExtensionAPI, "exec">) {
 		this.nycode = nycode;
 	}
 
-	/** git with the repository's hooks and fsmonitor off and inherited `GIT_*` redirections dropped. */
-	git(args: string[], cwd: string, extraEnv?: NodeJS.ProcessEnv): ReturnType<ExtensionAPI["exec"]> {
-		return this.nycode.exec("git", buildSafeGitArgs(args), { cwd, env: { ...cleanGitEnv(), ...extraEnv } });
+	/** git with the repository's hooks and fsmonitor off and inherited `GIT_*` redirections dropped.
+	 * Every call carries GIT_TIMEOUT_MS: a stalled git (an NFS mount, a credential prompt) used to
+	 * pin the session's startup or turn. A kill flips the session's disabled latch. */
+	async git(args: string[], cwd: string, extraEnv?: NodeJS.ProcessEnv): ReturnType<ExtensionAPI["exec"]> {
+		if (this.disabled) return DISABLED_RESULT;
+		const result = await this.nycode.exec("git", buildSafeGitArgs(args), {
+			cwd,
+			env: { ...cleanGitEnv(), ...extraEnv },
+			timeout: GIT_TIMEOUT_MS,
+		});
+		if (result.killed && !this.disabled) {
+			this.disabled = true;
+			this.onDisabled?.();
+		}
+		return result;
 	}
 
 	/** `extraEnv` is for a side index (`GIT_INDEX_FILE`), never for redirecting the repository. */
@@ -92,6 +121,7 @@ export class ShadowRepo {
 		}
 		pruneCheckpointRepos(checkpointsRoot, checkpointRetentionDays(), this.shadowDir);
 		const check = await this.git(["--git-dir", this.shadowDir, "rev-parse", "--git-dir"], ctx.cwd);
+		if (this.disabled) return; // the timeout warning already fired; do not retry init against a stalled git
 		if (check.code !== 0) {
 			const init = await this.git(["init", "--bare", "-b", "main", this.shadowDir], ctx.cwd);
 			if (init.code !== 0) {
@@ -163,7 +193,7 @@ export class ShadowRepo {
 	workTreePath(file: string): string | undefined {
 		if (!this.workTree) return undefined;
 		const rel = path.relative(this.workTree, file);
-		if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return undefined;
+		if (rel === "" || isOutsideBase(rel)) return undefined;
 		return rel.split(path.sep).join("/");
 	}
 
@@ -230,7 +260,7 @@ export class ShadowRepo {
 			const realTree = fs.realpathSync(this.workTree);
 			const realDir = fs.realpathSync(path.dirname(file));
 			const inside = path.relative(realTree, realDir);
-			if (inside.startsWith("..") || path.isAbsolute(inside)) return file;
+			if (isOutsideBase(inside)) return file;
 			return path.join(this.workTree, inside, path.basename(file));
 		} catch {
 			return file;
@@ -275,7 +305,14 @@ export class ShadowRepo {
 		if (!this.workTree) return;
 		const blob = await this.gitShadow(["hash-object", "-w", "--", rel]);
 		if (blob.code !== 0) return;
-		const executable = (fs.statSync(path.join(this.workTree, rel)).mode & 0o111) !== 0;
+		let executable = false;
+		try {
+			const st = fs.lstatSync(path.join(this.workTree, rel));
+			if (!st.isFile() || st.nlink > 1) return;
+			executable = (st.mode & 0o111) !== 0;
+		} catch {
+			return;
+		}
 		await this.gitShadow([
 			"update-index",
 			"--add",

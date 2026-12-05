@@ -1,0 +1,9 @@
+# L05C batch settings: tests of src/core (see 05c-coding-agent-test-layout-core.md)
+packages/coding-agent/test/settings-diagnostics.test.ts	packages/coding-agent/test/core/settings/settings-diagnostics.test.ts
+packages/coding-agent/test/harness/core/settings-env.test.ts	packages/coding-agent/test/core/settings/settings-env.test.ts
+packages/coding-agent/test/harness/core/settings-keys.test.ts	packages/coding-agent/test/core/settings/settings-keys.test.ts
+packages/coding-agent/test/settings-manager.test.ts	packages/coding-agent/test/core/settings/settings-manager/settings-manager.test.ts
+packages/coding-agent/test/settings-manager-bug.test.ts	packages/coding-agent/test/core/settings/settings-manager/external-edit-preservation.test.ts
+packages/coding-agent/test/settings-manager-compaction.test.ts	packages/coding-agent/test/core/settings/settings-manager/compaction-settings.test.ts
+packages/coding-agent/test/block-images.test.ts	packages/coding-agent/test/core/settings/settings-manager/block-images.test.ts
+packages/coding-agent/test/atomic-config-write.test.ts	packages/coding-agent/test/core/settings/settings-manager/atomic-config-write.test.ts

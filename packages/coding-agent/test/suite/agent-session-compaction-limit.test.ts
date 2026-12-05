@@ -1,6 +1,6 @@
 import { type AssistantMessage, createAssistantMessageEventStream, fauxAssistantMessage } from "@nycode/ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setSessionCompactAt } from "../../src/core/compaction/session-limit.ts";
+import { setSessionCompactAt } from "../../src/core/compaction/triggers/session-limit.ts";
 import { createHarness, type Harness } from "./harness.ts";
 
 type SessionInternals = {

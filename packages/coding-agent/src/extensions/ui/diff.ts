@@ -3,17 +3,24 @@
  * Lista de arquivos (+N/−M) e visão rolável do diff unificado.
  */
 
-import { readFile, stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readFile, realpath, stat } from "node:fs/promises";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { matchesKey, truncateToWidth, visibleWidth } from "@nycode/tui";
 import type { ExtensionAPI, ExtensionCommandContext } from "../../core/extensions/types.ts";
+import { isPathInsideRoot } from "../../fs/paths.ts";
+import {
+	SAFE_GIT_DIFF_ARGS,
+	SAFE_GIT_READONLY_FLAGS,
+	SAFE_INTERNAL_GIT_CONFIG_ARGS,
+	safeGitEnv,
+	scrubRepoLocalGitEnv,
+} from "../../git/hardened-git.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
-import { isSafePromptPath, sanitizeDiffDisplayText } from "../../utils/ansi.ts";
-import { SAFE_INTERNAL_GIT_CONFIG_ARGS, scrubRepoLocalGitEnv } from "../../utils/git.ts";
-import { isPathInsideRoot, SAFE_GIT_DIFF_ARGS, SAFE_GIT_READONLY_FLAGS, safeGitEnv } from "../../utils/git-safe.ts";
+import { sanitizeDiffDisplayText } from "../../text/ansi.ts";
+import { isSafePromptPath } from "../../text/sanitize-invisible.ts";
 import { sanitizarTextoPlano } from "../_shared/ui/a11y.ts";
-import { rule, teclas } from "../folha/sheet.ts";
-import { ascii } from "../ui-visual/icons.ts";
+import { rule, teclas } from "../sheet-dialogs/sheet.ts";
+import { ascii } from "../transcript-rendering/icons.ts";
 
 export interface FileChange {
 	path: string;
@@ -33,12 +40,15 @@ export function parseNumstat(out: string): FileChange[] {
 	const files: FileChange[] = [];
 	for (const line of out.split("\n")) {
 		const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
-		if (m)
+		const addedCol = m?.[1];
+		const removedCol = m?.[2];
+		const filePath = m?.[3];
+		if (addedCol !== undefined && removedCol !== undefined && filePath !== undefined)
 			files.push({
-				path: m[3],
-				added: Number(m[1]) || 0,
-				removed: Number(m[2]) || 0,
-				binary: m[1] === "-",
+				path: filePath,
+				added: Number(addedCol) || 0,
+				removed: Number(removedCol) || 0,
+				binary: addedCol === "-",
 				untracked: false,
 			});
 	}
@@ -66,6 +76,19 @@ export function clampScroll(scroll: number, total: number, rows: number): number
 }
 
 const isBinary = (text: string): boolean => text.slice(0, 8000).includes("\0");
+
+async function resolveSafeUntrackedPath(topLevel: string, relPath: string): Promise<string | undefined> {
+	if (!isPathInsideRoot(topLevel, relPath)) return undefined;
+	const absolutePath = resolve(topLevel, relPath);
+	try {
+		const [realRoot, realTarget] = await Promise.all([realpath(topLevel), realpath(absolutePath)]);
+		const rel = relative(realRoot, realTarget);
+		if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined;
+		return realTarget;
+	} catch {
+		return undefined;
+	}
+}
 
 const safeInline = (text: string): string =>
 	sanitizeDiffDisplayText(sanitizarTextoPlano(text).replace(/[\t\n]+/g, " "), { preserveTabs: false });
@@ -104,17 +127,15 @@ export async function collectChanges(
 	for (const relPath of (await pinned(["ls-files", "--others", "--exclude-standard"])).stdout
 		.split("\n")
 		.filter(Boolean)) {
-		if (!isPathInsideRoot(repo.topLevel, relPath)) continue;
-		const absolutePath = resolve(repo.topLevel, relPath);
-		const size = await stat(absolutePath).then(
-			(info) => info.size,
-			() => 0,
-		);
-		if (size > MAX_UNTRACKED_BYTES) {
+		const safePath = await resolveSafeUntrackedPath(repo.topLevel, relPath);
+		if (!safePath) continue;
+		const info = await stat(safePath).catch(() => undefined);
+		if (!info?.isFile()) continue;
+		if (info.size > MAX_UNTRACKED_BYTES) {
 			files.push({ path: relPath, added: 0, removed: 0, binary: true, untracked: true });
 			continue;
 		}
-		const text = await readFile(absolutePath, "utf8").catch(() => "");
+		const text = await readFile(safePath, "utf8").catch(() => "");
 		const binary = isBinary(text);
 		files.push({
 			path: relPath,
@@ -134,7 +155,13 @@ export async function loadDiff(exec: Exec, cwd: string, hasHead: boolean, f: Fil
 	if (!isPathInsideRoot(topLevel, f.path)) {
 		throw new Error("Caminho inválido fora do repositório");
 	}
-	if (f.untracked) return untrackedAsDiff(f.path, await readFile(resolve(topLevel, f.path), "utf8").catch(() => ""));
+	if (f.untracked) {
+		const safePath = await resolveSafeUntrackedPath(topLevel, f.path);
+		if (!safePath) throw new Error("Caminho inválido fora do repositório");
+		const info = await stat(safePath).catch(() => undefined);
+		if (info && info.size > MAX_UNTRACKED_BYTES) return "Arquivo binário";
+		return untrackedAsDiff(f.path, await readFile(safePath, "utf8").catch(() => ""));
+	}
 	const args = repo
 		? [
 				"--git-dir",
@@ -208,6 +235,7 @@ export class DiffView {
 	private refs: (LineRef | undefined)[] = [];
 	private sel = 0;
 	private scroll = 0;
+	private loadToken = 0;
 	private lines: string[] | undefined; // diff aberto; undefined = lista
 	private files: FileChange[];
 	private load: (f: FileChange) => Promise<string>;
@@ -240,8 +268,9 @@ export class DiffView {
 		const h = this.body();
 		if (!this.lines) return this.renderList(width, h);
 		const out: string[] = [];
+		const f = this.files[this.sel];
+		if (!f) return this.renderList(width, h);
 		{
-			const f = this.files[this.sel];
 			const displayPath = safeInline(f.path);
 			this.scroll = clampScroll(this.scroll, this.lines.length, h);
 			out.push(t.fg("accent", t.bold(displayPath)));
@@ -350,7 +379,7 @@ export class DiffView {
 		if (matchesKey(data, "escape")) this.input = undefined;
 		else if (matchesKey(data, "enter")) {
 			const text = (this.input ?? "").trim();
-			if (ref) {
+			if (f && ref) {
 				const k = this.key(f.path, ref);
 				if (text)
 					this.comments.set(k, { path: f.path, ...ref, text, source: (this.lines?.[this.cur] ?? "").slice(1) });
@@ -377,16 +406,20 @@ export class DiffView {
 				this.done([...this.comments.values()]);
 				return;
 			}
+			this.loadToken++;
 			this.lines = undefined;
 		} else if (!this.lines) {
 			if (matchesKey(data, "up")) this.sel = Math.max(0, this.sel - 1);
-			else if (matchesKey(data, "down")) this.sel = Math.min(this.files.length - 1, this.sel + 1);
+			else if (matchesKey(data, "down")) this.sel = Math.min(Math.max(0, this.files.length - 1), this.sel + 1);
 			else if (matchesKey(data, "enter")) {
 				const f = this.files[this.sel];
+				if (!f) return;
+				const token = ++this.loadToken;
 				this.lines = ["Carregando…"];
 				this.scroll = this.cur = 0;
 				this.refs = [];
 				const show = (lines: string[]) => {
+					if (token !== this.loadToken) return;
 					this.lines = lines;
 					this.refs = lineRefs(lines);
 				};
@@ -395,15 +428,18 @@ export class DiffView {
 						(d) => show(d.split("\n")),
 						(e) => show([`Erro: ${e instanceof Error ? e.message : String(e)}`]),
 					)
-					.finally(() => this.requestRender());
+					.finally(() => {
+						if (token === this.loadToken) this.requestRender();
+					});
 			}
 		} else if (matchesKey(data, "up")) this.moveCursor(-1, this.body());
 		else if (matchesKey(data, "down")) this.moveCursor(1, this.body());
 		else if (matchesKey(data, "pageUp")) this.moveCursor(-this.body(), this.body());
 		else if (matchesKey(data, "pageDown")) this.moveCursor(this.body(), this.body());
-		else if (data === "c" && this.refs[this.cur]) {
+		else if (data === "c") {
+			const ref = this.refs[this.cur];
 			const f = this.files[this.sel];
-			this.input = this.comments.get(this.key(f.path, this.refs[this.cur]!))?.text ?? "";
+			if (ref && f) this.input = this.comments.get(this.key(f.path, ref))?.text ?? "";
 		}
 		this.scroll = Math.max(0, this.scroll);
 		this.requestRender();

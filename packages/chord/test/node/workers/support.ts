@@ -20,7 +20,7 @@ import {
 	type WorkersOptions,
 } from "../../../src/node/workers/index.ts";
 import type { Store } from "../../../src/store/index.ts";
-import { pendingWait } from "../../pending.ts";
+import { pendingWait } from "../../waiting/pending.ts";
 import { Server, Session, type WorkerBehaviour } from "../fixtures/workers/control.ts";
 import { settleFileEvents, writePlugin } from "../plugins/support.ts";
 

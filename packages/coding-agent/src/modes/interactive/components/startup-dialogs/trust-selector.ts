@@ -1,0 +1,137 @@
+import { Container, getKeybindings, Spacer, Text } from "@nycode/tui";
+import {
+	getProjectTrustOptions,
+	type ProjectTrustOption,
+	type ProjectTrustStoreEntry,
+} from "../../../../core/trust/trust-manager.ts";
+import { sanitizeDisplayLine } from "../../mode-ui/display-text/sanitize-display-text.ts";
+import { theme } from "../../theme/instance/theme-instance.ts";
+import { DynamicBorder } from "../widgets/dynamic-border.ts";
+import { keyHint, rawKeyHint } from "../widgets/keybinding-hints.ts";
+
+export type TrustSelection = Pick<ProjectTrustOption, "trusted" | "updates">;
+
+export interface TrustSelectorOptions {
+	cwd: string;
+	savedDecision: ProjectTrustStoreEntry | null;
+	projectTrusted: boolean;
+	onSelect: (selection: TrustSelection) => void;
+	onCancel: () => void;
+}
+
+function formatDecision(trustPath: string | undefined, decision: ProjectTrustStoreEntry | null): string {
+	if (decision === null) {
+		return "none";
+	}
+	const label = decision.decision ? "trusted" : "untrusted";
+	if (trustPath !== undefined && decision.path !== trustPath) {
+		return `${label} (inherited from ${decision.path})`;
+	}
+	return `${label} (${decision.path})`;
+}
+
+export class TrustSelectorComponent extends Container {
+	private selectedIndex: number;
+	private readonly listContainer: Container;
+	private readonly trustOptions: ProjectTrustOption[];
+	private readonly savedDecision: ProjectTrustStoreEntry | null;
+	private readonly onSelectCallback: (selection: TrustSelection) => void;
+	private readonly onCancelCallback: () => void;
+
+	constructor(options: TrustSelectorOptions) {
+		super();
+
+		this.savedDecision = options.savedDecision;
+		this.trustOptions = getProjectTrustOptions(options.cwd);
+		this.selectedIndex = Math.max(
+			0,
+			this.trustOptions.findIndex((option) => this.isSavedOption(option)),
+		);
+		this.onSelectCallback = options.onSelect;
+		this.onCancelCallback = options.onCancel;
+
+		this.addChild(new DynamicBorder());
+		this.addChild(new Spacer(1));
+		this.addChild(new Text(theme.fg("accent", theme.bold("Project trust")), 1, 0));
+		// The directory, saved paths and option labels name directories, which may carry terminal sequences.
+		this.addChild(new Text(theme.fg("muted", sanitizeDisplayLine(options.cwd)), 1, 0));
+		this.addChild(new Spacer(1));
+		this.addChild(
+			new Text(
+				theme.fg(
+					"muted",
+					`Saved decision: ${sanitizeDisplayLine(formatDecision(this.trustOptions[0]?.savedPath, options.savedDecision))}`,
+				),
+				1,
+				0,
+			),
+		);
+		this.addChild(
+			new Text(theme.fg("muted", `Current session: ${options.projectTrusted ? "trusted" : "untrusted"}`), 1, 0),
+		);
+		this.addChild(new Spacer(1));
+
+		this.listContainer = new Container();
+		this.addChild(this.listContainer);
+		this.addChild(new Spacer(1));
+		this.addChild(
+			new Text(
+				rawKeyHint("↑↓", "navigate") +
+					"  " +
+					keyHint("tui.select.confirm", "save") +
+					"  " +
+					keyHint("tui.select.cancel", "cancel"),
+				1,
+				0,
+			),
+		);
+		this.addChild(new Spacer(1));
+		this.addChild(new DynamicBorder());
+
+		this.updateList();
+	}
+
+	private isSavedOption(option: ProjectTrustOption): boolean {
+		return (
+			option.savedPath !== undefined &&
+			this.savedDecision?.decision === option.trusted &&
+			this.savedDecision.path === option.savedPath
+		);
+	}
+
+	private updateList(): void {
+		this.listContainer.clear();
+		for (let i = 0; i < this.trustOptions.length; i++) {
+			const option = this.trustOptions[i];
+			if (!option) {
+				continue;
+			}
+
+			const isSelected = i === this.selectedIndex;
+			const isCurrent = this.isSavedOption(option);
+			const currentMarker = isCurrent ? theme.fg("accent", "✓ ") : "  ";
+			const prefix = isSelected ? theme.fg("accent", "→ ") : "  ";
+			const text = sanitizeDisplayLine(option.label);
+			const label = isSelected ? theme.fg("accent", text) : theme.fg("text", text);
+			this.listContainer.addChild(new Text(`${prefix}${currentMarker}${label}`, 1, 0));
+		}
+	}
+
+	handleInput(keyData: string): void {
+		const kb = getKeybindings();
+		if (kb.matches(keyData, "tui.select.up") || keyData === "k") {
+			this.selectedIndex = Math.max(0, this.selectedIndex - 1);
+			this.updateList();
+		} else if (kb.matches(keyData, "tui.select.down") || keyData === "j") {
+			this.selectedIndex = Math.min(this.trustOptions.length - 1, this.selectedIndex + 1);
+			this.updateList();
+		} else if (kb.matches(keyData, "tui.select.confirm") || keyData === "\n") {
+			const selected = this.trustOptions[this.selectedIndex];
+			if (selected) {
+				this.onSelectCallback({ trusted: selected.trusted, updates: selected.updates });
+			}
+		} else if (kb.matches(keyData, "tui.select.cancel")) {
+			this.onCancelCallback();
+		}
+	}
+}

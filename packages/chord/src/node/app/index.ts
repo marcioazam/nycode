@@ -16,8 +16,8 @@ export {
 	Server,
 	startServer,
 } from "./app.ts";
-export { ARCHIVE_FORMAT, type ArchiveManifest } from "./archive.ts";
-export { type EphemeralUser, ephemeralLoginFacet } from "./ephemeral.ts";
+export { ARCHIVE_FORMAT, type ArchiveManifest } from "./archive/archive.ts";
+export { SIGN_IN_COOKIE, type SignInInfo, type SignInKind, SignIns } from "./auth/sign-ins.ts";
 export {
 	type FileInfo,
 	Files,
@@ -29,11 +29,11 @@ export {
 	type FolderListing,
 	filesFacet,
 	type SpaceSummary,
-} from "./files.ts";
-export { copyFiles } from "./files-copy.ts";
+} from "./files/files.ts";
+export { copyFiles } from "./files/files-copy.ts";
 export { AppInfo, appInfoFacet, WorkerInfo, workerInfoFacet } from "./info.ts";
-export { inviteFacet } from "./invite.ts";
 export { privateDirectory, privateStore } from "./layout.ts";
-export { SIGN_IN_COOKIE, type SignInInfo, type SignInKind, SignIns } from "./sign-ins.ts";
-export { defineUsers } from "./users.ts";
+export { type EphemeralUser, ephemeralLoginFacet } from "./optional-plugins/ephemeral-login.ts";
+export { inviteFacet } from "./optional-plugins/invite.ts";
+export { defineUsers } from "./optional-plugins/users.ts";
 export { startWorker, type WorkerOptions } from "./worker.ts";

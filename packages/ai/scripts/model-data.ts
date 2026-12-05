@@ -15,7 +15,7 @@ export interface ModelDataManifest {
 }
 
 const MODEL_DATA_IMPORT_PATTERN =
-	/^import \{ [A-Z][A-Z0-9_]*_CLASSIFIER_MODELS, [A-Z][A-Z0-9_]*_IMAGE_MODELS, [A-Z][A-Z0-9_]*_MODELS \} from "\.\/providers\/([^"/]+)\.models\.ts";$/gm;
+	/^import \{ [A-Z][A-Z0-9_]*_CLASSIFIER_MODELS, [A-Z][A-Z0-9_]*_IMAGE_MODELS, [A-Z][A-Z0-9_]*_MODELS \} from "\.\/providers\/models\/[^"/]+\/([^"/]+)\.models\.ts";$/gm;
 
 function sha256(value: string): string {
 	return createHash("sha256").update(value).digest("hex");
@@ -82,7 +82,10 @@ function readProviderStructure(path: string, providerId: string): Record<string,
 export function readModelDataProviderIds(packageRoot: string): string[] {
 	const aggregatorPath = join(packageRoot, "src", "models.generated.ts");
 	const aggregator = readFileSync(aggregatorPath, "utf8");
-	const providerIds = Array.from(aggregator.matchAll(MODEL_DATA_IMPORT_PATTERN), (match) => match[1]).sort();
+	// The pattern's only group always participates in a match, so no match is dropped here.
+	const providerIds = Array.from(aggregator.matchAll(MODEL_DATA_IMPORT_PATTERN))
+		.flatMap(([, providerId]) => (providerId === undefined ? [] : [providerId]))
+		.sort();
 	if (providerIds.length === 0) throw new Error(`No generated provider imports found in ${aggregatorPath}`);
 	if (new Set(providerIds).size !== providerIds.length) {
 		throw new Error(`Generated model aggregator contains duplicate provider imports: ${aggregatorPath}`);
@@ -95,7 +98,13 @@ export function readModelDataStructure(packageRoot: string): ModelDataStructure 
 	const dataDir = join(providersDir, "data");
 	const providerIds = readModelDataProviderIds(packageRoot);
 	const expectedShards = providerIds.map((providerId) => `${providerId}.models.ts`).sort();
-	const actualShards = readdirSync(providersDir)
+	// Generated shards live one family directory below `providers/models/`.
+	const shardsDir = join(providersDir, "models");
+	const actualShards = readdirSync(shardsDir)
+		.flatMap((entry) => {
+			const entryPath = join(shardsDir, entry);
+			return statSync(entryPath).isDirectory() ? readdirSync(entryPath) : [];
+		})
 		.filter((entry) => entry.endsWith(".models.ts"))
 		.sort();
 	if (!sameStrings(expectedShards, actualShards)) {
@@ -112,7 +121,7 @@ export function readModelDataStructure(packageRoot: string): ModelDataStructure 
 	);
 }
 
-export function modelDataStructureHash(structure: ModelDataStructure): string {
+function modelDataStructureHash(structure: ModelDataStructure): string {
 	const normalized = sortedRecord(
 		Object.entries(structure).map(
 			([providerId, models]) => [providerId, sortedRecord(Object.entries(models))] as const,

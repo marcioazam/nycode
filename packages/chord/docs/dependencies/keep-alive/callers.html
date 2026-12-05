@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Callers · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="../loading/cycles.html">&larr; Finding Cycles</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="registries.html">Registries &rarr;</a></nav>
+<section class="chapter" id="callers"><header class="opener"><div class="numeral">IX</div><h2>Callers</h2><p class="lede">Getters, holds and calls get one rule: wait while something is under way, answer when nothing is.</p></header>
+<p class="dropcap">Objects park; callers do not. A caller is code that wants an answer: a method that needs a reference now, a tool that
+runs inside a turn, a tab that wants to render. The model keeps their deadlines and gives them one rule.</p>
+<h3 id="host-hold"><code>host.hold</code></h3>
+<p><code>host.hold</code> returns a reference at once and never rejects; only invalid params throw, also before <code>load</code>. That was
+already the design; the model removes today&#39;s inconsistency: a missing local type throws after <code>load</code> but fails the
+reference before it. Now a missing local type gives <code>loading</code> before the publication and <code>failed { waiting }</code> after
+it, and the reference binds when a provider appears. A UI that wants to wait for something that may never come
+holds it and shows its state.</p>
+<h3 id="host-get-ctx-get-host-registry"><code>host.get</code>, <code>ctx.get</code>, <code>host.registry</code></h3>
+<p>The getters resolve when the reference is live. While it is <code>loading</code>, or <code>failed { transient }</code> (its object&#39;s own
+retry is under way), they wait, bounded by their <code>readyTimeout</code>. On <code>failed { waiting }</code> or <code>failed { broken }</code> they
+reject at once. On success, rejection or timeout their temporary wait goes; a rejected getter releases its request.
+<code>host.registry</code> returns the <code>RegistryValue</code>, whose watches and observers are owned as they are today; it has no
+<code>release()</code>.</p>
+<p>Opus&#39;s case decided the recommendation. A Durable tool runs <code>chord((ctx) =&gt; ctx.get(SharingView, { session }), ctx)</code>
+while sharing is not installed. If getters waited through <code>waiting</code>, the tool, and with it the agent&#39;s turn, would
+hang for 60 seconds and then fail; a call on the same reference would fail at once. With the rule above, the getter
+and the call give the same answer at the same moment. The rule has a cost Opus named: a dependent whose only blocker is
+an object recovering by itself (an SSH environment coming back, <code>transient</code> with its own backoff) is <code>waiting</code>, so a
+getter on the dependent rejects at once. Code that wants to ride that out holds the reference instead of getting it.</p>
+<div class="note review"><b class="tag">Owner decision 2: getters on <code>waiting</code></b><p>Recommended: reject at once (Opus; Fable agreed in round 2). The alternative waits through <code>waiting</code> up to
+<code>readyTimeout</code>, which keeps &quot;local = remote&quot; just as well but makes every getter on a missing plugin cost its full
+deadline.</p>
+</div>
+<h3 id="calls">Calls</h3>
+<p>Calls on a <code>loading</code> reference park in order, each bounded by the reference&#39;s <code>readyTimeout</code> from the moment it was
+made (never renewed by a reconnect or a reload). Calls on a <code>failed</code> reference reject at once with the cause. A call
+already sent when its link drops, or when its object ends, fails and is never resent; its outcome is unknown, and
+idempotency is the app&#39;s (a <code>requestId</code>, as p2&#39;s chat does).</p>
+<h3 id="the-rule-in-one-table">The rule in one table</h3>
+<table>
+<thead>
+<tr>
+<th>The reference</th>
+<th><code>host.hold</code></th>
+<th>getters</th>
+<th>calls</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>loading</code></td>
+<td>returns it</td>
+<td>wait, bounded</td>
+<td>park, bounded</td>
+</tr>
+<tr>
+<td><code>failed { transient }</code></td>
+<td>returns it</td>
+<td>wait, bounded</td>
+<td>reject</td>
+</tr>
+<tr>
+<td><code>failed { waiting }</code></td>
+<td>returns it</td>
+<td>reject at once</td>
+<td>reject</td>
+</tr>
+<tr>
+<td><code>failed { broken }</code></td>
+<td>returns it</td>
+<td>reject at once</td>
+<td>reject</td>
+</tr>
+<tr>
+<td><code>live</code></td>
+<td>returns it</td>
+<td>resolve</td>
+<td>run</td>
+</tr>
+</tbody></table>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="../loading/cycles.html">&larr; Finding Cycles</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="registries.html">Registries &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

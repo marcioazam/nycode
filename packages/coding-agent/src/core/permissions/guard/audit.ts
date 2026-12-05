@@ -3,7 +3,7 @@
 // 1,024 characters and its secrets redacted before writing; files past the retention are pruned once per day.
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { redactSecretsText } from "../../../utils/redact-secrets.ts";
+import { redactSecretsText } from "../../../text/redact-secrets.ts";
 import type { GuardRuleId } from "./lex/tokens.ts";
 
 /** One audited decision. */

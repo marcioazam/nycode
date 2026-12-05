@@ -1,0 +1,16 @@
+packages/coding-agent/src/core/extensions/types-ui-context.ts	packages/coding-agent/src/core/extensions/types/ui-context.ts
+packages/coding-agent/src/core/extensions/types-context.ts	packages/coding-agent/src/core/extensions/types/context.ts
+packages/coding-agent/src/core/extensions/types-tool-definition.ts	packages/coding-agent/src/core/extensions/types/tool-definition.ts
+packages/coding-agent/src/core/extensions/types-rendering.ts	packages/coding-agent/src/core/extensions/types/rendering.ts
+packages/coding-agent/src/core/extensions/types-origin-and-policy.ts	packages/coding-agent/src/core/extensions/types/origin-and-policy.ts
+packages/coding-agent/src/core/extensions/types-provider-config.ts	packages/coding-agent/src/core/extensions/types/provider-config.ts
+packages/coding-agent/src/core/extensions/types-api.ts	packages/coding-agent/src/core/extensions/types/api.ts
+packages/coding-agent/src/core/extensions/types-events-session.ts	packages/coding-agent/src/core/extensions/types/events/session.ts
+packages/coding-agent/src/core/extensions/types-events-agent.ts	packages/coding-agent/src/core/extensions/types/events/agent.ts
+packages/coding-agent/src/core/extensions/types-events-tool-call-and-result.ts	packages/coding-agent/src/core/extensions/types/events/tool-call-and-result.ts
+packages/coding-agent/src/core/extensions/types-events-results.ts	packages/coding-agent/src/core/extensions/types/events/results.ts
+packages/coding-agent/src/core/extensions/types-events-union.ts	packages/coding-agent/src/core/extensions/types/events/union.ts
+packages/coding-agent/src/core/extensions/types-runtime-factory.ts	packages/coding-agent/src/core/extensions/types/runtime/factory.ts
+packages/coding-agent/src/core/extensions/types-runtime-registrations.ts	packages/coding-agent/src/core/extensions/types/runtime/registrations.ts
+packages/coding-agent/src/core/extensions/types-runtime-actions.ts	packages/coding-agent/src/core/extensions/types/runtime/actions.ts
+packages/coding-agent/src/core/extensions/types-runtime-state.ts	packages/coding-agent/src/core/extensions/types/runtime/state.ts

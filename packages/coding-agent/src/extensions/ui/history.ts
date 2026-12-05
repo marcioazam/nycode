@@ -6,8 +6,9 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { matchesKey, truncateToWidth, visibleWidth } from "@nycode/tui";
-import { teclas } from "../folha/sheet.ts";
-import { ascii } from "../ui-visual/icons.ts";
+import { sanitizeInline } from "../../core/tools/renderers/format.ts";
+import { teclas } from "../sheet-dialogs/sheet.ts";
+import { ascii } from "../transcript-rendering/icons.ts";
 
 export const MAX_FILES = 300;
 export const MAX_FILE_BYTES = 128 * 1024 * 1024;
@@ -33,15 +34,15 @@ export function messageText(m: MessageLike | undefined): string | undefined {
 	if (m?.role !== "user") return undefined;
 	if (typeof m.content === "string") return m.content;
 	if (!Array.isArray(m.content)) return undefined;
-	return (m.content as ({ type?: string; text?: string } | null)[])
-		.filter((c) => c?.type === "text")
-		.map((c) => c?.text)
+	return (m.content as ({ type?: string; text?: unknown } | null)[])
+		.filter((c): c is { type: "text"; text: string } => c?.type === "text" && typeof c.text === "string")
+		.map((c) => c.text)
 		.join(" ");
 }
 
 export interface Prompt {
 	text: string;
-	at?: number;
+	at?: number | undefined;
 }
 
 /** Instante (ms) de uma entrada de sessão: `message.timestamp` (ms) ou `timestamp` ISO da entrada; undefined se não houver. */
@@ -81,7 +82,7 @@ export function ageLabel(at: number, now: number = Date.now()): string {
 	if (days < 1) return `há ${Math.floor(min / 60)} h`;
 	if (days === 1) return "ontem";
 	const d = new Date(at);
-	return `${d.getDate()} ${MESES[d.getMonth()]}${d.getFullYear() === new Date(now).getFullYear() ? "" : ` ${d.getFullYear()}`}`;
+	return `${d.getDate()} ${MESES[d.getMonth()] ?? ""}${d.getFullYear() === new Date(now).getFullYear() ? "" : ` ${d.getFullYear()}`}`;
 }
 
 /** Mais recentes primeiro (entrada em ordem cronológica), sem repetidos. */
@@ -175,6 +176,10 @@ export async function loadFromDirs(dirs: string[], cache: PromptCache = defaultC
 		else {
 			try {
 				list = parseUserPromptsAt(await readFile(f.path, "utf8"));
+				if (!cache.has(f.path) && cache.size >= MAX_FILES) {
+					const oldest = cache.keys().next().value;
+					if (oldest !== undefined) cache.delete(oldest);
+				}
 				cache.set(f.path, { mtimeMs: f.mtimeMs, size: f.size, prompts: list });
 			} catch {
 				skipped++;
@@ -182,7 +187,9 @@ export async function loadFromDirs(dirs: string[], cache: PromptCache = defaultC
 			}
 		}
 		for (let i = list.length - 1; i >= 0 && prompts.length < MAX_PROMPTS; i--) {
-			const { text, at } = list[i]!;
+			const entry = list[i];
+			if (!entry) continue;
+			const { text, at } = entry;
 			if (!seen.has(text)) {
 				seen.add(text);
 				prompts.push(text);
@@ -302,7 +309,7 @@ export class PromptHistory {
 			return;
 		}
 		if (matchesKey(data, "tab")) {
-			this.scope = SCOPES[(SCOPES.indexOf(this.scope) + 1) % SCOPES.length]!;
+			this.scope = SCOPES[(SCOPES.indexOf(this.scope) + 1) % SCOPES.length] ?? "sessão";
 			void this.reload();
 			return;
 		}
@@ -343,8 +350,9 @@ export class PromptHistory {
 		const list = this.loading ? [] : this.visible();
 		const count = list.length ? `${this.index + 1} de ${list.length}` : "";
 		const lupa = dim(flat ? "/" : "⌕");
+		const safeQuery = sanitizeInline(this.query);
 		const field = truncateToWidth(
-			` ${lupa} ${this.query ? this.query + CURSOR : CURSOR + dim("Buscar nos prompts")}`,
+			` ${lupa} ${safeQuery ? safeQuery + CURSOR : CURSOR + dim("Buscar nos prompts")}`,
 			Math.max(1, width - count.length - 2),
 			"…",
 		);
@@ -352,16 +360,22 @@ export class PromptHistory {
 		const wider = this.scope === "todas" ? "" : " · Tab amplia a busca";
 		if (this.loading) out.push(clip(dim(" Carregando…")));
 		else if (!this.items.length) out.push(clip(dim(` Nenhum prompt ${WHERE[this.scope]} ainda${wider}`)));
-		else if (!list.length) out.push(clip(dim(` Nada com “${this.query}”${wider}`)));
+		else if (!list.length) out.push(clip(dim(` Nada com “${safeQuery}”${wider}`)));
 		const start = Math.max(0, Math.min(this.index - Math.floor(MAX_ROWS / 2), list.length - MAX_ROWS));
 		const now = Date.now();
 		for (let i = start; i < Math.min(list.length, start + MAX_ROWS); i++) {
-			const at = this.when.get(list[i]!);
+			const item = list[i];
+			if (item === undefined) continue;
+			const at = this.when.get(item);
 			let age = at === undefined ? "" : ageLabel(at, now);
 			if (width - 4 - age.length - 2 < 10) age = ""; // sem espaço para a idade
-			const plain = truncateToWidth(oneLine(list[i]!), Math.max(1, width - 4 - (age ? age.length + 2 : 0)), "…");
+			const plain = truncateToWidth(
+				sanitizeInline(oneLine(item)),
+				Math.max(1, width - 4 - (age ? age.length + 2 : 0)),
+				"…",
+			);
 			const text =
-				highlight(plain, this.query, (m) => t.bold(m)) +
+				highlight(plain, safeQuery, (m) => t.bold(m)) +
 				(age ? " ".repeat(Math.max(1, width - 4 - visibleWidth(plain) - age.length)) + dim(age) : "");
 			out.push(
 				i === this.index

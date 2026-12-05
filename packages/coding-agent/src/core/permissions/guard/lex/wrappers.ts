@@ -6,7 +6,20 @@ import { segments } from "./segments.ts";
 import { extractSubstitutions, FETCH_SUBST, PLAIN_SUBST } from "./substitutions.ts";
 import { shortFlags, tokenize } from "./tokens.ts";
 
-export const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
+export const SHELLS = new Set([
+	"sh",
+	"bash",
+	"zsh",
+	"dash",
+	"ksh",
+	"fish",
+	"ash",
+	"csh",
+	"tcsh",
+	"mksh",
+	"rbash",
+	"posh",
+]);
 const FETCHERS = new Set(["curl", "wget"]);
 const PRIV = new Set(["sudo", "su", "doas"]);
 /** `env -S` expansions of one segment. */

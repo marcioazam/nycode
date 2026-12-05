@@ -111,14 +111,18 @@ function resolveMaxConcurrency(override?: number, env: NodeJS.ProcessEnv = proce
 	return DEFAULT_MAX_CONCURRENCY;
 }
 
+const MAX_SAFE_TIMER_MS = 2_147_483_647;
+
 async function defaultAbortableWait(delayMs: number, signal: AbortSignal): Promise<void> {
-	if (delayMs <= 0) return;
+	if (!Number.isFinite(delayMs) || delayMs <= 0) return;
 	if (signal.aborted) throw new Error("Workflow aborted during rate-limit pause");
+	const safeDelay = Math.min(Math.floor(delayMs), MAX_SAFE_TIMER_MS);
 	await new Promise<void>((resolve, reject) => {
 		const timer = setTimeout(() => {
 			signal.removeEventListener("abort", onAbort);
 			resolve();
-		}, delayMs);
+		}, safeDelay);
+		timer.unref?.();
 		const onAbort = () => {
 			clearTimeout(timer);
 			reject(new Error("Workflow aborted during rate-limit pause"));
@@ -136,9 +140,22 @@ class Semaphore {
 		this.limit = Math.max(1, limit);
 	}
 
-	async acquire(): Promise<() => void> {
+	async acquire(signal?: AbortSignal): Promise<() => void> {
+		if (signal?.aborted) throw new Error("Workflow aborted");
 		if (this.active >= this.limit) {
-			await new Promise<void>((resolve) => this.waiters.push(resolve));
+			await new Promise<void>((resolve, reject) => {
+				const onGrant = () => {
+					signal?.removeEventListener("abort", onAbort);
+					resolve();
+				};
+				const onAbort = () => {
+					const idx = this.waiters.indexOf(onGrant);
+					if (idx !== -1) this.waiters.splice(idx, 1);
+					reject(new Error("Workflow aborted"));
+				};
+				this.waiters.push(onGrant);
+				signal?.addEventListener("abort", onAbort, { once: true });
+			});
 		}
 		this.active++;
 		let released = false;
@@ -164,11 +181,13 @@ function log(message) {
 }
 
 async function phase(name, fn) {
-	__phases.push(String(name));
+	const label = String(name);
+	__phases.push(label);
 	try {
 		return await fn();
 	} finally {
-		__phases.pop();
+		const idx = __phases.lastIndexOf(label);
+		if (idx !== -1) __phases.splice(idx, 1);
 	}
 }
 
@@ -185,7 +204,7 @@ async function parallel(items, options) {
 	const list = Array.from(items);
 	if (list.length === 0) return [];
 	const batchId = "b" + String(++__batchSeq);
-	const requested = options && typeof options.maxConcurrency === "number" ? Math.floor(options.maxConcurrency) : ${defaultConcurrency};
+	const requested = options && typeof options.maxConcurrency === "number" && Number.isFinite(options.maxConcurrency) ? Math.floor(options.maxConcurrency) : ${defaultConcurrency};
 	const concurrency = Math.max(1, Math.min(requested, ${defaultConcurrency}));
 	const results = new Array(list.length);
 	let cursor = 0;
@@ -249,9 +268,13 @@ export async function runDeterministicWorkflow(options: RunWorkflowOptions): Pro
 	const runAbort = new AbortController();
 	const waitRateLimit = options.waitForRateLimitReset ?? defaultAbortableWait;
 
+	let onParentAbort: (() => void) | undefined;
 	if (options.signal) {
 		if (options.signal.aborted) runAbort.abort(options.signal.reason);
-		else options.signal.addEventListener("abort", () => runAbort.abort(options.signal?.reason), { once: true });
+		else {
+			onParentAbort = () => runAbort.abort(options.signal?.reason);
+			options.signal.addEventListener("abort", onParentAbort, { once: true });
+		}
 	}
 
 	let nextSeq = journal.highestSeq;
@@ -269,7 +292,7 @@ export async function runDeterministicWorkflow(options: RunWorkflowOptions): Pro
 		startedAt,
 		seed,
 		forbidNondeterministicGlobals: true,
-		timeoutMs: options.timeoutMs,
+		...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
 		signal: runAbort.signal,
 		store: { __workflow_args: options.args ?? {} },
 		globals: [{ name: "__wf_agent" }, { name: "__wf_log" }],
@@ -311,7 +334,7 @@ export async function runDeterministicWorkflow(options: RunWorkflowOptions): Pro
 			if (runAbort.signal.aborted) {
 				throw new Error("Workflow aborted");
 			}
-			const releaseSem = await semaphore.acquire();
+			const releaseSem = await semaphore.acquire(runAbort.signal);
 			try {
 				let notified = false;
 				const notifyStream = () => {
@@ -366,105 +389,133 @@ export async function runDeterministicWorkflow(options: RunWorkflowOptions): Pro
 		}
 	};
 
-	const handleHostCall = async (call: CodemodeHostCall): Promise<void> => {
-		const argsHash = sha256Hex(canonicalJson(call.args));
-		const cached = journal.lookup(call.id, call.name, argsHash);
-		if (cached) {
-			if (call.name === "__wf_agent") agentsReplayed++;
-			if (!run.finished) {
-				run.deliver(cached.seq, cached.now, call.id, cached.outcome);
-			}
-			return;
+	const parseAgentCallPayload = (
+		raw: unknown,
+	): { spec: WorkflowAgentSpec; phasePath: string; batchId: string | null } => {
+		if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+			return { spec: { prompt: "" }, phasePath: "", batchId: null };
 		}
-
-		if (call.name === "__wf_log") {
-			const message = String(call.args ?? "");
-			logs.push(message);
-			options.onLog?.(message);
-			journal.append({ kind: "log", timestamp: Date.now(), message });
-			const seq = ++nextSeq;
-			const now = Date.now();
-			const outcome: CodemodeOutcome = { ok: true, value: null };
-			journal.append({
-				kind: "call_result",
-				seq,
-				callId: call.id,
-				phasePath: "",
-				name: call.name,
-				argsHash,
-				now,
-				outcome,
-				costUsd: 0,
-			});
-			if (!run.finished) run.deliver(seq, now, call.id, outcome);
-			return;
-		}
-
-		if (call.name === "__wf_agent") {
-			const payload = (call.args ?? {}) as {
-				spec?: WorkflowAgentSpec;
-				phasePath?: string;
-				batchId?: string | null;
+		const rec = raw as Record<string, unknown>;
+		const rawSpec = rec.spec;
+		let spec: WorkflowAgentSpec = { prompt: "" };
+		if (rawSpec !== null && typeof rawSpec === "object" && !Array.isArray(rawSpec)) {
+			const s = rawSpec as Record<string, unknown>;
+			spec = {
+				prompt: typeof s.prompt === "string" ? s.prompt : "",
+				...(typeof s.agent === "string" ? { agent: s.agent } : {}),
+				...(typeof s.model === "string" ? { model: s.model } : {}),
+				...(typeof s.fork === "boolean" ? { fork: s.fork } : {}),
+				...(typeof s.maxTurns === "number" && Number.isFinite(s.maxTurns) ? { maxTurns: s.maxTurns } : {}),
+				...(typeof s.timeoutMs === "number" && Number.isFinite(s.timeoutMs) ? { timeoutMs: s.timeoutMs } : {}),
 			};
-			const spec = payload.spec ?? { prompt: "" };
-			const phasePath = payload.phasePath ?? "";
+		}
+		const phasePath = typeof rec.phasePath === "string" ? rec.phasePath : "";
+		const batchId = typeof rec.batchId === "string" ? rec.batchId : null;
+		return { spec, phasePath, batchId };
+	};
 
-			if (totalAgentsStarted >= maxAgents) {
-				const seq = ++nextSeq;
-				const now = Date.now();
-				const outcome: CodemodeOutcome = {
-					ok: false,
-					message: `Workflow agent limit exceeded (maxAgents=${maxAgents})`,
-				};
-				if (!run.finished) run.deliver(seq, now, call.id, outcome);
-				return;
-			}
-			if (totalCostUsd >= maxBudgetUsd) {
-				const seq = ++nextSeq;
-				const now = Date.now();
-				const outcome: CodemodeOutcome = {
-					ok: false,
-					message: `Workflow budget exceeded ($${totalCostUsd.toFixed(4)} >= $${maxBudgetUsd.toFixed(2)})`,
-				};
-				if (!run.finished) run.deliver(seq, now, call.id, outcome);
+	const handleHostCall = async (call: CodemodeHostCall): Promise<void> => {
+		try {
+			const argsHash = sha256Hex(canonicalJson(call.args));
+			const cached = journal.lookup(call.id, call.name, argsHash);
+			if (cached) {
+				if (call.name === "__wf_agent") agentsReplayed++;
+				if (!run.finished) {
+					run.deliver(cached.seq, cached.now, call.id, cached.outcome);
+				}
 				return;
 			}
 
-			totalAgentsStarted++;
-			const staggerGroupKey = payload.batchId
-				? `${payload.batchId}:${spec.model ?? "default"}:${spec.agent ?? "default"}:${spec.fork ? "fork" : "fresh"}`
-				: undefined;
-
-			let outcome: CodemodeOutcome;
-			let costUsd = 0;
-			try {
-				const res = await executeAgentWithResilience(spec, phasePath, staggerGroupKey);
-				agentsExecuted++;
-				costUsd = Number.isFinite(res.costUsd) && res.costUsd > 0 ? res.costUsd : 0;
-				totalCostUsd += costUsd;
-				outcome = { ok: true, value: res };
-			} catch (err) {
-				outcome = { ok: false, message: err instanceof Error ? err.message : String(err) };
-			}
-
-			const seq = ++nextSeq;
-			const now = Date.now();
-			// Only journal settled results (not aborts mid-crash, so resume replays cleanly).
-			if (!runAbort.signal.aborted) {
+			if (call.name === "__wf_log") {
+				const message = String(call.args ?? "");
+				logs.push(message);
+				options.onLog?.(message);
+				journal.append({ kind: "log", timestamp: Date.now(), message });
+				const seq = ++nextSeq;
+				const now = Date.now();
+				const outcome: CodemodeOutcome = { ok: true, value: null };
 				journal.append({
 					kind: "call_result",
 					seq,
 					callId: call.id,
-					phasePath,
+					phasePath: "",
 					name: call.name,
 					argsHash,
 					now,
 					outcome,
-					costUsd,
+					costUsd: 0,
 				});
+				if (!run.finished) run.deliver(seq, now, call.id, outcome);
+				return;
 			}
+
+			if (call.name === "__wf_agent") {
+				const { spec, phasePath, batchId } = parseAgentCallPayload(call.args);
+
+				if (totalAgentsStarted >= maxAgents) {
+					const seq = ++nextSeq;
+					const now = Date.now();
+					const outcome: CodemodeOutcome = {
+						ok: false,
+						message: `Workflow agent limit exceeded (maxAgents=${maxAgents})`,
+					};
+					if (!run.finished) run.deliver(seq, now, call.id, outcome);
+					return;
+				}
+				if (totalCostUsd >= maxBudgetUsd) {
+					const seq = ++nextSeq;
+					const now = Date.now();
+					const outcome: CodemodeOutcome = {
+						ok: false,
+						message: `Workflow budget exceeded ($${totalCostUsd.toFixed(4)} >= $${maxBudgetUsd.toFixed(2)})`,
+					};
+					if (!run.finished) run.deliver(seq, now, call.id, outcome);
+					return;
+				}
+
+				totalAgentsStarted++;
+				const staggerGroupKey = batchId
+					? `${batchId}:${spec.model ?? "default"}:${spec.agent ?? "default"}:${spec.fork ? "fork" : "fresh"}`
+					: undefined;
+
+				let outcome: CodemodeOutcome;
+				let costUsd = 0;
+				try {
+					const res = await executeAgentWithResilience(spec, phasePath, staggerGroupKey);
+					agentsExecuted++;
+					costUsd = Number.isFinite(res.costUsd) && res.costUsd > 0 ? res.costUsd : 0;
+					totalCostUsd += costUsd;
+					outcome = { ok: true, value: res };
+				} catch (err) {
+					outcome = { ok: false, message: err instanceof Error ? err.message : String(err) };
+				}
+
+				const seq = ++nextSeq;
+				const now = Date.now();
+				// Only journal settled results (not aborts mid-crash, so resume replays cleanly).
+				if (!runAbort.signal.aborted) {
+					journal.append({
+						kind: "call_result",
+						seq,
+						callId: call.id,
+						phasePath,
+						name: call.name,
+						argsHash,
+						now,
+						outcome,
+						costUsd,
+					});
+				}
+				if (!run.finished) {
+					run.deliver(seq, now, call.id, outcome);
+				}
+			}
+		} catch (err) {
 			if (!run.finished) {
-				run.deliver(seq, now, call.id, outcome);
+				run.deliver(++nextSeq, Date.now(), call.id, {
+					ok: false,
+					message: err instanceof Error ? err.message : String(err),
+				});
 			}
 		}
 	};
@@ -516,7 +567,10 @@ export async function runDeterministicWorkflow(options: RunWorkflowOptions): Pro
 			ok: false,
 			workflowId,
 			journalPath: journalFile,
-			error: { name: finalResult.error.name, message: finalResult.error.message },
+			error: {
+				...(finalResult.error.name !== undefined ? { name: finalResult.error.name } : {}),
+				message: finalResult.error.message,
+			},
 			totalCostUsd,
 			agentsExecuted,
 			agentsReplayed,
@@ -525,6 +579,7 @@ export async function runDeterministicWorkflow(options: RunWorkflowOptions): Pro
 			logs,
 		};
 	} finally {
+		if (onParentAbort) options.signal?.removeEventListener("abort", onParentAbort);
 		stagger.dispose();
 		await sandbox.close();
 	}

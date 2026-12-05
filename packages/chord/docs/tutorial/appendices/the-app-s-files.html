@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The App&#39;s Files · Together: build a shared todo app with Chord</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="traps-and-open-questions.html">&larr; Traps and Open Questions</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="reference.html">Reference &rarr;</a></nav>
+<section class="chapter appendix" id="the-app-s-files"><header class="opener"><div class="numeral">A</div><h2>The App&#39;s Files</h2></header>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Kind</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>src/principals.ts</code></td>
+<td>base</td>
+<td>the principal type, <code>principalAttributes</code> (whom a span was for)</td>
+</tr>
+<tr>
+<td><code>package.json</code></td>
+<td>base</td>
+<td>the API as the workspace package <code>@todo/app</code>, its <code>exports</code></td>
+</tr>
+<tr>
+<td><code>src/api/v1/index.ts</code></td>
+<td>base, every kind</td>
+<td><code>@todo/app/v1</code>: Chord&#39;s part (with <code>invalid</code>, <code>forbidden</code>, <code>defineMessages</code>, <code>Translations</code>), <code>defineFacet</code>, <code>List</code></td>
+</tr>
+<tr>
+<td><code>src/api/v1/server.ts</code></td>
+<td>base, server</td>
+<td><code>Http</code>, the ephemeral <code>login</code>, <code>AppInfo</code>, <code>telemetryFile</code>, <code>openTelemetryStore</code></td>
+</tr>
+<tr>
+<td><code>src/api/v1/web.ts</code></td>
+<td>base, web</td>
+<td><code>Panels</code>, <code>useHold</code>, <code>useHost</code>, <code>useMessages</code>, <code>usePageState</code>, <code>useWatch</code></td>
+</tr>
+<tr>
+<td><code>src/api/v1/tui.ts</code></td>
+<td>base, tui</td>
+<td><code>Screens</code></td>
+</tr>
+<tr>
+<td><code>start.ts</code>, <code>worker.ts</code></td>
+<td>base</td>
+<td><code>startServer</code> with the telemetry store, <code>startWorker</code>, each with <code>principalAttributes</code></td>
+</tr>
+<tr>
+<td><code>src/telemetry.ts</code></td>
+<td>base</td>
+<td>the telemetry store&#39;s file in the data directory, <code>openTelemetry</code> (the server&#39;s)</td>
+</tr>
+<tr>
+<td><code>src/web/main.ts</code>, <code>src/web/style.css</code></td>
+<td>base, web entry</td>
+<td><code>startPage</code> (recording), the panels, the viewer at <code>/traces</code></td>
+</tr>
+<tr>
+<td><code>src/web/traces.ts</code></td>
+<td>base, web entry</td>
+<td>the owner&#39;s trace viewer</td>
+</tr>
+<tr>
+<td><code>src/tui/main.ts</code></td>
+<td>base, terminal entry</td>
+<td><code>startTerminalRuntime</code>, the screens</td>
+</tr>
+<tr>
+<td><code>plugins/lists/</code></td>
+<td>plugin</td>
+<td>contract (<code>Item</code>, <code>Notice</code>, <code>Todos</code>), messages (English, German), worker (table, store, views), server (routes), web (panel), tui (screen), its test</td>
+</tr>
+<tr>
+<td><code>plugins/french/</code></td>
+<td>plugin</td>
+<td>French for the lists plugin, for pages and terminals</td>
+</tr>
+<tr>
+<td><code>plugins/login.server.ts</code></td>
+<td>single-file plugin</td>
+<td>the kit&#39;s ephemeral login</td>
+</tr>
+<tr>
+<td><code>plugins/traces/</code></td>
+<td>plugin</td>
+<td>the trace viewer&#39;s routes over the telemetry store (server), the owner&#39;s only; the page&#39;s clock moved onto the server&#39;s (<code>clock.ts</code>, its test)</td>
+</tr>
+<tr>
+<td><code>later/harbor/</code></td>
+<td>plugin, added in step 6</td>
+<td>the Harbor theme for pages and terminals</td>
+</tr>
+<tr>
+<td><code>main.ts</code>, <code>screenshots.ts</code>, <code>tutorial.test.ts</code></td>
+<td>example</td>
+<td>the steps, the screenshots (with the page&#39;s traced click), the checks</td>
+</tr>
+<tr>
+<td><code>trace.ts</code></td>
+<td>example</td>
+<td>a data directory&#39;s newest traces, one trace, a metric</td>
+</tr>
+</tbody></table>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="traps-and-open-questions.html">&larr; Traps and Open Questions</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="reference.html">Reference &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

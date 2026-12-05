@@ -70,7 +70,7 @@ Each side sends `ping` every 5 seconds. The daemon kills every process group it 
 without receiving any bytes, when stdin ends, or on `SIGTERM`, `SIGINT` or `SIGHUP`. A dropped connection or a
 stopped daemon therefore stops remote commands. On Windows, a terminated daemon cannot clean up: a job object kills
 each command's own process, but not processes that one started, except for `process` programs, whose own job object
-holds what they start (see `process` for the gap right after the start). The client fails requests of a lost
+holds what they start. The client fails requests of a lost
 connection with `{ code: "unknown", lost: true }` and starts a new daemon on the next request; handles belong to the
 daemon that opened them, so requests on them fail instead of reaching the new one.
 
@@ -165,8 +165,8 @@ directly, without a shell, resolved and started as an `exec` argv command is (it
 environment rules), and on Windows also in a job object of its own. When the program exits, whatever it started in its
 process group (on Windows, its job object) is killed: a wrapper such as `npx` that exits does not leave the server it
 started running. On Unix, a process that moved to a process group or session of its own (`setpgid`, `setsid`) has left
-the group and keeps running. On Windows, the program runs before the daemon assigns it to its job objects: a child it
-starts in that moment stays outside them and keeps running; children started later cannot leave the job. Once the
+the group and keeps running. On Windows, the program starts suspended and runs only once the daemon has assigned it to
+its job objects, so no child it starts can leave its job. Once the
 program runs, an event `{ kind: "started", pid }` comes first; then `{ kind: "output", stream }` events carry raw bytes
 of `stdout` or `stderr` as payload (not decoded, not translated). Output waits while more than 4 MiB of output is
 unsent, like a full pipe. After the program exits, output is collected until both pipes close or 100 ms pass without

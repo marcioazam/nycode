@@ -91,7 +91,7 @@ SQLite file per data directory is the app's choice, documented with a short exam
 With the NOOP adapter every span site costs one call and an empty object; no carrier is injected (no propagation),
 no attribute objects are built when the adapter cannot record (check nycode-telemetry's API for the cheapest form; no
 `isRecording` exists: decided). Cost guards: the slice's tests assert through the in-memory adapter that a call over a
-relay produces exactly the spans of §2 and no extra encodes; a benchmark (`test/bench/telemetry.ts`, by hand) measures
+relay produces exactly the spans of §2 and no extra encodes; a benchmark (`test/bench/remote/telemetry.ts`, by hand) measures
 a call over a link with the NOOP adapter versus without the span code (target: within noise) and with the in-memory
 adapter; results in `docs/benchmarks.md`. The §12 container-width benchmark (R24) is carried over into this slice's
 benchmark file if not done yet (check `benchmarks.md`).

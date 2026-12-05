@@ -6,8 +6,8 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { mcpNamespace } from "@nycode/mcp";
-import { type McpServerConfig, validateMcpServerConfig } from "../../core/mcp-servers.ts";
-import { stripBom } from "../../utils/text.ts";
+import { type McpServerConfig, validateMcpServerConfig } from "../../core/mcp/mcp-servers.ts";
+import { stripBom } from "../../text/bom.ts";
 import { managedMcpPath } from "../_shared/settings/managed-settings.ts";
 import { isRecord } from "../_shared/util/values.ts";
 
@@ -75,13 +75,28 @@ export function parseManagedMcpPolicy(managed: Record<string, unknown>): Managed
 	return policy;
 }
 
+/** Linear-time `*` glob matcher (zero RegExp, immune to backtracking ReDoS). */
 function urlPatternMatches(pattern: string, url: string): boolean {
-	const source = pattern
-		.split("*")
-		.map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-		.join(".*");
-	// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- every literal piece is escaped above; only `*` becomes `.*`
-	return new RegExp(`^${source}$`).test(url);
+	let p = 0;
+	let u = 0;
+	let starIdx = -1;
+	let matchIdx = 0;
+	while (u < url.length) {
+		if (p < pattern.length && pattern[p] === "*") {
+			starIdx = p++;
+			matchIdx = u;
+		} else if (p < pattern.length && pattern[p] === url[u]) {
+			p++;
+			u++;
+		} else if (starIdx !== -1) {
+			p = starIdx + 1;
+			u = ++matchIdx;
+		} else {
+			return false;
+		}
+	}
+	while (p < pattern.length && pattern[p] === "*") p++;
+	return p === pattern.length;
 }
 
 export function matchesMcpServerRule(entry: { name: string; config: McpServerConfig }, rule: McpServerRule): boolean {

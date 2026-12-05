@@ -20,7 +20,7 @@ note: |
 colophon: p3, where everything stands · rundown, first edition · 2026-11-13 · sources: apps/p3/docs (decisions.md, accounts, resource-model, resources-code, sharing.md, views.md, layouts, today's sketches), /tmp/users-chapter.md, apps/p2 (docs, src/runtime, plugins), packages/chord (design.md §1, §4–§7, §17, §24; src/host), packages/durable/src/harness
 ---
 
-# Before we begin {.preface}
+## Before we begin {.preface}
 
 It is Friday, 13 November. The onsite is next week, and p3's design is spread over 22 decisions, five design books
 written between 7 and 13 November, three sketches from this morning, a views mockup from this morning and a proposal
@@ -37,7 +37,7 @@ each, and names the contradictions. It also checks today's main proposal against
 "a factory is synchronous and only declares", and shows how each of its three mechanisms would have to be written
 with Chord as it is.
 
-## Ten things to know
+### Ten things to know
 
 :::findings
 1. **p3 has no code.** Everything marked built lives in p2 (`apps/p2`), Chord (`packages/chord`) or Durable
@@ -71,7 +71,7 @@ with Chord as it is.
     the order they unblock the most.
 :::
 
-## Words used throughout
+### Words used throughout
 
 **BUILT**, **DECIDED** and **PROPOSED** label every code block (see the cover note). A **principal** is who a call is
 from, stamped by the link it arrives on (`{ kind: "user", id }`). A **factory** is the function that makes a Chord
@@ -86,13 +86,13 @@ arranges views; a **placement** is one view in a layout. A **worker** is the pro
 **harness** is nycode-durable's `Harness`; an **extension** is a Durable bundle of tools and prompt sections; a
 **namespace** groups an extension's tools for code mode.
 
-# The Rule Under Everything {#chord-rule lede="Part 1 starts with Chord, because every question about users, resources and locks ends at the same rule: what a factory may know when it runs."}
+## The Rule Under Everything {#chord-rule lede="Part 1 starts with Chord, because every question about users, resources and locks ends at the same rule: what a factory may know when it runs."}
 
 Every access question in p3 becomes, in code, one of three questions: may this caller get this object at all, which
 variant does it get, and may it make this call now. Chord answers the first two in one place, the factory, and the
 factory runs under a hard rule.
 
-## The rule
+### The rule
 
 Design §1, principle 3: *"Factories declare, Chord activates. A factory is synchronous and only declares; Chord
 performs activation. Handles a factory gets are valid for the object's whole life."* Design §6 adds: *"Synchronous
@@ -102,10 +102,10 @@ jobs."*
 The types say the same:
 
 ```ts
-// BUILT · packages/chord/src/host/attempt.ts (excerpt)
+// BUILT · packages/chord/src/host/object/attempt.ts (excerpt)
 export type Factory<C extends Contract, P extends Principal = Principal> = ShapeOf<C>["kind"] extends "local"
-	? (params: ParamsOf<C>, self: keyof ParamsOf<C> extends never ? StoreSelf<P> : Self<P>) => Implementation<C, Ctx<P>>
-	: (params: ParamsOf<C>, principal: P, self: Self<P>) => Implementation<C, Ctx<P>>;
+ ? (params: ParamsOf<C>, self: keyof ParamsOf<C> extends never ? StoreSelf<P> : Self<P>) => Implementation<C, Ctx<P>>
+ : (params: ParamsOf<C>, principal: P, self: Self<P>) => Implementation<C, Ctx<P>>;
 ```
 
 Three consequences matter for everything that follows:
@@ -126,15 +126,15 @@ Design §7 states where checks therefore live: *"Authority checks live in the pe
 ```ts
 // BUILT · apps/p2/src/hosts/session-workers.ts (excerpt): the route to session workers
 authorize: (principal: P2Principal, address) =>
-	principal.kind === "server" || canView(principal, address.params.id),
+ principal.kind === "server" || canView(principal, address.params.id),
 principal: (address): P2Principal => ({
-	kind: "worker",
-	session: address.params.id,
-	generation: this.generation(address.params.id),
+ kind: "worker",
+ session: address.params.id,
+ generation: this.generation(address.params.id),
 }),
 ```
 
-## Where a check can live
+### Where a check can live
 
 | Where | Runs | Can read | Example |
 | --- | --- | --- | --- |
@@ -144,7 +144,7 @@ principal: (address): P2Principal => ({
 | a derive | on every change, synchronously | followed values | an editor's list filtered for a reader |
 | a routine (`on`, `onLive`) | on changes, async | anything | p2 mirrors the session lock into Durable |
 
-## What p2 does with it
+### What p2 does with it
 
 p2 lives inside this rule. Its chat factory decides the variant from the principal alone, because the principal
 carries the guest's rights:
@@ -152,17 +152,17 @@ carries the guest's rights:
 ```ts
 // BUILT · apps/p2/plugins/chat/worker.ts (excerpt)
 const chatFactory: Factory<typeof Chat> = ({ session, conversation }, principal, self) => {
-	if (!canView(principal, session)) throw forbidden("viewers only");
-	if (!isOwner(principal) && !isGuest(principal)) throw forbidden("people only");
-	const authorId = authorIdOf(principal);
-	const chat = self.get(Conversation, { conversation });
-	// …
-	if (!canSend(principal, session))
-		return {
-			variant: "viewer",
-			members: { view: chat.view, stats: chat.stats, model: chat.model, liveShell, entries },
-		};
-	// … the participant's variant with send, stop, upload
+ if (!canView(principal, session)) throw forbidden("viewers only");
+ if (!isOwner(principal) && !isGuest(principal)) throw forbidden("people only");
+ const authorId = authorIdOf(principal);
+ const chat = self.get(Conversation, { conversation });
+ // …
+ if (!canSend(principal, session))
+  return {
+   variant: "viewer",
+   members: { view: chat.view, stats: chat.stats, model: chat.model, liveShell, entries },
+  };
+ // … the participant's variant with send, stop, upload
 ```
 
 And where the answer depends on data that changes (is the session locked, is it shared), p2 declares the stores in
@@ -171,33 +171,33 @@ the factory and checks their followed state inside each method:
 ```ts
 // BUILT · apps/p2/plugins/telemetry/server.ts (excerpt)
 host.serve(Traces, (_params, principal, self) => {
-	// …
-	if (isOwner(principal)) return { variant: "owner", members: reads(store, async () => {}) };
-	if (isWorker(principal)) {
-		const { session } = principal;
-		const shares = self.get(Shares, {});
-		const locks = self.get(SessionLocks, {});
-		// What the agent finds lands in the transcript: anyone the session is shared with (viewers too) would read it.
-		const check = async (_ctx: Ctx) => {
-			if (locks.locks.value[session] !== undefined)
-				throw forbidden("Telemetry is the owner's: this session is locked.");
-			const shared =
-				shares.links.value.some((link) => link.session === session) ||
-				shares.people.value.some((person) => person.session === session);
-			if (shared) throw forbidden("Telemetry is the owner's: this session is shared.");
-		};
-		return { variant: "agent", members: reads(store, check) };
-	}
-	throw forbidden("Telemetry is the owner's.");
+ // …
+ if (isOwner(principal)) return { variant: "owner", members: reads(store, async () => {}) };
+ if (isWorker(principal)) {
+  const { session } = principal;
+  const shares = self.get(Shares, {});
+  const locks = self.get(SessionLocks, {});
+  // What the agent finds lands in the transcript: anyone the session is shared with (viewers too) would read it.
+  const check = async (_ctx: Ctx) => {
+   if (locks.locks.value[session] !== undefined)
+    throw forbidden("Telemetry is the owner's: this session is locked.");
+   const shared =
+    shares.links.value.some((link) => link.session === session) ||
+    shares.people.value.some((person) => person.session === session);
+   if (shared) throw forbidden("Telemetry is the owner's: this session is shared.");
+  };
+  return { variant: "agent", members: reads(store, check) };
+ }
+ throw forbidden("Telemetry is the owner's.");
 });
 ```
 
 These two shapes, "decide from the principal in the factory" and "declare in the factory, check followed state per
 call", are the only two Chord offers. Every mechanism in this rundown has to be one of them.
 
-# Users {#users lede="Who a person is in p3: what is decided, what the kit and p2 have, and three generations of proposals."}
+## Users {#users lede="Who a person is in p3: what is decided, what the kit and p2 have, and three generations of proposals."}
 
-## Decided
+### Decided
 
 - **Principals are `server`, `worker`, `user`, `guest`** (decisions.md, 2026-11-06). The guest is reserved until
   sharing is designed. The owner is the first user; the kit's owner link signs in as that user (Chord decision "The
@@ -206,10 +206,10 @@ call", are the only two Chord offers. Every mechanism in this rundown has to be 
 ```ts
 // DECIDED · decisions.md "Principals are server, worker, user, guest" (2026-11-06), written as a type
 type P3Principal =
-	| { readonly kind: "server" }
-	| { readonly kind: "worker"; readonly session: string }
-	| { readonly kind: "user"; readonly id: string }
-	| { readonly kind: "guest" };              // reserved until sharing is designed
+ | { readonly kind: "server" }
+ | { readonly kind: "worker"; readonly session: string }
+ | { readonly kind: "user"; readonly id: string }
+ | { readonly kind: "guest" };              // reserved until sharing is designed
 ```
 
 - **Instance resources, not an instance user** (decisions.md, 2026-11-13, refines "Resource model direction"): a
@@ -220,10 +220,10 @@ type P3Principal =
 type ResourceOwner = { readonly kind: "user"; readonly user: string } | { readonly kind: "instance" };
 ```
 
-## Built
+### Built
 
 **Chord's app kit** has the pieces p3 is meant to start from: `defineUsers(profile)` (profiles by id,
-`packages/chord/src/node/app/users.ts`), `Sessions` (sign-in sessions), owner links and device pairing, and a fixed
+`packages/chord/src/node/app/optional-plugins/users.ts`), `Sessions` (sign-in sessions), owner links and device pairing, and a fixed
 `principal.owner` in its options (`app.ts`: `principal: { server: P; worker?: …; owner: P }`).
 
 **p2** has one owner and guests. The owner's principal says how they reached the server; a guest's carries every
@@ -232,25 +232,25 @@ session shared with them and a revision:
 ```ts
 // BUILT · apps/p2/src/runtime/principals.ts (excerpt)
 export type GuestPrincipal = {
-	readonly kind: "guest";
-	readonly id: string;
-	readonly name: string;
-	readonly email?: string;
-	readonly home: string;
-	readonly sessions: Readonly<Record<string, "view" | "full">>;
-	readonly revision: number;
+ readonly kind: "guest";
+ readonly id: string;
+ readonly name: string;
+ readonly email?: string;
+ readonly home: string;
+ readonly sessions: Readonly<Record<string, "view" | "full">>;
+ readonly revision: number;
 };
 
 /** May read the session: the owner, or a guest it was shared with. */
 export const canView = (principal: P2Principal | undefined, session: string): boolean =>
-	isOwner(principal) || (isGuest(principal) && Object.hasOwn(principal.sessions, session));
+ isOwner(principal) || (isGuest(principal) && Object.hasOwn(principal.sessions, session));
 
 /** May send, stop and upload in the session: the owner, or a guest it was shared with read/write. */
 export const canSend = (principal: P2Principal | undefined, session: string): boolean =>
-	isOwner(principal) || (isGuest(principal) && principal.sessions[session] === "full");
+ isOwner(principal) || (isGuest(principal) && principal.sessions[session] === "full");
 ```
 
-## Proposed, three generations
+### Proposed, three generations
 
 | Document | Date, author | What it proposes | Status |
 | --- | --- | --- | --- |
@@ -263,14 +263,14 @@ The newest one, in its own words:
 ```ts
 // PROPOSED · apps/p3/docs/users-sketch.md (2026-11-13, p3 session), excerpt
 export type DirectoryProvider = {
-	/** Shown on the People screen ("Managed by Acme SSO"). */
-	readonly label: string;
-	/** Whether the start script prints a setup link and the sign-in page offers setup. */
-	setupMode(): boolean;
-	admit(request: AdmitRequest, ctx: Ctx): Promise<Admission>;
-	/** A local read: called inside checks and derives. */
-	isAdmin(user: UserId): boolean;
-	// … onSignIn, manage
+ /** Shown on the People screen ("Managed by Acme SSO"). */
+ readonly label: string;
+ /** Whether the start script prints a setup link and the sign-in page offers setup. */
+ setupMode(): boolean;
+ admit(request: AdmitRequest, ctx: Ctx): Promise<Admission>;
+ /** A local read: called inside checks and derives. */
+ isAdmin(user: UserId): boolean;
+ // … onSignIn, manage
 };
 
 export const Directory = defineRegistry<DirectoryProvider, ActiveDirectory>("p3.users.directory", { version: 1 });
@@ -278,7 +278,7 @@ export const Directory = defineRegistry<DirectoryProvider, ActiveDirectory>("p3.
 
 Note `isAdmin` is synchronous "called inside checks and derives": the sketch already respects the factory rule there.
 
-## Contradictions and gaps
+### Contradictions and gaps
 
 :::review | Review: the instance user is still in two books
 `/tmp/users-chapter.md` and `resource-model/book.md` (chapter II, "Admins and the instance user") define `INSTANCE:
@@ -305,13 +305,13 @@ yet.
 - **A user's data when they leave.** Each plugin keys its own per-user data by user id; nothing tells them a user was
   deleted (`users-sketch.md` open point 5).
 
-# Resources and Bringing {#resources lede="What a session may use: the decided direction, the single-user version p2 runs today, and two proposals that disagree on where the list lives."}
+## Resources and Bringing {#resources lede="What a session may use: the decided direction, the single-user version p2 runs today, and two proposals that disagree on where the list lives."}
 
 The decided core is short: what a session may use is a list of resources, people bring their own resources onto it,
 and everyone who may send in the session uses all of it. Everything else, where the list is kept, how it is computed,
 who checks it, is open, and the two proposals answer differently.
 
-## Decided
+### Decided
 
 - **No per-run authority** (decisions.md, 2026-11-08: *"there is no point in trying to prevent prompt injections.
   that's why one should be able to define what is brought into a session"*). Everyone who may send in a session uses
@@ -334,7 +334,7 @@ who checks it, is open, and the two proposals answer differently.
   own server object, keyed by the session's host address (`defineState(…, { keyed: Session })`, `host(Session)`
   columns), so export, import and delete carry it. A session's list, wherever it lives, follows this rule.
 
-## Built: p2's lock
+### Built: p2's lock
 
 p2 has no users and no resources, but it has the single-user version of "what is brought into a session": the lock.
 A locked session (one listening to a Discord channel, say) uses only what the owner picked.
@@ -345,13 +345,13 @@ A locked session (one listening to a Discord channel, say) uses only what the ow
 export const LOCK_CAPABILITIES = ["ports", "conversations"] as const;
 
 export const SessionLockSchema = obj({
-	/** Picked MCP servers of the owner's mcp.json, by name. */
-	mcp: arr(str({ maxLength: 200 }), { maxItems: 200 }),
-	/** Servers of `.nycode/mcp.json` at the session's locations. */
-	projectMcp: bool(),
-	/** The global AGENTS.md, skills and prompt templates. */
-	instructions: bool(),
-	capabilities: arr(union([literal("ports"), literal("conversations")]), { maxItems: 8 }),
+ /** Picked MCP servers of the owner's mcp.json, by name. */
+ mcp: arr(str({ maxLength: 200 }), { maxItems: 200 }),
+ /** Servers of `.nycode/mcp.json` at the session's locations. */
+ projectMcp: bool(),
+ /** The global AGENTS.md, skills and prompt templates. */
+ instructions: bool(),
+ capabilities: arr(union([literal("ports"), literal("conversations")]), { maxItems: 8 }),
 });
 ```
 
@@ -361,16 +361,16 @@ worker's variant is a derive picking its own session out of the store, chosen fr
 ```ts
 // BUILT · apps/p2/plugins/sessions/locks.ts (excerpt)
 host.serve(SessionLock, (_params, principal, self) => {
-	const locks = self.get(SessionLocks, {});
-	if (isWorker(principal)) {
-		const session = principal.session;
-		return {
-			variant: "worker",
-			members: { lock: deriveTyped(self, [locks.locks], ([all]) => all[session] ?? null) },
-		};
-	}
-	if (!isOwner(principal)) throw forbidden("session locks are the owner's");
-	return { variant: "owner", members: { locks: locks.locks, set: (args, ctx) => locks.set(args, ctx) } };
+ const locks = self.get(SessionLocks, {});
+ if (isWorker(principal)) {
+  const session = principal.session;
+  return {
+   variant: "worker",
+   members: { lock: deriveTyped(self, [locks.locks], ([all]) => all[session] ?? null) },
+  };
+ }
+ if (!isOwner(principal)) throw forbidden("session locks are the owner's");
+ return { variant: "owner", members: { locks: locks.locks, set: (args, ctx) => locks.set(args, ctx) } };
 });
 ```
 
@@ -380,20 +380,20 @@ where the tool guard (chapter X) and the prompt read it at each use:
 ```ts
 // BUILT · apps/p2/plugins/sessions/lock-worker.ts (excerpt)
 host.serve(LockMirror, (_params, self) => {
-	const harness = harnessOf(self);
-	const view = self.get(SessionLock, {});
-	self.onLive(async (ctx: Ctx) => {
-		const watch = await expectVariant(view, "worker").lock.watch(ctx);
-		// One commit at a time, the newest value last.
-		let chain = mirrorLock(harness().durable, watch.value, durableContext(ctx)).catch(report);
-		watch.start(async (call) => {
-			if (call.kind !== "value") return;
-			const value = call.value;
-			chain = chain.then(() => mirrorLock(harness().durable, value, durableContext(ctx))).catch(report);
-		});
-		// …
-	});
-	return {};
+ const harness = harnessOf(self);
+ const view = self.get(SessionLock, {});
+ self.onLive(async (ctx: Ctx) => {
+  const watch = await expectVariant(view, "worker").lock.watch(ctx);
+  // One commit at a time, the newest value last.
+  let chain = mirrorLock(harness().durable, watch.value, durableContext(ctx)).catch(report);
+  watch.start(async (call) => {
+   if (call.kind !== "value") return;
+   const value = call.value;
+   chain = chain.then(() => mirrorLock(harness().durable, value, durableContext(ctx))).catch(report);
+  });
+  // …
+ });
+ return {};
 });
 ```
 
@@ -407,14 +407,14 @@ per-session object pins its key synchronously, because the key comes from the pa
 ```ts
 // BUILT · apps/p2/plugins/artifacts/server.ts (excerpt)
 host.serve(Artifacts, ({ session }, principal, self) => {
-	const worker = isWorker(principal) && principal.session === session;
-	if (!worker && !canView(principal, session)) throw forbidden("the session's viewers and worker only");
-	const store = self.get(ArtifactStoreHost, {});
-	const artifacts = deriveTyped(self, [store.artifacts.at(Session({ id: session }))], ([doc]) => summariesOf(doc));
-	// …
+ const worker = isWorker(principal) && principal.session === session;
+ if (!worker && !canView(principal, session)) throw forbidden("the session's viewers and worker only");
+ const store = self.get(ArtifactStoreHost, {});
+ const artifacts = deriveTyped(self, [store.artifacts.at(Session({ id: session }))], ([doc]) => summariesOf(doc));
+ // …
 ```
 
-## Proposed: two models of the list
+### Proposed: two models of the list
 
 **The resource-model book** (`resource-model/book.md`, third edition, 2026-11-08, p3 session, after the owner's code
 review). A resource is one row in the resources plugin's index (`defineResource("mcp.server")` names the kind); brought
@@ -424,24 +424,24 @@ server, recomputed when anything it depends on changes:
 ```ts
 // PROPOSED · apps/p3/docs/resource-model/book.md, chapter "One List" (2026-11-08), excerpt
 host.serve(SessionList, ({ session }, self) => {
-	const row = self.get(SessionCatalog, {}).rows.at(session);      // live: owner, source
-	const resources = self.get(Resources, {});
-	const own = resources.ownLists.at(session);                      // live: this session's own list
-	const groupings = self.registry(Groupings);
-	const policy = self.registry(Policies);
-	// …
-	const list = self.derive(
-		[row, own, resources.index, resources.exclusions, fromGrouping, policy, clock],
-		([r, ownEntries, index, excluded, grouping, current, time]) => {
-			const entries =
-				r.source.kind === "defaults" ? defaultsOf(r.owner, index, excluded[r.owner] ?? [])
-				: r.source.kind === "own" ? ownEntries
-				: grouping.entries;
-			// …
-			return { kind: "ready", entries: entries.flatMap((entry) => usable(entry, r, index, current, time.now)) };
-		},
-	);
-	return { list };
+ const row = self.get(SessionCatalog, {}).rows.at(session);      // live: owner, source
+ const resources = self.get(Resources, {});
+ const own = resources.ownLists.at(session);                      // live: this session's own list
+ const groupings = self.registry(Groupings);
+ const policy = self.registry(Policies);
+ // …
+ const list = self.derive(
+  [row, own, resources.index, resources.exclusions, fromGrouping, policy, clock],
+  ([r, ownEntries, index, excluded, grouping, current, time]) => {
+   const entries =
+    r.source.kind === "defaults" ? defaultsOf(r.owner, index, excluded[r.owner] ?? [])
+    : r.source.kind === "own" ? ownEntries
+    : grouping.entries;
+   // …
+   return { kind: "ready", entries: entries.flatMap((entry) => usable(entry, r, index, current, time.now)) };
+  },
+ );
+ return { list };
 });
 ```
 
@@ -455,18 +455,18 @@ keeps per-session tables of people and resources:
 ```ts
 // PROPOSED · apps/p3/docs/multiuser-walkthrough.md, A3 (2026-11-13), excerpt
 const Resources = defineTable("sessions.resources", {
-	version: 1,
-	columns: { session: hostColumn(Session), kind: str(), owner: str() /* "" for instance-wide */, id: str(),
-		broughtBy: str() /* "" for instance-wide */, added: int() },
-	key: ["session", "kind", "owner", "id"],
+ version: 1,
+ columns: { session: hostColumn(Session), kind: str(), owner: str() /* "" for instance-wide */, id: str(),
+  broughtBy: str() /* "" for instance-wide */, added: int() },
+ key: ["session", "kind", "owner", "id"],
 });
 
 // plugins/sessions/server.ts
 create: async ({ title, start }, ctx) => {
-	const owner = userOf(ctx.principal);
-	const session = newSessionId();
-	const mine = start === "mine" ? await resourcesOfUser(owner, ctx) : [];   // every kind's list(), in owner's scope
-	// … puts the session's people row and one resource row per resource
+ const owner = userOf(ctx.principal);
+ const session = newSessionId();
+ const mine = start === "mine" ? await resourcesOfUser(owner, ctx) : [];   // every kind's list(), in owner's scope
+ // … puts the session's people row and one resource row per resource
 },
 ```
 
@@ -475,15 +475,15 @@ Bringing is a method with a hard rule before any policy, which both proposals sh
 ```ts
 // PROPOSED · apps/p3/docs/multiuser-walkthrough.md, B3 (2026-11-13), excerpt
 bring: async ({ resource }, ctx) => {
-	const user = userOf(ctx.principal);
-	// Hard rules, not policy: you bring only what is yours, into a session where you may send.
-	if (resource.owner !== user) throw forbidden("You can bring only your own resources.");
-	if (!(await maySend(session, user, ctx))) throw forbidden("You cannot send in this session.");
-	// … one row, broughtBy: user
+ const user = userOf(ctx.principal);
+ // Hard rules, not policy: you bring only what is yours, into a session where you may send.
+ if (resource.owner !== user) throw forbidden("You can bring only your own resources.");
+ if (!(await maySend(session, user, ctx))) throw forbidden("You cannot send in this session.");
+ // … one row, broughtBy: user
 },
 ```
 
-## Contradictions and gaps
+### Contradictions and gaps
 
 :::review | Review: defaults are a rule, not a copy
 The 2026-11-08 decision says a session's owner-defaults are a rule, "so new tools appear by themselves", and the
@@ -521,9 +521,9 @@ shelved.
   `conversations`; bash and file tools are not in it (a sandboxed location limits them). Whether p3's bash is a
   resource (the book: yes, `coding-tools.bash`) or a property of the location is not decided.
 
-# Who May {#policy lede="One replaceable policy is decided; its shape is not, and the two shapes on the table cannot both be true."}
+## Who May {#policy lede="One replaceable policy is decided; its shape is not, and the two shapes on the table cannot both be true."}
 
-## Decided
+### Decided
 
 The 2026-11-08 "Resource model direction": *"One replaceable policy plugin (a registry with one provider; built-in
 default: the single user may do everything) guards create, bring, add-member and similar typed operations through one
@@ -531,7 +531,7 @@ guarded step in core; plugins never know about ACL, SAML or Radius; the UI only 
 list of creatable kinds computed with the policy)."* The 2026-11-13 decision adds that the policy decides who may
 create or bring instance resources.
 
-## Built
+### Built
 
 Nothing in p2 is a policy: there is one owner, who may do everything, and guests whose rights are in their principal.
 The closest built piece is the registry p2's server asks whether a non-owner may reach a session. It is async,
@@ -544,16 +544,16 @@ export const SessionAccess = keyedRegistry<SessionAuthorizer>("p2.session-access
 
 // BUILT · apps/p2/plugins/sharing/server.ts (excerpt)
 self.contribute(SessionAccess, {
-	// A guest reaches the sessions shared with it while its principal (revision included) is current.
-	guest: async (principal, session, ctx) => {
-		if (!isGuest(principal) || !Object.hasOwn(principal.sessions, session)) return false;
-		const current = await shares.grant({ id: principal.id }, ctx);
-		return current !== null && current.revision === principal.revision;
-	},
+ // A guest reaches the sessions shared with it while its principal (revision included) is current.
+ guest: async (principal, session, ctx) => {
+  if (!isGuest(principal) || !Object.hasOwn(principal.sessions, session)) return false;
+  const current = await shares.grant({ id: principal.id }, ctx);
+  return current !== null && current.revision === principal.revision;
+ },
 });
 ```
 
-## Proposed: three shapes
+### Proposed: three shapes
 
 **1. `Access.allows`** (`accounts/book.md`, 2026-11-07): a synchronous `allows(user, action, thing)` per host, the
 default `acl` plugin answering from roles and groups, a Radius plugin answering from the Radius org. Superseded in
@@ -565,12 +565,12 @@ every question it asks; the policy is a pure, synchronous function, so it can ru
 ```ts
 // PROPOSED · apps/p3/docs/resource-model/book.md, chapter "Who May" (2026-11-08), excerpt
 export type Request =
-	| { readonly kind: "create-resource"; readonly actor: UserId; readonly definition: ResourceDefinition; readonly owner: UserId }
-	| { readonly kind: "bring"; readonly actor: UserId; readonly resource: ResourceRef; readonly owner: UserId; readonly into: ListRef; readonly until: number | null }
-	| { readonly kind: "use"; readonly session: SessionRow; readonly resource: ResourceRef; readonly owner: UserId }
-	| { readonly kind: "administer"; readonly actor: UserId }
-	// … create-grouping, set-source, add-member, call
-	;
+ | { readonly kind: "create-resource"; readonly actor: UserId; readonly definition: ResourceDefinition; readonly owner: UserId }
+ | { readonly kind: "bring"; readonly actor: UserId; readonly resource: ResourceRef; readonly owner: UserId; readonly into: ListRef; readonly until: number | null }
+ | { readonly kind: "use"; readonly session: SessionRow; readonly resource: ResourceRef; readonly owner: UserId }
+ | { readonly kind: "administer"; readonly actor: UserId }
+ // … create-grouping, set-source, add-member, call
+ ;
 export type Policy = { decide(request: Request, baseline: Decision): Decision };
 /** Exactly one provider; zero, two or a failed one compose to deny-all, never to the default. */
 export const Policies = defineRegistry<Policy, Policy>("p3.policy", { version: 1 });
@@ -583,35 +583,35 @@ the policy before the handler runs; the policy is async:
 ```ts
 // PROPOSED · apps/p3/docs/operation-gates-sketch.md (2026-11-13), excerpt
 export const CreateMcp = operation(McpServers, "create", {
-	facts: ({ config }) => ({
-		kind: "create",                                    // shared vocabulary: create | change | delete | use | read
-		runsCode: config.transport.kind === "server-stdio" ? "server"
-			: config.transport.kind === "checkout" ? "machine" : "none",
-		reaches: config.transport.kind === "http" ? new URL(config.transport.url).host : null,
-	}),
+ facts: ({ config }) => ({
+  kind: "create",                                    // shared vocabulary: create | change | delete | use | read
+  runsCode: config.transport.kind === "server-stdio" ? "server"
+   : config.transport.kind === "checkout" ? "machine" : "none",
+  reaches: config.transport.kind === "http" ? new URL(config.transport.url).host : null,
+ }),
 });
 
 // in Chord's remote method dispatch (host serving a method call), before the handler runs
 const op = operationOf(contract, method);                  // registered by operation(...); undefined: ungated
 if (op !== undefined) {
-	const decision = await gate.decide(
-		{ principal, operation: op.name, object: { contract: contract.name, params }, args, facts: op.facts(args) },
-		ctx,
-	);
-	if (decision.kind === "deny") throw forbidden(decision.reason);
+ const decision = await gate.decide(
+  { principal, operation: op.name, object: { contract: contract.name, params }, args, facts: op.facts(args) },
+  ctx,
+ );
+ if (decision.kind === "deny") throw forbidden(decision.reason);
 }
 return handler(args, ctx);
 
 // @acme/p3-policy/server.ts
 contribute(host, Gate, {
-	async decide({ principal, operation, facts, args }, ctx) {
-		const groups = await directory.groupsOf(principal, ctx);
-		// …
-	},
+ async decide({ principal, operation, facts, args }, ctx) {
+  const groups = await directory.groupsOf(principal, ctx);
+  // …
+ },
 });
 ```
 
-## Contradictions and gaps
+### Contradictions and gaps
 
 :::review | Review: synchronous or async
 The resource-model book calls `policy.decide(...)` inside a derive (`usable`, which drops denied entries from a
@@ -638,9 +638,9 @@ async activation guard"*). Chapter VI shows how to get the sketch's effect witho
   policy may override; the sketch has no baseline. With a baseline the default policy is one line
   (`(_request, baseline) => baseline`); without, the default policy re-implements the hard rules.
 
-# Sharing and Locks {#sharing lede="Read-only sharing is decided and built in p2 for guests; for p3's users the question is where 'may Ada send here' lives, and the factory rule decides that."}
+## Sharing and Locks {#sharing lede="Read-only sharing is decided and built in p2 for guests; for p3's users the question is where 'may Ada send here' lives, and the factory rule decides that."}
 
-## Decided
+### Decided
 
 - **Read-only sharing** (decisions.md, 2026-11-11: *"we obv want read-only sharing"*): a session can be shared with a
   viewer who reads everything and sends nothing, besides full participation.
@@ -650,7 +650,7 @@ async activation guard"*). Chapter VI shows how to get the sketch's effect witho
 - Superseded: "A view's frame is a Chord client with a view principal" (2026-11-10), replaced by "Artifacts and views"
   (2026-11-12). There are no view principals.
 
-## Built in p2
+### Built in p2
 
 p2's sharing plugin (`apps/p2/plugins/sharing`, p2-notes "Sharing") keeps links and grants in server tables keyed
 by `host(Session)`, issues a guest principal per person with the sessions shared with them and their modes, and bumps
@@ -661,7 +661,7 @@ factory then decides synchronously with `canView` and `canSend` (chapter I). A r
 
 The lock (chapter III) is the other half: what the session's agent may reach, whoever talks to it.
 
-## Proposed
+### Proposed
 
 - **`sharing.md`** (2026-11-10, synthesis of three designers by the p3 session; nothing decided): Watch (read-only,
   default for links) and Join (talks to the agent; named, signed-in people only); approvals are never a guest's;
@@ -672,7 +672,7 @@ The lock (chapter III) is the other half: what the session's agent may reach, wh
 - **`multiuser-walkthrough.md`** (2026-11-13): a `sessions.people` table (`user`, `right`: `owner | send | view`) and a
   `sessions.links` table per session, `SessionPeopleView` with `share`, `unshare`, `link`, `revokeLink`.
 
-## The gap: where does "may Ada send here" live?
+### The gap: where does "may Ada send here" live?
 
 In p2 the answer is in the guest's principal. p3's decided user principal is `{ kind: "user", id }`. If Ada's rights
 live in the walkthrough's `sessions.people` table, a factory on the session's worker cannot read them: it runs
@@ -696,29 +696,29 @@ it (`host.serve`, `self.get`, `self.derive`, `forbidden`, a route's `authorize`,
 // Server: the route to session workers admits members only (`authorize` is synchronous; `members` is a store's
 // followed state, read at each hold).
 authorize: (principal, address) =>
-	principal.kind === "server" ||
-	(principal.kind === "user" && members.value[address.params.id]?.[principal.id] !== undefined),
+ principal.kind === "server" ||
+ (principal.kind === "user" && members.value[address.params.id]?.[principal.id] !== undefined),
 
 // Worker: the chat as a person sees it; the variant cannot depend on the table, so the right is a state member.
 host.serve(Chat, ({ conversation }, principal, self) => {
-	if (principal.kind !== "user") throw forbidden("people only");
-	const people = self.get(SessionPeople, {});      // server object; the worker principal names the session
-	const right = self.derive([people.rights], ([rights]) => rights[principal.id] ?? "none");
-	const chat = self.get(Conversation, { conversation });
-	const mustSend = () => {
-		if (right.value !== "owner" && right.value !== "send") throw forbidden("You can only read this session.");
-	};
-	return {
-		variant: "person",
-		members: {
-			right,                                    // the page shows or hides the composer from this
-			view: chat.view,
-			send: async (input, ctx) => {
-				mustSend();
-				return chat.send(input, ctx);
-			},
-		},
-	};
+ if (principal.kind !== "user") throw forbidden("people only");
+ const people = self.get(SessionPeople, {});      // server object; the worker principal names the session
+ const right = self.derive([people.rights], ([rights]) => rights[principal.id] ?? "none");
+ const chat = self.get(Conversation, { conversation });
+ const mustSend = () => {
+  if (right.value !== "owner" && right.value !== "send") throw forbidden("You can only read this session.");
+ };
+ return {
+  variant: "person",
+  members: {
+   right,                                    // the page shows or hides the composer from this
+   view: chat.view,
+   send: async (input, ctx) => {
+    mustSend();
+    return chat.send(input, ctx);
+   },
+  },
+ };
 });
 
 // Server, on unshare: end Ada's objects so her pages re-hold and meet `authorize` again.
@@ -736,7 +736,7 @@ only that session's objects end on a change. Cost: one socket per open session p
 object has one variant and checks per call (b).
 :::
 
-## Locks in p3
+### Locks in p3
 
 p2's lock is "the owner picks what this session uses". The 2026-11-08 decision turns it into "a session's own list"
 (one of the three sources). Nothing p3-specific about locks is decided beyond that. What p2's lock covers and p3's list
@@ -744,7 +744,7 @@ must also cover: MCP servers by name, project MCP servers, global instructions a
 `ports` and `conversations`. What p2's lock deliberately does not cover: bash and file tools, which a sandboxed
 location limits instead.
 
-## Open questions
+### Open questions
 
 1. Guests in p3: a principal kind of their own (p2's shape), or a link admission into a user-like principal
    (`users-sketch.md` open point 4)?
@@ -755,7 +755,7 @@ location limits instead.
 5. Whole-app sharing: the owner's direction makes the other person a user; the app then decides which sessions they
    see. With which mechanism (the app's own objects' variants need the same answer as question 2).
 
-# Three Edges in Real Chord {#edges lede="Today's proposal, checked against the factory rule: where each of its three mechanisms breaks, and how each would have to be written with Chord as it is."}
+## Three Edges in Real Chord {#edges lede="Today's proposal, checked against the factory rule: where each of its three mechanisms breaks, and how each would have to be written with Chord as it is."}
 
 Another session proposed this today (not decided), summarizing `multiuser-walkthrough.md`,
 `operation-gates-sketch.md` and `users-sketch.md`:
@@ -797,7 +797,7 @@ arrow live -> method
 note "Dashed: steps Chord has no hook for. 'There is no async activation guard' (design §7)."
 :::
 
-## Edge 1: user scopes
+### Edge 1: user scopes
 
 **What it assumes.** A table or document declared `scope: "user"`; a remote contract declared `scope: "user"`; a
 `ctx.scope` in methods; the platform adding the user to every key and query.
@@ -807,18 +807,18 @@ note "Dashed: steps Chord has no hook for. 'There is no async activation guard' 
 ```ts
 // PROPOSED · apps/p3/docs/multiuser-walkthrough.md, A2 (2026-11-13), excerpt
 host.serve(McpServers, (_params, _principal, self) => {
-	const configs = self.table(Configs);                // rows of this object's scope only (u1 here)
-	const all = self.query(configs, query(Configs), 1000);
-	return {
-		variant: "user",
-		members: {
-			servers: self.derive([all], ([rows]) => rows.map(toInfo)),
-			create: async ({ label, config }, ctx) => {
-				// …
-				return { kind: "mcp.server", owner: ctx.scope, id };   // ctx.scope: guessed, the platform's user id
-			},
-		},
-	};
+ const configs = self.table(Configs);                // rows of this object's scope only (u1 here)
+ const all = self.query(configs, query(Configs), 1000);
+ return {
+  variant: "user",
+  members: {
+   servers: self.derive([all], ([rows]) => rows.map(toInfo)),
+   create: async ({ label, config }, ctx) => {
+    // …
+    return { kind: "mcp.server", owner: ctx.scope, id };   // ctx.scope: guessed, the platform's user id
+   },
+  },
+ };
 });
 ```
 
@@ -831,54 +831,54 @@ host.serve(McpServers, (_params, _principal, self) => {
 
 **What Chord already gives.** Half of "a copy per user" is free: a remote object's identity is (type, params,
 principal key), so `McpServers {}` held by Mario and by Colin are already two objects. Only persisted data needs a
-key, and Chord has keyed documents (design §5 "Keyed state members", example `test/examples/24-keyed-members.ts`).
+key, and Chord has keyed documents (design §5 "Keyed state members", example `test/examples/22-28-migrations-and-keyed-members/24-keyed-members.ts`).
 The factory pins the caller's key synchronously, because the key comes from the principal; Chord loads it during
 activation:
 
 ```ts
 // PROPOSED · this rundown: per-user data with today's Chord API (keyed documents, a store, a per-principal object)
 const Configs = defineState("mcp.configs", {
-	schema: obj({ servers: arr(ServerConfig) }),
-	version: 1,
-	initial: () => ({ servers: [] }),
-	keyed: true,                                         // one document per user id
-	persist: true,
-	checkpointWhen: () => true,
+ schema: obj({ servers: arr(ServerConfig) }),
+ version: 1,
+ initial: () => ({ servers: [] }),
+ keyed: true,                                         // one document per user id
+ persist: true,
+ checkpointWhen: () => true,
 });
 
 /** Every user's MCP servers, once per server: a store (local, empty params), the only place that writes them. */
 export const McpStore = local("mcp.store", {
-	version: 1,
-	params: {},
-	members: {
-		configs: keyed(obj({ servers: arr(ServerConfig) })),
-		add: method(obj({ user: str(), config: ServerConfig })),
-	},
+ version: 1,
+ params: {},
+ members: {
+  configs: keyed(obj({ servers: arr(ServerConfig) })),
+  add: method(obj({ user: str(), config: ServerConfig })),
+ },
 });
 
 host.serve(McpStore, (_params, self) => {
-	const configs = self.state(Configs);
-	return {
-		configs,
-		add: async ({ user, config }, ctx) => {
-			await configs.change(user, (draft) => { draft.servers.push(config); }, ctx);
-			return null;
-		},
-	};
+ const configs = self.state(Configs);
+ return {
+  configs,
+  add: async ({ user, config }, ctx) => {
+   await configs.change(user, (draft) => { draft.servers.push(config); }, ctx);
+   return null;
+  },
+ };
 });
 
 /** My MCP servers: one object per user already, because a remote object's identity includes the principal. */
 host.serve(McpServers, (_params, principal, self) => {
-	if (principal.kind !== "user") throw forbidden("users only");
-	const store = self.get(McpStore, {});
-	const mine = store.configs.at(principal.id);         // pinned in the factory: the key comes from the principal
-	return {
-		variant: "user",
-		members: {
-			servers: self.derive([mine], ([doc]) => doc.servers.map(toInfo)),
-			create: ({ config }, ctx) => store.add({ user: principal.id, config }, ctx),
-		},
-	};
+ if (principal.kind !== "user") throw forbidden("users only");
+ const store = self.get(McpStore, {});
+ const mine = store.configs.at(principal.id);         // pinned in the factory: the key comes from the principal
+ return {
+  variant: "user",
+  members: {
+   servers: self.derive([mine], ([doc]) => doc.servers.map(toInfo)),
+   create: ({ config }, ctx) => store.add({ user: principal.id, config }, ctx),
+  },
+ };
 });
 ```
 
@@ -888,7 +888,7 @@ arguments"*), so writes stay store methods with the user as an argument, and the
 work for all users at once. The plugin author writes two small objects instead of one, and never sees another user's
 data from a per-principal object.
 
-## Edge 2: operation gates
+### Edge 2: operation gates
 
 **What it assumes.** A hook in Chord's remote method dispatch that runs `await gate.decide(...)` before the handler.
 
@@ -908,26 +908,26 @@ declares the policy registry like any dependency. The plugin's handlers still co
 ```ts
 // PROPOSED · this rundown: a gate without a Chord hook (types simplified). Every Chord call here exists today.
 export function serveGated<C extends Contract>(
-	host: FacetHost<P3Principal>,
-	Type: C,
-	operations: readonly Operation[],                    // operation(McpServers, "create", { facts }) values
-	factory: Factory<C, P3Principal>,
+ host: FacetHost<P3Principal>,
+ Type: C,
+ operations: readonly Operation[],                    // operation(McpServers, "create", { facts }) values
+ factory: Factory<C, P3Principal>,
 ): void {
-	host.serve(Type, (params, principal, self) => {
-		const policy = self.registry(Policies);            // a declared dependency: the object parks until there is one
-		const made = factory(params, principal, self);     // the plugin's own factory, still synchronous
-		const members: Record<string, unknown> = { ...made.members };
-		for (const op of operations) {
-			const handler = members[op.method] as ((args: unknown, ctx: Ctx) => Promise<unknown>) | undefined;
-			if (handler === undefined) continue;              // not in this variant
-			members[op.method] = async (args: unknown, ctx: Ctx) => {
-				const decision = policy.value.decide({ principal, operation: op.name, object: { contract: Type.name, params }, args, facts: op.facts(args) });
-				if (decision.kind === "deny") throw forbidden(decision.reason);
-				return handler(args, ctx);
-			};
-		}
-		return { variant: made.variant, members };
-	});
+ host.serve(Type, (params, principal, self) => {
+  const policy = self.registry(Policies);            // a declared dependency: the object parks until there is one
+  const made = factory(params, principal, self);     // the plugin's own factory, still synchronous
+  const members: Record<string, unknown> = { ...made.members };
+  for (const op of operations) {
+   const handler = members[op.method] as ((args: unknown, ctx: Ctx) => Promise<unknown>) | undefined;
+   if (handler === undefined) continue;              // not in this variant
+   members[op.method] = async (args: unknown, ctx: Ctx) => {
+    const decision = policy.value.decide({ principal, operation: op.name, object: { contract: Type.name, params }, args, facts: op.facts(args) });
+    if (decision.kind === "deny") throw forbidden(decision.reason);
+    return handler(args, ctx);
+   };
+  }
+  return { variant: made.variant, members };
+ });
 }
 
 // The plugin, unchanged except for the serve call:
@@ -939,7 +939,7 @@ do not even call `serveGated`. Calls between trusted code on the server (a store
 correct: stores have no caller principal. The open choice is the policy's shape (chapter IV): with a synchronous
 `decide` over followed state, the same policy serves gates and derives.
 
-## Edge 3: resources on sessions
+### Edge 3: resources on sessions
 
 **What it assumes.** That the platform checks a resource reference against the session's list before the plugin's
 object for it is made, and sets the scope to the resource's owner.
@@ -949,19 +949,19 @@ object for it is made, and sets the scope to the resource's owner.
 ```ts
 // PROPOSED · apps/p3/docs/multiuser-walkthrough.md, part C (2026-11-13), excerpts
 export const TodoList = remote("todos.list", {
-	version: 1,
-	params: { resource: ResourceRefParam },
-	// …
+ version: 1,
+ params: { resource: ResourceRefParam },
+ // …
 });
 
 host.serve(TodoList, ({ resource }, _principal, inner) => {
-	// The platform has checked the ref against the session list and set the scope to its owner.
-	const items = inner.table(Items);
-	// …
+ // The platform has checked the ref against the session list and set the scope to its owner.
+ const items = inner.table(Items);
+ // …
 });
 
 defineTool({ name: "add", parameters: obj({ text: str() }),
-	execute: async ({ text }, ctx) => (await ctx.get(TodoList, { resource })).add({ text }, ctx) }),
+ execute: async ({ text }, ctx) => (await ctx.get(TodoList, { resource })).add({ text }, ctx) }),
 ```
 
 1. **Params are flat** strings, integers, booleans or literals. `{ resource: ResourceRefParam }` (an object) is
@@ -983,31 +983,31 @@ when the resource leaves the list. This is the telemetry pattern from chapter I:
 // PROPOSED · this rundown: a resource's server object for one session's worker, with today's Chord API.
 // SessionList is the resource-model book's per-session list (chapter III); TodoStore a store as in edge 1.
 export const TodoList = remote("todos.list", {
-	version: 1,
-	params: { owner: str(), id: str() },               // flat: the kind is the contract, (owner, id) the resource
-	hostAddress: () => Server(),
-	variants: { worker: { state: { todos: arr(Todo) }, methods: { add: method(obj({ text: str() }), str()) } } },
+ version: 1,
+ params: { owner: str(), id: str() },               // flat: the kind is the contract, (owner, id) the resource
+ hostAddress: () => Server(),
+ variants: { worker: { state: { todos: arr(Todo) }, methods: { add: method(obj({ text: str() }), str()) } } },
 });
 
 host.serve(TodoList, ({ owner, id }, principal, self) => {
-	if (principal.kind !== "worker") throw forbidden("session workers only");
-	const list = self.get(SessionList, { session: principal.session }).list;
-	const store = self.get(TodoStore, {});
-	const items = store.lists.at(`${owner}/${id}`);
-	const brought = (value: SessionListValue) =>
-		value.kind === "ready" &&
-		value.entries.some((e) => e.resource.name === "todos.list" && e.resource.id === id && e.owner === owner);
-	return {
-		variant: "worker",
-		members: {
-			// Withdrawn: the data disappears from the worker's view at once.
-			todos: self.derive([items, list], ([doc, current]) => (brought(current) ? doc.todos : [])),
-			add: async ({ text }, ctx) => {
-				if (!brought(list.value)) throw forbidden("This list is not brought into this session.");
-				return store.add({ list: `${owner}/${id}`, text }, ctx);
-			},
-		},
-	};
+ if (principal.kind !== "worker") throw forbidden("session workers only");
+ const list = self.get(SessionList, { session: principal.session }).list;
+ const store = self.get(TodoStore, {});
+ const items = store.lists.at(`${owner}/${id}`);
+ const brought = (value: SessionListValue) =>
+  value.kind === "ready" &&
+  value.entries.some((e) => e.resource.name === "todos.list" && e.resource.id === id && e.owner === owner);
+ return {
+  variant: "worker",
+  members: {
+   // Withdrawn: the data disappears from the worker's view at once.
+   todos: self.derive([items, list], ([doc, current]) => (brought(current) ? doc.todos : [])),
+   add: async ({ text }, ctx) => {
+    if (!brought(list.value)) throw forbidden("This list is not brought into this session.");
+    return store.add({ list: `${owner}/${id}`, text }, ctx);
+   },
+  },
+ };
 });
 ```
 
@@ -1017,18 +1017,18 @@ brought resource in a writable it contributes, which is how p2's MCP plugin offe
 ```ts
 // BUILT · apps/p2/plugins/mcp/worker.ts (excerpt): the pattern a resource kind's worker side copies
 function mcpWorker(self: StoreSelf): void {
-	const harness = harnessOf(self);
-	const worker = workerOf(self);
-	const view = self.get(Mcp, {});
-	const call: McpCall = async ({ conversationId, read, ...request }, context) => {
-		const location = await harness().environments.locate(conversationId, context, read);
-		return worker().root((ctx) => expectVariant(view, "worker").call({ location, ...request }, ctx), context);
-	};
-	// …
-	const extension = self.writable(createMcpExtensions({ servers: [], tools: [], reach: "codemode" }, call));
-	self.contribute(Extensions, extension);
-	self.onLive((ctx) => offerTools(view, reach, extension, call, ctx));
-	leaseLocations(self, view, harness, worker);
+ const harness = harnessOf(self);
+ const worker = workerOf(self);
+ const view = self.get(Mcp, {});
+ const call: McpCall = async ({ conversationId, read, ...request }, context) => {
+  const location = await harness().environments.locate(conversationId, context, read);
+  return worker().root((ctx) => expectVariant(view, "worker").call({ location, ...request }, ctx), context);
+ };
+ // …
+ const extension = self.writable(createMcpExtensions({ servers: [], tools: [], reach: "codemode" }, call));
+ self.contribute(Extensions, extension);
+ self.onLive((ctx) => offerTools(view, reach, extension, call, ctx));
+ leaseLocations(self, view, harness, worker);
 }
 ```
 
@@ -1038,14 +1038,14 @@ core should enforce the list without trusting each plugin's filter, the resource
 fits Chord: contributions are pairs `[resource, extension]` and the harness drops pairs whose resource is not on the
 list (chapter XII).
 
-## Is p2's lock the single-user version?
+### Is p2's lock the single-user version?
 
 Mostly, yes. The lock is a per-session list the owner picks, kept on the server, followed by the worker, mirrored into
 Durable, checked by the tool guard and by server objects at each call (chapter III). Two differences: it names
 capabilities (`ports`, `conversations`) and instructions, which p3 would have to make resources; and it leaves bash
 and file tools to the location's sandbox, while the resource-model book makes bash a resource.
 
-## The three edges at a glance
+### The three edges at a glance
 
 | Edge | Needs a Chord change as proposed | Form with today's Chord | What the plugin writes | Decision it needs |
 | --- | --- | --- | --- | --- |
@@ -1053,9 +1053,9 @@ and file tools to the location's sandbox, while the resource-model book makes ba
 | operation gates | a dispatch hook in Chord, against principles 2, §7, §17 | p3's `serve` wraps the methods its operations name | `operation(...)` declarations | policy sync or async; core's request union or plugins' operations |
 | resources on sessions | object params; a check before the factory | flat params; the factory declares the session's list; every method checks it; state hides withdrawn data | the check line, or a p3 helper that adds it | central index or per-plugin lists; who enforces on the worker |
 
-# Views and Items {#views lede="Part 2. What is on screen: decided at the level of plugins and items, built in p2 per session and per device, and proposed today as layouts that host placements of several sessions."}
+## Views and Items {#views lede="Part 2. What is on screen: decided at the level of plugins and items, built in p2 per session and per device, and proposed today as layouts that host placements of several sessions."}
 
-## Decided
+### Decided
 
 - **UI is contributed from a plugin's facet** (2026-11-06): objects supply data, never the UI.
 - **Groupings and views are plugins** (2026-11-07, relayed from the owner's talk with Christian, Max and David): the
@@ -1072,7 +1072,7 @@ and file tools to the location's sandbox, while the resource-model book makes ba
   reader who may not change the session's views opens an item in the artifacts side panel on their own device; clone
   and fork copy artifacts.
 
-## Built in p2
+### Built in p2
 
 The two registries the 2026-11-12 decision names:
 
@@ -1080,30 +1080,30 @@ The two registries the 2026-11-12 decision names:
 // BUILT · apps/p2/src/web/view-kinds.ts (excerpt)
 /** What a pane gets: the item it shows, where it shows, whether the person may change it, and its annotations. */
 export type PaneProps = {
-	readonly session: string;
-	/** The item the view shows (an artifact's ID, a Markdown file); absent for a view of the whole kind. */
-	readonly item?: string;
-	/** In the transcript (a tool card), not beside it: no view, no selection, no annotations. */
-	readonly inline: boolean;
-	/** The view beside the transcript (absent inline): its ID, kind and title. */
-	readonly view?: View;
-	/** The person may send in the session: their selections and changes are saved. */
-	readonly editable: boolean;
-	// … select, annotations
+ readonly session: string;
+ /** The item the view shows (an artifact's ID, a Markdown file); absent for a view of the whole kind. */
+ readonly item?: string;
+ /** In the transcript (a tool card), not beside it: no view, no selection, no annotations. */
+ readonly inline: boolean;
+ /** The view beside the transcript (absent inline): its ID, kind and title. */
+ readonly view?: View;
+ /** The person may send in the session: their selections and changes are saved. */
+ readonly editable: boolean;
+ // … select, annotations
 };
 export type ViewKind = { readonly Pane: ComponentType<PaneProps> };
 export const ViewKinds = keyedRegistry<ViewKind>("p2.view-kinds");
 
 // BUILT · apps/p2/src/web/artifact-kinds.ts (excerpt)
 export type ArtifactKind = {
-	readonly title: string;
-	readonly icon: ComponentType;
-	readonly useItems: (session: string) => readonly ArtifactItem[] | undefined;
-	readonly useCount: (session: string) => number | undefined;
-	readonly Row?: ComponentType<{ readonly item: ArtifactItem }>;
-	/** The view kind (`ViewKinds`) that opens an item. */
-	readonly view: string;
-	readonly useRemove?: (session: string) => ((id: string) => Promise<void>) | undefined;
+ readonly title: string;
+ readonly icon: ComponentType;
+ readonly useItems: (session: string) => readonly ArtifactItem[] | undefined;
+ readonly useCount: (session: string) => number | undefined;
+ readonly Row?: ComponentType<{ readonly item: ArtifactItem }>;
+ /** The view kind (`ViewKinds`) that opens an item. */
+ readonly view: string;
+ readonly useRemove?: (session: string) => ((id: string) => Promise<void>) | undefined;
 };
 export const ArtifactKinds = keyedRegistry<ArtifactKind>("p2.artifact-kinds");
 ```
@@ -1114,15 +1114,15 @@ A session's open views are the session's data, in its Durable document `p2.views
 // BUILT · apps/p2/plugins/views/contract.ts (excerpt)
 /** One view of a session: what it is (its kind and the item it shows), its title and the person's selection. */
 export const ViewSchema = obj({
-	id: Id,
-	kind: ViewKindNameSchema,
-	/** `markdown`: the file, relative to the workspace; `changes`: only changes below this path; a plugin's item ID. */
-	item: opt(ViewItemSchema),
-	title: str({ minLength: 1, maxLength: 120 }),
-	selection: opt(SelectionSchema),
-	/** When the agent last asked to show it: devices bring it to the front (and show it again) when this grows. */
-	focus: num(),
-	created: num(),
+ id: Id,
+ kind: ViewKindNameSchema,
+ /** `markdown`: the file, relative to the workspace; `changes`: only changes below this path; a plugin's item ID. */
+ item: opt(ViewItemSchema),
+ title: str({ minLength: 1, maxLength: 120 }),
+ selection: opt(SelectionSchema),
+ /** When the agent last asked to show it: devices bring it to the front (and show it again) when this grows. */
+ focus: num(),
+ created: num(),
 });
 ```
 
@@ -1138,7 +1138,7 @@ The agent opens and arranges views with code-mode tools in namespace `view` (`vi
 artifacts in the side panel on their own device. Panes render as siblings in a fixed order and are only positioned,
 so rearranging never remounts a frame.
 
-## Proposed
+### Proposed
 
 **`apps/p3/docs/views.md`** (2026-11-10, p3 session). A view kind is typed with params; session or global follows from
 the params; renderers per surface (`WebViews`, `TuiViews`); slots inside views (`TranscriptEntries`, `ComposerParts`);
@@ -1174,16 +1174,16 @@ Written as a type so the pieces can be compared (this rundown's rendering of the
 ```ts
 // PROPOSED · this rundown, rendering today's p3 session's proposal as types
 type Placement = {
-	readonly kind: string;                                   // a ViewKinds name: "transcript", "terminal", "mail"
-	readonly item?: string;                                  // absent for kinds that need none (files, mail)
-	readonly session: { readonly kind: "follow" } | { readonly kind: "pinned"; readonly session: string };
+ readonly kind: string;                                   // a ViewKinds name: "transcript", "terminal", "mail"
+ readonly item?: string;                                  // absent for kinds that need none (files, mail)
+ readonly session: { readonly kind: "follow" } | { readonly kind: "pinned"; readonly session: string };
 };
 type Layout = {                                            // an app's arrangement, per user and device class
-	readonly app: string;
-	readonly device: "phone" | "desktop";
-	readonly current: string | null;                         // the session "follow" placements show
-	readonly root: Area | Split;                             // areas of tabs (placements) inside splits, as p2's layout
-	readonly closed: readonly Placement[];                   // "Recently closed" in the "+" sheet
+ readonly app: string;
+ readonly device: "phone" | "desktop";
+ readonly current: string | null;                         // the session "follow" placements show
+ readonly root: Area | Split;                             // areas of tabs (placements) inside splits, as p2's layout
+ readonly closed: readonly Placement[];                   // "Recently closed" in the "+" sheet
 };
 ```
 
@@ -1191,7 +1191,7 @@ type Layout = {                                            // an app's arrangeme
 sidebar: a cross-session inbox of everything that needs a human, a board of runs, and others. They show what an app
 could be; they decide nothing.
 
-## Contradictions
+### Contradictions
 
 :::review | Review: who owns the open views
 In p2 a view belongs to a session (Durable `p2.views`) and its layout to a device. In today's proposal a placement
@@ -1214,7 +1214,7 @@ a session's agent must find a layout to put the placement in, and a session's vi
 - **Two searches.** The mock's Search is a search at the session's location; p2's `search` plugin is the owner's
   search over all sessions' transcripts (`plugins/search/server.ts`: *"search is owner-only"*).
 
-# Who Sees Which View {#screens lede="Eleven kinds of view, side by side: whose data, where it lives, who sees and acts, how it opens and comes back, and every open question."}
+## Who Sees Which View {#screens lede="Eleven kinds of view, side by side: whose data, where it lives, who sees and acts, how it opens and comes back, and every open question."}
 
 The table describes p2 as built unless a cell says *proposed*. "Full guest" is p2's guest with `"full"`, "read-only
 guest" one with `"view"`. p3 has no answer for any column yet: its users, guests and policy are open (chapters II, V).
@@ -1238,14 +1238,14 @@ no search, no mail, though the same guest can have the agent run `bash` (the 202
 mail, calendar and traces are global: they belong to a person or the instance, not a session, and a guest never
 sees them. Third, only the transcript, composer and artifacts have a read-only form today.
 
-## Several sessions in one layout
+### Several sessions in one layout
 
 The mock's desktop shows two sessions side by side ("p3: skeleton" with its terminal, "Email" with Mail); each area
 belongs to a session and its "+" lists that session's items. Today's proposal adds placements that follow the app's
 current session or are pinned to one, and session colors when several show. p2 has none of this: its workbench is
 per session (`p2.views.layout:<session>`).
 
-## Guests on screen
+### Guests on screen
 
 `sharing.md` (2026-11-10, not decided) recommends that the server project the guest's layout from the source app:
 views whose objects give the guest nothing are dropped, and the app may list views it never shows to guests. Its owner
@@ -1253,7 +1253,7 @@ direction: *"Whoever shares accepts that everything shown for that session … i
 sees follows from what the objects give the guest's principal."* Today's proposal: guests see placements only of
 sessions they may see. Both agree that hiding a pane protects nothing; the objects behind it decide.
 
-## Open questions
+### Open questions
 
 1. **Is a placement the session's data or the layout's?** p2: the session's (`p2.views`), so export, fork and guests
    carry it. Proposed: the layout's. If the layout's, where does `view_open` from an agent land, and what does a
@@ -1278,9 +1278,9 @@ sessions they may see. Both agree that hiding a pane protects nothing; the objec
 13. **Layouts as apps:** recorded as owner direction in `views.md` (2026-11-10) and the plan of 2026-11-11, but not in
     `decisions.md`. Is it decided?
 
-# What a Session's Worker Runs {#worker lede="Part 3. One process per session, the Durable harness inside it, and extensions from a registry: built in p2, designed in Chord §24, barely touched by p3's decisions."}
+## What a Session's Worker Runs {#worker lede="Part 3. One process per session, the Durable harness inside it, and extensions from a registry: built in p2, designed in Chord §24, barely touched by p3's decisions."}
 
-## Built in p2
+### Built in p2
 
 Each session runs in its own worker process, started by the server through Chord's workers component and reached
 over a route whose links stamp `{ kind: "worker", session, generation }`. The worker is a Chord host that loads every
@@ -1303,7 +1303,7 @@ export const ExtensionSwitches = keyedRegistry<boolean | undefined>("p2.extensio
 
 // in durableRegistry(extensions, switches, context): every tool with requirements is wrapped
 for (const extension of installed)
-	builder.install(extension.tools ? { ...extension, tools: extension.tools.map(guardTool) } : extension);
+ builder.install(extension.tools ? { ...extension, tools: extension.tools.map(guardTool) } : extension);
 ```
 
 An extension is Durable's unit: a name, an optional code-mode namespace, tools, prompt sections, hooks, wraps and
@@ -1314,19 +1314,19 @@ tasks.
 export type ToolNamespace = { readonly name: string; readonly description: string; readonly instructions?: string };
 
 export interface Extension<Tool extends ToolRegistration = ToolRegistration> {
-	readonly name: string;
-	/**
-	 * The code-mode namespace of this extension's tools (a tool named by several extensions belongs to the first). The
-	 * `codemode` section lists it while the extension is selected, also before it has any tools.
-	 */
-	readonly namespace?: ToolNamespace;
-	readonly tools?: readonly Tool[];
-	readonly sections?: readonly PromptSection<Tool>[];
-	readonly hooks?: readonly HookRegistration[];
-	/** Apply where this extension is selected, in order. */
-	readonly wraps?: readonly Wrap<Tool>[];
-	/** Resolved by name for every task, whichever conversations select this extension. */
-	readonly tasks?: readonly AnyTask[];
+ readonly name: string;
+ /**
+  * The code-mode namespace of this extension's tools (a tool named by several extensions belongs to the first). The
+  * `codemode` section lists it while the extension is selected, also before it has any tools.
+  */
+ readonly namespace?: ToolNamespace;
+ readonly tools?: readonly Tool[];
+ readonly sections?: readonly PromptSection<Tool>[];
+ readonly hooks?: readonly HookRegistration[];
+ /** Apply where this extension is selected, in order. */
+ readonly wraps?: readonly Wrap<Tool>[];
+ /** Resolved by name for every task, whichever conversations select this extension. */
+ readonly tasks?: readonly AnyTask[];
 }
 ```
 
@@ -1335,7 +1335,7 @@ the models (`WorkerModels`), the execution environments (local, SSH, gondolin sa
 (`CodemodeRuntime`, one per worker), the MCP plugin's extensions (one per server; the processes and credentials stay
 on the server), subagents, views, artifacts' tools, the lock mirror, drafts, files.
 
-## Designed in Chord (§24)
+### Designed in Chord (§24)
 
 Design §24 describes the same thing as p3's target: the harness is a store in the core facet (host lifetime) that
 opens Durable paused with `self.open`, reads models, environments and extensions from registries at each use, and is
@@ -1344,7 +1344,7 @@ Chord `ctx`; they reach Chord through `chord(async (ctx) => …, context)`, a ro
 hooks, wraps and tasks reach the harness as one Durable `Extension` per plugin contributed to p3's core registry"*
 (§17).
 
-## Decided for p3
+### Decided for p3
 
 - **No per-run authority** (2026-11-08): no "who started this turn" anywhere in the worker.
 - **Resource model direction** (2026-11-08): "one Durable extension = one resource"; workers follow their session's
@@ -1356,7 +1356,7 @@ hooks, wraps and tasks reach the harness as one Durable `Extension` per plugin c
 
 p3 decided nothing about subagents, locations or code mode beyond this; they are p2's.
 
-# The Filters {#filters lede="Seven places decide whether the model sees a tool and whether a call goes through; p3 must keep or replace each."}
+## The Filters {#filters lede="Seven places decide whether the model sees a tool and whether a call goes through; p3 must keep or replace each."}
 
 Between "a plugin is installed" and "a tool call does something", p2 has seven filters. They run in this order.
 
@@ -1382,71 +1382,71 @@ arrow guard -> server "the tool calls the server"
 note "Prompt sections follow the same selection; the lock also decides instructions and skills."
 :::
 
-## 1–3: into Durable's registry
+### 1–3: into Durable's registry
 
 An extension is there while its contributor is live (design §17). `ExtensionSwitches` leaves switched-off extensions
 out (code mode's setting). `durableRegistry` wraps every tool that declares requirements with `guardTool`.
 
-## 4–6: per conversation (Durable)
+### 4–6: per conversation (Durable)
 
 Durable's `AgentState` holds each conversation's choices. Subagents use them to get a tool selection of their own:
 
 ```ts
 // BUILT · packages/durable/src/harness/types.ts (excerpt)
 export type AgentState = {
-	model?: ModelRef;
-	thinkingLevel?: ModelThinkingLevel;
-	/** An array selects exactly these extensions, in order. An object edits the host default selection. */
-	extensions?: string[] | { add?: string[]; remove?: string[] };
-	/** Filters the selected extensions' tools: the enabled tools. An array enables exactly these, in order. */
-	tools?: string[] | { remove: string[] };
-	/**
-	 * Filters the enabled tools the model may call (`callers` includes `model`): the tools offered to it. Never widens:
-	 * other tools can still call the ones it leaves out.
-	 */
-	modelTools?: string[] | { remove?: string[]; add?: string[] };
-	// … instructions, cwd, maxTurns, compaction
+ model?: ModelRef;
+ thinkingLevel?: ModelThinkingLevel;
+ /** An array selects exactly these extensions, in order. An object edits the host default selection. */
+ extensions?: string[] | { add?: string[]; remove?: string[] };
+ /** Filters the selected extensions' tools: the enabled tools. An array enables exactly these, in order. */
+ tools?: string[] | { remove: string[] };
+ /**
+  * Filters the enabled tools the model may call (`callers` includes `model`): the tools offered to it. Never widens:
+  * other tools can still call the ones it leaves out.
+  */
+ modelTools?: string[] | { remove?: string[]; add?: string[] };
+ // … instructions, cwd, maxTurns, compaction
 };
 ```
 
 A tool's `callers` (`["model"]`, `["tools"]` or both) and `deferred` decide whether the model is offered it directly,
 through code mode, or through `tool_search` when code mode is off.
 
-## 7: the guard, and the server
+### 7: the guard, and the server
 
 ```ts
 // BUILT · apps/p2/src/runtime/tool-access.ts (excerpt)
 export type ToolAccess = {
-	/**
-	 * Where it works: anywhere; only in the session's top-level conversations (`main`: the main conversation and its
-	 * `/tree` branches, never a subagent or one-shot agent, for tools acting on the session itself); or offered only to
-	 * subagents, which get it without choosing.
-	 */
-	readonly scope?: "any" | "main" | "subagent";
-	/**
-	 * In a locked session (`SessionLock`): `pass` (the default: what it reaches is limited by the lock elsewhere, MCP
-	 * servers by their leases, location tools by the sandbox), `never`, or only when the owner picked the capability.
-	 */
-	readonly locked?: "pass" | "never" | LockCapability;
+ /**
+  * Where it works: anywhere; only in the session's top-level conversations (`main`: the main conversation and its
+  * `/tree` branches, never a subagent or one-shot agent, for tools acting on the session itself); or offered only to
+  * subagents, which get it without choosing.
+  */
+ readonly scope?: "any" | "main" | "subagent";
+ /**
+  * In a locked session (`SessionLock`): `pass` (the default: what it reaches is limited by the lock elsewhere, MCP
+  * servers by their leases, location tools by the sandbox), `never`, or only when the owner picked the capability.
+  */
+ readonly locked?: "pass" | "never" | LockCapability;
 };
 
 export function guardTool(tool: P2Tool): P2Tool {
-	const rule = tool.locked ?? "pass";
-	if (rule === "pass" && tool.scope !== "main") return tool;
-	return {
-		...tool,
-		execute: async (args, api, context: Context): Promise<ToolExecutionResult | ToolPark> => {
-			if (tool.scope === "main" && !(await isTopLevel(api, api.conversationId, context)))
-				return refusal(`${tool.name} works only in the session's main conversation.`);
-			if (rule !== "pass") {
-				const lock = await sessionLock(api, context);
-				if (lock && rule === "never") return refusal(`${tool.name} is not available in a locked session.`);
-				if (lock && rule !== "never" && !lock.capabilities.includes(rule))
-					return refusal(`${tool.name} is not among the resources the owner picked for this session.`);
-			}
-			return tool.execute(args, api, context);
-		},
-	};
+ const rule = tool.locked ?? "pass";
+ if (rule === "pass" && tool.scope !== "main") return tool;
+ return {
+  ...tool,
+  execute: async (args, api, context: Context): Promise<ToolExecutionResult | ToolPark> => {
+   if (tool.scope === "main" && !(await isTopLevel(api, api.conversationId, context)))
+    return refusal(`${tool.name} works only in the session's main conversation.`);
+   if (rule !== "pass") {
+    const lock = await sessionLock(api, context);
+    if (lock && rule === "never") return refusal(`${tool.name} is not available in a locked session.`);
+    if (lock && rule !== "never" && !lock.capabilities.includes(rule))
+     return refusal(`${tool.name} is not among the resources the owner picked for this session.`);
+   }
+   return tool.execute(args, api, context);
+  },
+ };
 }
 ```
 
@@ -1455,7 +1455,7 @@ Who uses which requirement today: `telemetry_*` is `locked: "never"`; `ports` is
 `scope: "subagent"`. Behind the guard, server objects check again at each call (chapter I: telemetry refuses a locked
 or shared session's agent; MCP places only the lock's servers).
 
-## Namespaces
+### Namespaces
 
 Since 2026-11-12 (`5e24c6b1f`, "feat(durable)!: code-mode namespaces declared by extensions") an extension declares its
 code-mode namespace; the `codemode` section lists it while the extension is selected, also before it has tools, so the
@@ -1465,18 +1465,18 @@ namespace, described from configuration only:
 ```ts
 // BUILT · apps/p2/plugins/mcp/tools.ts (excerpt)
 return Object.fromEntries(
-	servers.map((server) => [
-		mcpExtensionName(server.name),
-		defineExtension<P2Tool>({
-			name: mcpExtensionName(server.name),
-			namespace: {
-				name: mcpNamespace(server.name),
-				description: namespaceDescription(server),
-				...(server.instructions === undefined ? {} : { instructions: server.instructions }),
-			},
-			tools: registrations.filter((entry) => entry.server === server.name).map((entry) => entry.tool),
-		}),
-	]),
+ servers.map((server) => [
+  mcpExtensionName(server.name),
+  defineExtension<P2Tool>({
+   name: mcpExtensionName(server.name),
+   namespace: {
+    name: mcpNamespace(server.name),
+    description: namespaceDescription(server),
+    ...(server.instructions === undefined ? {} : { instructions: server.instructions }),
+   },
+   tools: registrations.filter((entry) => entry.server === server.name).map((entry) => entry.tool),
+  }),
+ ]),
 );
 ```
 
@@ -1490,9 +1490,9 @@ p2's lock does not remove `bash` either (`locked` defaults to `pass`; the locati
 decision assumes a p3 list that leaves both out, or p2 should mark `reload_plugins` `locked: "never"`.
 :::
 
-# Subagents and Places {#subagents lede="Conversations inside one worker, each with its own tools and its own location; built in p2, not discussed for p3."}
+## Subagents and Places {#subagents lede="Conversations inside one worker, each with its own tools and its own location; built in p2, not discussed for p3."}
 
-## Built in p2
+### Built in p2
 
 - **Subagents** are conversations in the same harness (`plugins/subagents`), started by the `subagent` tool
   (`scope: "main"`) with their own `model`, `thinkingLevel`, `tools` (written to their `AgentState`), and optionally
@@ -1507,13 +1507,13 @@ decision assumes a p3 list that leaves both out, or p2 should mark `reload_plugi
 - **Agent-written plugins** need the server's machine: a session elsewhere spawns a subagent with `env: null` and
   `cwd: <data>/plugins` (`docs/agent-plugins.md`).
 
-## p3
+### p3
 
 Nothing decided. The owner's direction in `sharing.md` §4 (2026-11-10): *"No per-user environments. A session in any
 app may use every environment of the instance; an app may lock its sessions to one environment it chooses."* The
 resource-model book (chapter "Models, Machines, Drives") makes machines resources owned by users. These two disagree.
 
-## Open questions
+### Open questions
 
 1. Is a subagent's tool selection always a subset of the session's list? (In p2 yes by construction: it selects from
    what is installed, and the lock applies to all conversations.)
@@ -1521,9 +1521,9 @@ resource-model book (chapter "Models, Machines, Drives") makes machines resource
 3. A resource bound to a location (a project's stdio MCP server): the walkthrough's open point 7 says its identity is
    (resource, location). Does bringing it bring it for every location the session works in?
 
-# The Worker and the People {#worker-people lede="How a session's worker relates to users, resources, policies and locks: what p2 does, what p3 decided, what is proposed, and how the proposals fit the factory rule."}
+## The Worker and the People {#worker-people lede="How a session's worker relates to users, resources, policies and locks: what p2 does, what p3 decided, what is proposed, and how the proposals fit the factory rule."}
 
-## Who the worker acts as
+### Who the worker acts as
 
 Always itself. Towards the server its principal is `{ kind: "worker", session }` (p2 adds `generation`); the server
 ignores principal fields from a child link (design §4, "Upward is a boundary"), so a worker cannot claim to be a
@@ -1532,7 +1532,7 @@ user. People's input arrives as entries with an author the worker assigns from t
 tool knows who asked. That is the decided "no per-run authority" (2026-11-08) and it is built (p2 removed `origin`,
 `docs/agent-plugins.md`).
 
-## The pieces, side by side
+### The pieces, side by side
 
 | Concern | Built in p2 | Decided for p3 | Proposed |
 | --- | --- | --- | --- |
@@ -1543,7 +1543,7 @@ tool knows who asked. That is the decided "no per-run authority" (2026-11-08) an
 | policy | none (one owner) | one replaceable policy plugin | applied on the server while computing the list (book); gates on methods (sketch) |
 | credentials | never in the worker (MCP on the server; models through the server) | none specific | `AccountCredentials` pushed short-lived tokens (accounts book); "one resource, one login" (users sketch) |
 
-## The proposed harness, and whether it fits Chord
+### The proposed harness, and whether it fits Chord
 
 The resource-model book's harness respects the factory rule: it declares the extensions registry and the session's
 list in the factory, opens Durable as a native, and checks the list at compose time and at each call:
@@ -1552,27 +1552,27 @@ list in the factory, opens Durable as a native, and checks the list at compose t
 // PROPOSED · apps/p3/docs/resource-model/book.md, chapter "On the Worker" (2026-11-08), excerpt
 export type HarnessExtension = readonly [resource: ResourceRef, extension: Extension];
 export const Extensions = defineRegistry<
-	readonly HarnessExtension[] | Watchable<readonly HarnessExtension[]>, ExtensionTable
+ readonly HarnessExtension[] | Watchable<readonly HarnessExtension[]>, ExtensionTable
 >("harness.extensions", { version: 1 });
 
 host.serve(HarnessHost, (_params, self) => {
-	const extensions = self.registry(Extensions);
-	const resources = self.get(SessionResources, {});
+ const extensions = self.registry(Extensions);
+ const resources = self.get(SessionResources, {});
 
-	/** Whether `resource` may be used now: the server link live, the list ready, the entry there and not expired. */
-	const allowed = (resource: ResourceRef): boolean => {
-		if (resources.state.value.kind !== "live") return false;              // a lost link keeps last values, not permission
-		const list = resources.list.value;
-		if (list.kind !== "ready") return false;
-		const now = Date.now();
-		return list.entries.some((e) => sameResource(e.resource, resource) && (e.until === null || e.until > now));
-	};
+ /** Whether `resource` may be used now: the server link live, the list ready, the entry there and not expired. */
+ const allowed = (resource: ResourceRef): boolean => {
+  if (resources.state.value.kind !== "live") return false;              // a lost link keeps last values, not permission
+  const list = resources.list.value;
+  if (list.kind !== "ready") return false;
+  const now = Date.now();
+  return list.entries.some((e) => sameResource(e.resource, resource) && (e.until === null || e.until > now));
+ };
 
-	// Durable's registry, built as p2's durableRegistry (apps/p2/src/runtime/durable.ts) with `allowed` in place of
-	// switches: rebuilt when the extensions or the list change, and every tool's execute wrapped so a call is refused
-	// when `allowed` turns false mid-phase (captured code-mode tools, nested calls included).
-	const registry = self.open((ctx) => durableRegistry(extensions, resources.list, allowed, ctx), closeRegistry);
-	return {};
+ // Durable's registry, built as p2's durableRegistry (apps/p2/src/runtime/durable.ts) with `allowed` in place of
+ // switches: rebuilt when the extensions or the list change, and every tool's execute wrapped so a call is refused
+ // when `allowed` turns false mid-phase (captured code-mode tools, nested calls included).
+ const registry = self.open((ctx) => durableRegistry(extensions, resources.list, allowed, ctx), closeRegistry);
+ return {};
 });
 ```
 
@@ -1585,14 +1585,14 @@ The walkthrough's version (`ResourceExtensions` with an `extension(resource, lab
 call `ctx.get(...)` inside `execute(args, ctx)`; with Durable that is `execute(args, api, context)` and a Chord root
 (chapter VI, edge 3).
 
-## Locks become the list
+### Locks become the list
 
 p2's lock answers "what may this session's agent use" for one owner. In p3 the decided answer is the session's list,
 with three sources (own, defaults, a grouping). The p2 lock is then exactly a session whose source is "own". What has
 no p3 home yet: the lock's `instructions` flag (global AGENTS.md, skills, prompt templates) and the capabilities
 `ports` and `conversations`; in the book's terms they would be instance resources brought by their plugins.
 
-## Open questions
+### Open questions
 
 1. **Who enforces on the worker:** core (extensions keyed by resource, the book) or each resource plugin (it
    contributes extensions only for listed resources, the walkthrough)? Recommended by the book: core, and the server
@@ -1606,9 +1606,9 @@ no p3 home yet: the lock's `instructions` flag (global AGENTS.md, skills, prompt
 5. **Credentials:** models and MCP use the server today. Does any p3 resource push credentials to the worker (the
    accounts book's `AccountCredentials`), or does every use go through a server object?
 
-# Ten Rules and the Decisions Left {.epilogue lede="One page: ten rules that would settle most of the above (proposed by this rundown), and the owner's open decisions in the order they unblock the most."}
+## Ten Rules and the Decisions Left {.epilogue lede="One page: ten rules that would settle most of the above (proposed by this rundown), and the owner's open decisions in the order they unblock the most."}
 
-## Ten rules (proposed)
+### Ten rules (proposed)
 
 1. **A factory decides only from params and the principal.** Everything else is checked in methods and shown as
    derived state. (Chord as it is; no async activation guard.)
@@ -1630,7 +1630,7 @@ no p3 home yet: the lock's `instructions` flag (global AGENTS.md, skills, prompt
    per-principal objects; the layout only places.
 10. **A guest sees exactly what the objects give their principal.** A layout or a hidden pane never protects anything.
 
-## Decisions for the owner, in the order they unblock the most
+### Decisions for the owner, in the order they unblock the most
 
 1. **Where "may view, may send" lives for users:** in the principal (p2), as followed state checked per call, or a
    principal per session (chapter V, a/b/c).
@@ -1654,7 +1654,7 @@ no p3 home yet: the lock's `instructions` flag (global AGENTS.md, skills, prompt
     wording.
 16. **Layouts as apps:** record it in `decisions.md` or not.
 
-# Sources and Their Status {.appendix}
+## Sources and Their Status {.appendix}
 
 | Source | Date, author | Status |
 | --- | --- | --- |
@@ -1674,22 +1674,22 @@ no p3 home yet: the lock's `instructions` flag (global AGENTS.md, skills, prompt
 | `apps/p2/docs/views.md`, `artifacts.md`, `agent-plugins.md`, `p2-notes.md` | p2 | built |
 | `packages/chord/docs/design.md` | Chord | design; §1, §4–§7, §17, §24 read |
 
-# Chord Calls the Rewrites Use {.appendix}
+## Chord Calls the Rewrites Use {.appendix}
 
 Every `PROPOSED · this rundown` block uses only these, checked in `packages/chord/src` at `origin/main`:
 
 | Call | Where it is defined |
 | --- | --- |
-| `local`, `remote`, `method`, `keyed` | `contracts/declare.ts`, `contracts/schema.ts` |
+| `local`, `remote`, `method`, `keyed` | `contracts/contract/declare.ts`, `contracts/schema/constructors.ts` |
 | `defineState(name, { keyed: true, persist: true, checkpointWhen })` | `documents/definition.ts` |
-| `host.serve(Type, factory)`, `Factory`, `FacetHost` | `host/facet.ts`, `host/attempt.ts` |
-| `self.state`, `self.get`, `self.derive`, `self.registry`, `self.writable`, `self.onLive` | `host/attempt.ts` (`Self`), `host/routines.ts` |
-| `self.contribute` (stores only) | `host/attempt.ts` (`StoreSelf`) |
-| `ref.member.at(key)` (keyed pin in a factory) | design §5; `test/examples/24-keyed-members.ts` |
-| `handle.change(key, fn, ctx)` on a keyed document | `test/examples/24-keyed-members.ts` |
+| `host.serve(Type, factory)`, `Factory`, `FacetHost` | `host/facet.ts`, `host/object/attempt.ts` |
+| `self.state`, `self.get`, `self.derive`, `self.registry`, `self.writable`, `self.onLive` | `host/object/attempt.ts` (`Self`), `host/routines/routines.ts` |
+| `self.contribute` (stores only) | `host/object/attempt.ts` (`StoreSelf`) |
+| `ref.member.at(key)` (keyed pin in a factory) | design §5; `test/examples/22-28-migrations-and-keyed-members/24-keyed-members.ts` |
+| `handle.change(key, fn, ctx)` on a keyed document | `test/examples/22-28-migrations-and-keyed-members/24-keyed-members.ts` |
 | a route's `authorize(principal, address): boolean` | `host/host.ts`, `node/workers/workers.ts` |
 | `host.revoke(revocation, ctx)` with the app's `revokedBy` | design §4; `apps/p2/src/runtime/principals.ts` |
-| `forbidden(message)` | `data/errors.ts` |
+| `forbidden(message)` | `data/errors/chord-error.ts` |
 
 Not Chord, and named as such where used: p2's helpers `contribute`, `workerOf`, `harnessOf`, `expectVariant`,
 `deriveTyped`, `untilAborted`; the p3 contracts `SessionList`, `SessionPeople`, `Policies`, `TodoStore`, `Chat`,

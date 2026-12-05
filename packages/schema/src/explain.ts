@@ -1,7 +1,7 @@
 // Errors of a failed value: a walk over the schema that reports each failing keyword at the value it failed on.
 // It runs only for values that failed the check, using the compiler's checks for subschemas.
 
-import { newAnnotations } from "./annotations.ts";
+import { newAnnotations } from "./compile/annotations.ts";
 import {
 	type Bound,
 	codePoints,
@@ -13,10 +13,10 @@ import {
 	NEVER,
 	TYPE_CHECKS,
 	uniqueCheck,
-} from "./checks.ts";
-import type { Compiler } from "./compiler.ts";
-import { isSchemaObject } from "./resolver.ts";
-import { sharedRegex } from "./shared.ts";
+} from "./compile/checks.ts";
+import type { Compiler } from "./compile/compiler.ts";
+import { sharedRegex } from "./compile/regex-cache.ts";
+import { isSchemaObject } from "./compile/resolver.ts";
 import type { SchemaObject, ValidationError } from "./types.ts";
 
 /** Explains failures of one compiled schema. */
@@ -315,7 +315,7 @@ export class Explainer {
 			const better =
 				best === undefined ||
 				declared > best.declared ||
-				(declared === best.declared && errors[0].path.length > best.errors[0].path.length);
+				(declared === best.declared && (errors[0]?.path.length ?? 0) > (best.errors[0]?.path.length ?? 0));
 			if (better) best = { errors, declared };
 		}
 		out.push(...(best?.errors ?? [{ path, keyword, message: "matches no alternative" }]));

@@ -6,5 +6,14 @@
 		"moduleResolution": "NodeNext",
 		"types": ["node", "vitest"]
 	},
-	"include": ["src/**/*.ts", "evals/**/*.ts", "docker/**/*.ts", "test/**/*.ts", "*.config.ts"]
+	// The coding-agent sources reached through the imports need its ambient declarations (highlight.js), which the root
+	// project gets from `packages/*/src/**/*`.
+	"include": [
+		"src/**/*.ts",
+		"evals/**/*.ts",
+		"docker/**/*.ts",
+		"test/**/*.ts",
+		"*.config.ts",
+		"../coding-agent/src/**/*.d.ts"
+	]
 }

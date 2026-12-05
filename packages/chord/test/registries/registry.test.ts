@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../src/context/index.ts";
 import { createHost, defineFacet } from "../../src/host/index.ts";
 import { defineRegistry, type Registry, type RegistryValue } from "../../src/registries/index.ts";
-import { loadedPlugins } from "../support.ts";
+import { loadedPlugins } from "../support/hosts.ts";
 
 describe("tokens", () => {
 	it("carry a name, a version and the types only; names and versions are checked at declaration", () => {

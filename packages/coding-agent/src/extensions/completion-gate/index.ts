@@ -21,7 +21,7 @@
 import { tmpdir } from "node:os";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { resolveNycodeSettings } from "../../core/settings-nycode.ts";
+import { resolveNycodeSettings } from "../../core/settings/settings-nycode.ts";
 
 type Entry = Record<string, any>;
 export interface CompletionDecision {

@@ -6,11 +6,12 @@ import {
 	type TelemetryContext,
 	type TelemetrySpan,
 } from "@nycode/telemetry";
+import { isSettled } from "../definitions/signals.ts";
 import { ConversationBusy, ConversationIdle, ReadAfterWrite } from "../errors.ts";
-import type { ObservedCommit, SessionImpl } from "../session/session.ts";
-import { isSettled } from "../signals.ts";
-import type { ConversationId, JsonObject, SubmissionId, SubmissionRecord, Tx } from "../types.ts";
-import { startRun } from "./generation.ts";
+import type { ObservedCommit } from "../session/publication/commit-publisher.ts";
+import type { SessionImpl } from "../session/session.ts";
+import type { Tx } from "../session-types.ts";
+import type { ConversationId, JsonObject, SubmissionId, SubmissionRecord } from "../types.ts";
 import {
 	appendInput,
 	applyBoundary,
@@ -22,8 +23,9 @@ import {
 	prepareBoundary,
 	type QueueModes,
 	removeInboxItem,
-} from "./inbox.ts";
-import { LiveDoc } from "./live.ts";
+} from "./documents/inbox.ts";
+import { LiveDoc } from "./documents/live.ts";
+import { type GenerationTaskToken, startRun } from "./model-requests/generation/run.ts";
 import { DURABLE_TELEMETRY_SCHEMA } from "./telemetry.ts";
 import type { InputEntry, SettledSubmissionRecord, Submission, SubmissionDraft, UserInput } from "./types.ts";
 import { closedError, Waiters } from "./util.ts";
@@ -41,6 +43,7 @@ export class Submissions {
 	/** Enable task scheduling; submitting or waiting asks for progress. */
 	readonly #resume: () => void;
 	readonly #waiters = new Waiters<SubmissionId, SettledSubmissionRecord>();
+	readonly #generation: GenerationTaskToken;
 	#closed = false;
 
 	constructor(
@@ -48,6 +51,7 @@ export class Submissions {
 		now: () => number,
 		queueModes: () => QueueModes,
 		resume: () => void,
+		generation: GenerationTaskToken,
 		telemetry: TelemetryContext = NOOP_TELEMETRY_CONTEXT,
 	) {
 		this.#telemetry = telemetry;
@@ -55,6 +59,7 @@ export class Submissions {
 		this.#now = now;
 		this.#queueModes = queueModes;
 		this.#resume = resume;
+		this.#generation = generation;
 		session.followCommits((publication) => this.#observe(publication));
 		session.subscribeClose(() => {
 			this.#closed = true;
@@ -66,7 +71,7 @@ export class Submissions {
 	async submit(conversationId: ConversationId, draft: SubmissionDraft, context: Context): Promise<Submission> {
 		const { id } = await this.#traced(conversationId, draft, context, (span) =>
 			this.#session.commitWith(
-				(tx) => admitSubmission(tx, conversationId, draft, this.#now(), this.#queueModes(), span),
+				(tx) => admitSubmission(tx, conversationId, draft, this.#now(), this.#queueModes(), this.#generation, span),
 				withTelemetry(span, context),
 			),
 		);
@@ -82,7 +87,7 @@ export class Submissions {
 		// Enforced on every path: admission reads tables only on some (request IDs, an idle boundary, a steer's trace).
 		if (tx.hasTableWrite) throw new ReadAfterWrite("submit(tx, draft)");
 		const admission = await this.#traced(conversationId, draft, tx.context, (span) =>
-			admitSubmission(tx, conversationId, draft, this.#now(), this.#queueModes(), span),
+			admitSubmission(tx, conversationId, draft, this.#now(), this.#queueModes(), this.#generation, span),
 		);
 		return admission.id;
 	}
@@ -223,6 +228,7 @@ export async function admitSubmission(
 	draft: SubmissionDraft,
 	now: number,
 	queueModes: QueueModes,
+	generation: GenerationTaskToken,
 	span?: TelemetrySpan,
 ): Promise<Admission> {
 	if (draft.type === "input" && draft.entry !== undefined) checkInputEntry(draft.entry);
@@ -235,11 +241,13 @@ export async function admitSubmission(
 			return { id: existing.id, status: existing.status === "unanswered" ? "done" : existing.status };
 		}
 	}
+	// A stored record has no key whose value is undefined; hosts may leave the optional ones unset.
+	const trace = span?.propagation?.inject(span);
 	const fields = {
 		conversationId,
-		requestId: draft.requestId,
-		trace: span?.propagation?.inject(span),
-		notify: draft.notify,
+		...(draft.requestId === undefined ? {} : { requestId: draft.requestId }),
+		...(trace === undefined ? {} : { trace }),
+		...(draft.notify === undefined ? {} : { notify: draft.notify }),
 	};
 	if (
 		draft.type === "write" &&
@@ -271,7 +279,10 @@ export async function admitSubmission(
 		// Items an earlier failed run left queued (`afterFailedRun: "keep"`) are placed first and join the run. Its history
 		// starts with the failed run's, so `afterRun` hooks see what that run did.
 		const { users, first } = await applyBoundary(tx, boundary, "final", now);
-		await startRun(tx, conversationId, live, { inputs: [...users, id], first: live.runFailure?.first ?? first });
+		await startRun(tx, conversationId, live, generation, {
+			inputs: [...users, id],
+			first: live.runFailure?.first ?? first,
+		});
 		return { id, status: "placed" };
 	}
 	// A boundary reads the table, so it is prepared before the first table write; a busy one needs none.
@@ -296,7 +307,7 @@ export async function admitSubmission(
 		}
 		if (boundary === undefined) return { id, status: "queued" };
 		const { users, first } = await applyBoundary(tx, boundary, "final", now);
-		if (users.length > 0) await startRun(tx, conversationId, live, { inputs: users, first });
+		if (users.length > 0) await startRun(tx, conversationId, live, generation, { inputs: users, first });
 		return { id, status: draft.type === "write" ? "done" : users.at(-1) === id ? "placed" : "queued" };
 	}
 	if (draft.type === "write") {
@@ -314,6 +325,6 @@ export async function admitSubmission(
 	const entry = await appendInput(tx, conversationId, draft.content, draft.entry, now);
 	const input = { ...fields, type: "input", status: "placed", entry: entry.id } as const;
 	const { id } = await tx.createSubmission(input);
-	await startRun(tx, conversationId, live, { inputs: [id], first: entry.id });
+	await startRun(tx, conversationId, live, generation, { inputs: [id], first: entry.id });
 	return { id, status: "placed" };
 }

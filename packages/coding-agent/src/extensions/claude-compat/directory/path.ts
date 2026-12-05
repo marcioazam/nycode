@@ -14,10 +14,10 @@ export function parseArg(raw: string): { ok: true; value: string } | { ok: false
 	let quote = "";
 	const s = raw.trim();
 	for (let i = 0; i < s.length; i++) {
-		const c = s[i]!;
+		const c = s.charAt(i);
 		if (c === "\\" && quote !== "'") {
 			if (i + 1 >= s.length) return { ok: false, error: "barra invertida no fim do caminho" };
-			out += s[++i];
+			out += s.charAt(++i);
 		} else if (quote) {
 			if (c === quote) quote = "";
 			else out += c;
@@ -34,24 +34,38 @@ export const escapePath = (name: string) => name.replace(/([\\ '"])/g, "\\$1");
 
 const expand = (p: string, cwd: string, home: string) =>
 	p === "~" ? home : p.startsWith("~/") ? join(home, p.slice(2)) : isAbsolute(p) ? p : resolve(cwd, p);
-const safeReal = (p: string) => {
+
+export function safeReal(p: string): string {
 	try {
 		return realpathSync(p);
 	} catch {
 		return p;
 	}
-};
+}
 
-function secret(real: string, home: string, agent: string): string | undefined {
-	const bad = [
-		join(home, ".ssh"),
-		join(home, ".aws"),
-		join(home, ".gnupg"),
-		join(home, ".config", "gcloud"),
-		join(home, ".kube"),
+/** Diretórios de segredos/credenciais bloqueados (resolve symlinks do próprio diretório de segredo, ex. ~/.ssh). */
+export function findBlockedSecretDir(real: string, home: string, agent: string): string | undefined {
+	const realHome = safeReal(home);
+	const candidates = [
+		join(realHome, ".ssh"),
+		join(realHome, ".aws"),
+		join(realHome, ".gnupg"),
+		join(realHome, ".config", "gcloud"),
+		join(realHome, ".kube"),
 		agent,
 	];
-	return bad.find((b) => real === b || real.startsWith(b + sep));
+	for (const candidate of candidates) {
+		const resolved = safeReal(candidate);
+		if (
+			real === candidate ||
+			real.startsWith(candidate + sep) ||
+			real === resolved ||
+			real.startsWith(resolved + sep)
+		) {
+			return resolved;
+		}
+	}
+	return undefined;
 }
 
 export type Resolved = { ok: true; dir: string } | { ok: false; error: string };
@@ -67,7 +81,7 @@ export function resolveTarget(raw: string, cwd: string, home = homedir(), agent 
 	} catch {
 		return { ok: false, error: `${p.value} não existe ou não é acessível` };
 	}
-	const hit = secret(real, safeReal(home), safeReal(agent));
+	const hit = findBlockedSecretDir(real, home, agent);
 	return hit ? { ok: false, error: `recusado: ${hit} guarda segredos/credenciais` } : { ok: true, dir: real };
 }
 
@@ -89,6 +103,7 @@ export function completeDirs(prefix: string, cwd: string, home = homedir()): Ite
 	}
 	try {
 		for (let scanned = 0, e = dir.readSync(); e && scanned < MAX_SCAN; e = dir.readSync(), scanned++) {
+			if (CONTROL.test(e.name)) continue;
 			if (!e.name.startsWith(namePart) || (e.name.startsWith(".") && !namePart.startsWith("."))) continue;
 			let isDir = e.isDirectory();
 			if (!isDir && e.isSymbolicLink()) {
@@ -114,9 +129,9 @@ function parseArgLoose(s: string): string {
 	let out = "";
 	let quote = "";
 	for (let i = 0; i < s.length; i++) {
-		const c = s[i]!;
+		const c = s.charAt(i);
 		if (c === "\\" && quote !== "'") {
-			if (i + 1 < s.length) out += s[++i];
+			if (i + 1 < s.length) out += s.charAt(++i);
 		} else if (quote) {
 			if (c === quote) quote = "";
 			else out += c;

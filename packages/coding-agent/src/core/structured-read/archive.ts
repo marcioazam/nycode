@@ -24,6 +24,8 @@ export function readArchive(file: string, data: Buffer, member: string | undefin
 	if (entry.size > MAX_MEMBER_BYTES)
 		throw new Error(`${member} is ${entry.size} bytes, over the ${MAX_MEMBER_BYTES} limit`);
 	const content = entry.read();
+	if (content.length > MAX_MEMBER_BYTES)
+		throw new Error(`${member} is ${content.length} bytes, over the ${MAX_MEMBER_BYTES} limit`);
 	if (content.includes(0)) return `${member}: binary member (${content.length} bytes)`;
 	return content.toString("utf8");
 }
@@ -45,6 +47,8 @@ function zipEntries(data: Buffer): Entry[] {
 		const extraLength = data.readUInt16LE(offset + 30);
 		const commentLength = data.readUInt16LE(offset + 32);
 		const local = data.readUInt32LE(offset + 42);
+		if (offset + 46 + nameLength + extraLength + commentLength > data.length)
+			throw new Error("corrupt zip central directory");
 		const name = data.toString("utf8", offset + 46, offset + 46 + nameLength);
 		offset += 46 + nameLength + extraLength + commentLength;
 		if (name.endsWith("/")) continue;
@@ -52,10 +56,16 @@ function zipEntries(data: Buffer): Entry[] {
 			name,
 			size,
 			read: () => {
-				if (local + 30 > data.length) throw new Error(`corrupt zip entry ${name}`);
+				if (local + 30 > data.length || data.readUInt32LE(local) !== 0x04034b50)
+					throw new Error(`corrupt zip entry ${name}`);
 				const start = local + 30 + data.readUInt16LE(local + 26) + data.readUInt16LE(local + 28);
+				if (start + compressed > data.length) throw new Error(`corrupt zip entry ${name}`);
 				const raw = data.subarray(start, start + compressed);
-				if (method === 0) return Buffer.from(raw);
+				if (method === 0) {
+					if (compressed > MAX_MEMBER_BYTES)
+						throw new Error(`${name} is ${compressed} bytes, over the ${MAX_MEMBER_BYTES} limit`);
+					return Buffer.from(raw);
+				}
 				if (method === 8) return inflateRawSync(raw, { maxOutputLength: MAX_MEMBER_BYTES + 1 });
 				throw new Error(`${name}: unsupported zip compression method ${method}`);
 			},
@@ -72,10 +82,12 @@ function tarEntries(data: Buffer): Entry[] {
 			data.toString("utf8", offset + start, offset + start + length).replace(/\0.*$/s, "");
 		const prefix = field(345, 155);
 		const name = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100);
-		const size = Number.parseInt(field(124, 12).trim() || "0", 8);
+		const rawSize = field(124, 12).trim();
+		if (rawSize !== "" && !/^[0-7]+$/.test(rawSize)) throw new Error("corrupt tar archive");
+		const size = rawSize === "" ? 0 : Number.parseInt(rawSize, 8);
 		const type = field(156, 1);
 		const start = offset + 512;
-		if (!Number.isFinite(size) || start + size > data.length) throw new Error("corrupt tar archive");
+		if (!Number.isSafeInteger(size) || size < 0 || start + size > data.length) throw new Error("corrupt tar archive");
 		if (type === "0" || type === "")
 			entries.push({ name, size, read: () => Buffer.from(data.subarray(start, start + size)) });
 		offset = start + Math.ceil(size / 512) * 512;

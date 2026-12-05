@@ -1,5 +1,13 @@
-// Optional cap on the size of one RPC event frame (audit finding 21). A client opts in with
-// `set_frame_limit`; without it, frames are unbounded as in RPC v1.
+// Size limits of the stdio JSONL protocols. Outbound: an optional cap on one RPC event frame (audit finding 21);
+// a client opts in with `set_frame_limit`, without it frames are unbounded as in RPC v1. Inbound: a fixed ceiling
+// on one command line that the servers (RPC, ACP) enforce.
+
+/**
+ * Longest command line a server reads from stdin, in UTF-16 code units. Generous (a prompt with several large
+ * base64 images fits) yet far below the engine's string limit, so a peer that never sends a line feed cannot
+ * exhaust memory.
+ */
+export const MAX_INPUT_LINE_CHARS = 128 * 1024 * 1024;
 
 /** Smallest accepted cap: below this even a bare event with a marker may not fit. */
 export const MIN_FRAME_LIMIT_BYTES = 16 * 1024;

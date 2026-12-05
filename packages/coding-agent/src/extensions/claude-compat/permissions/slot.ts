@@ -5,30 +5,29 @@ import type { ModeResult, PermissionModes } from "./controller.ts";
 export type EffectivePermissionMode = "plan" | "bypassPermissions" | "dontAsk" | "auto" | "acceptEdits" | "default";
 
 export const PERMISSION_MODES_SLOT = Symbol.for("nycode.permission-modes");
-const g = globalThis as Record<symbol, unknown>;
 
 const isApi = (v: unknown): v is PermissionModes => {
 	if (!v || typeof v !== "object") return false;
-	const o = v as Record<string, unknown>;
 	return (
-		typeof o.current === "function" &&
-		typeof o.cycle === "function" &&
-		typeof o.select === "function" &&
-		typeof o.setBypass === "function" &&
-		typeof o.status === "function"
+		typeof Reflect.get(v, "current") === "function" &&
+		typeof Reflect.get(v, "cycle") === "function" &&
+		typeof Reflect.get(v, "select") === "function" &&
+		typeof Reflect.get(v, "setBypass") === "function" &&
+		typeof Reflect.get(v, "status") === "function"
 	);
 };
 
 /** Registra a API pública; o retorno remove SÓ o slot próprio (um controlador novo pode já ter assumido). */
 export function registerPermissionModes(api: PermissionModes): () => void {
-	g[PERMISSION_MODES_SLOT] = api;
+	Reflect.set(globalThis, PERMISSION_MODES_SLOT, api);
 	return () => {
-		if (g[PERMISSION_MODES_SLOT] === api) delete g[PERMISSION_MODES_SLOT];
+		if (Reflect.get(globalThis, PERMISSION_MODES_SLOT) === api)
+			Reflect.deleteProperty(globalThis, PERMISSION_MODES_SLOT);
 	};
 }
 
 export function getPermissionModes(): PermissionModes | undefined {
-	const v = g[PERMISSION_MODES_SLOT];
+	const v: unknown = Reflect.get(globalThis, PERMISSION_MODES_SLOT);
 	return isApi(v) ? v : undefined;
 }
 

@@ -65,27 +65,24 @@ def _div(a: float, b: float) -> float | None:
     return a / b if b else None
 
 
-def _t0_total(trial: Path) -> tuple[float, float] | None:
+def _agent_start(trial: Path) -> float | None:
+    """Epoch seconds at which Harbor started the agent (`agent_execution.started_at`), None when it did not say."""
     try:
         ae = json.loads((trial / "result.json").read_text())["agent_execution"]
-        a, b = trace._iso(ae["started_at"]), trace._iso(ae["finished_at"])
+        return trace._iso(ae["started_at"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    return a, b - a
 
 
 def _speed(row: dict[str, Any], tr: trace.Trace) -> dict[str, float]:
     trial = row["logs"].get("trial")
-    window = _t0_total(trial) if trial else None
+    start = _agent_start(trial) if trial else None
     if tr.model_iv:
-        return trace.speed(
-            tr,
-            window[0] if window else None,
-            window[1] if window else row.get("wall_s"),
-        )
-    if trial and window:
-        for sess in glob.glob(str(trial / "agent/sessions/projects/*/*.jsonl")):
-            return trace.cc_session_speed(Path(sess), window[0])
+        return trace.speed(tr, start)
+    if trial and start is not None:
+        # Sorted: glob order is the file system's, and the first session file decides the result.
+        for sess in sorted(glob.glob(str(trial / "agent/sessions/projects/*/*.jsonl"))):
+            return trace.cc_session_speed(Path(sess), start)
     return {}
 
 
@@ -94,7 +91,8 @@ def record(row: dict[str, Any]) -> Rec:
     err = str(row.get("error") or "").lower()
     overrun = "budget" in err
     ev = row["logs"].get("events")
-    tr = trace.parse(ev.read_text(errors="replace")) if ev else trace.Trace()
+    events = ev.read_text(errors="replace") if ev else ""
+    tr = trace.parse(events)
     passed = bool(row["passed"]) and not row.get("error")
     tok = row.get("tokens") or {}
     seen = bool(tr.events and tr.turns)
@@ -109,7 +107,7 @@ def record(row: dict[str, Any]) -> Rec:
         else 0
     )
     spd = _speed(row, tr) if seen else {}
-    td = trace.todo_metrics(ev.read_text(errors="replace")) if seen and ev else {}
+    td = trace.todo_metrics(events) if seen else {}
     vals: dict[str, float | None] = {
         "pass_rate": float(passed),
         "cost": row.get("cost_usd"),
@@ -184,6 +182,10 @@ def arm_summary(recs: list[Rec]) -> dict[str, Any]:
         t.get("input", 0) + t.get("cache_read", 0) + t.get("cache_write", 0) for t in tk
     )
     solved = sum(r["passed"] for r in inc)
+    # Numerator and denominator over the same runs: a solved run without a token record has no tokens to add.
+    solved_with_tokens = sum(
+        r["passed"] for r in inc if r["vals"].get("tokens") is not None
+    )
 
     def cnt(key: str) -> int:
         return sum(r["outcome"] == key for r in seen)
@@ -215,7 +217,7 @@ def arm_summary(recs: list[Rec]) -> dict[str, Any]:
         "pointer_reads_per_run": _div(
             sum(col("pointer_reads", seen)), len(col("pointer_reads", seen))
         ),
-        "tokens_per_solved": _div(sum(col("tokens")), solved),
+        "tokens_per_solved": _div(sum(col("tokens")), solved_with_tokens),
         "runs_with_tokens": len(tk),
         "false_success": cnt("false_success"),
         "claimed_failed": sum(r["outcome"] in CLAIMED_FAILED for r in seen),
@@ -248,7 +250,7 @@ def arm_summary(recs: list[Rec]) -> dict[str, Any]:
         "boot_med": _med(col("boot")),
         "model_s_med": _med(col("model_s")),
         "tool_s_med": _med(col("tool_s")),
-        "speed_runs": len(col("boot")),
+        "speed_runs": len(col("model_s")),
     }
 
 
@@ -444,7 +446,7 @@ def render(data: dict[str, Any]) -> str:
             "",
             "Diferença (foco − referência) ou razão (foco / referência, só valores > 0); mediana entre tarefas e IC90 BCa da média (razão: média geométrica).",
             "",
-            'P(à frente) = P(foco melhor que a referência | dados), bootstrap pareado por tarefa (menor é melhor em custo, tempo, tokens, falso sucesso, erros); sim/não só nas métricas pré-registradas (primária: acerto; co-primárias: custo e parede; e "afirmou concluir e reprovou", a métrica das mudanças de trava); nas demais a coluna diz exploratório (muitas métricas a 80%: algumas passam por acaso); – = métrica neutra. "Afirmou concluir e reprovou" = falso sucesso + declarado com ressalva.',
+            'P(à frente) = P(foco melhor que a referência | dados), bootstrap pareado por tarefa (menor é melhor em custo, tempo, tokens, falso sucesso, erros); sim/não só nas métricas pré-registradas (primária: acerto; co-primárias: custo e parede; e "afirmou concluir e reprovou", a métrica das mudanças de trava); nas demais a coluna diz exploratório (muitas métricas no mesmo limite de P: algumas passam por acaso); – = métrica neutra. "Afirmou concluir e reprovou" = falso sucesso + declarado com ressalva.',
             "",
             "Uma tarefa com qualquer run de erro de infraestrutura em um dos braços sai do pareamento nos dois. Descartes por linha na tabela abaixo.",
             "",

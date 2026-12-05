@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import type { Context } from "../../src/context/index.ts";
 import type { Contract } from "../../src/contracts/index.ts";
 import { contractData } from "../../src/contracts/internal.ts";
-import { snapshotSchema } from "../../src/contracts/snapshot.ts";
+import { snapshotSchema } from "../../src/contracts/schema/snapshot.ts";
 import type { JsonValue } from "../../src/json.ts";
 import { openNodeSqliteDatabase } from "../../src/sqlite/node.ts";
 import { decodeJsonl, importStore, sqliteBackend } from "../../src/store/index.ts";

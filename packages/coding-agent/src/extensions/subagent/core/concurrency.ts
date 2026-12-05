@@ -282,13 +282,15 @@ export async function mapWithConcurrencyLimit<TIn, TOut>(
 	const controller =
 		options?.controller ?? new AimdConcurrencyController({ initialLimit: maxPool, maxLimit: maxPool });
 	const results: TOut[] = new Array(items.length);
+	const entries = items.map((item, index) => ({ item, index }));
 	let nextIndex = 0;
 	let providerStop: ProviderStopError | undefined;
 
 	const workers = new Array(maxPool).fill(null).map(async () => {
 		while (true) {
-			const current = nextIndex++;
-			if (current >= items.length) return;
+			const entry = entries[nextIndex++];
+			if (!entry) return;
+			const { item, index: current } = entry;
 			if (providerStop) {
 				if (options?.onProviderStopSkipped) {
 					results[current] = options.onProviderStopSkipped(providerStop, current);
@@ -305,7 +307,7 @@ export async function mapWithConcurrencyLimit<TIn, TOut>(
 					}
 					throw providerStop;
 				}
-				const out = await fn(items[current], current); // NOSONAR typescript:S9382 - each worker of the pool runs its items one at a time
+				const out = await fn(item, current); // NOSONAR typescript:S9382 - each worker of the pool runs its items one at a time
 				results[current] = out;
 				const feedback = options?.classifyOutcome?.(out);
 				if (feedback?.providerStop) {

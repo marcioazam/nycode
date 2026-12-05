@@ -10,21 +10,24 @@ import { bool, byEq, byPrefix, int, obj, opt, str } from "../../src/contracts/in
 import { ChordError } from "../../src/data/index.ts";
 import type { SqliteValue } from "../../src/sqlite/index.ts";
 import { Batch } from "../../src/state/internal.ts";
-import { type CacheChange, type CacheSpec, type DeclaredSpec, TableCache } from "../../src/store/cache.ts";
-import { type CheckRead, stageCheck } from "../../src/store/cache-check.ts";
-import { CommitFeed } from "../../src/store/cache-commit.ts";
-import { type CachedRow, prefixesOf, type RowKey } from "../../src/store/cache-index.ts";
-import { CacheRefresh } from "../../src/store/cache-step.ts";
-import { Interner } from "../../src/store/interner.ts";
-import { json } from "../../src/store/json-column.ts";
-import type { ColumnRefs } from "../../src/store/query.ts";
-import { toSqlite } from "../../src/store/rows.ts";
-import type { StagedWrite } from "../../src/store/step.ts";
+import { TableCache } from "../../src/store/cache/cache.ts";
+import { type CachedRow, prefixesOf, type RowKey } from "../../src/store/cache/cache-index.ts";
+import type { CacheChange } from "../../src/store/cache/handle.ts";
+import { Interner } from "../../src/store/cache/interner.ts";
+import type { CacheSpec, DeclaredSpec } from "../../src/store/cache/spec.ts";
+import { type CheckRead, stageCheck } from "../../src/store/cache-commits/cache-check.ts";
+import { CommitFeed } from "../../src/store/cache-commits/cache-commit.ts";
+import { CacheRefresh } from "../../src/store/cache-commits/cache-step.ts";
+import { json } from "../../src/store/columns/json-column.ts";
+import { toSqlite } from "../../src/store/columns/rows.ts";
+import type { StagedWrite } from "../../src/store/commit-step/step.ts";
+import type { ColumnRefs } from "../../src/store/queries/query.ts";
 import type { ChordStore } from "../../src/store/store.ts";
-import { defineTable, type TableDefinition } from "../../src/store/table.ts";
-import { TableChanges } from "../../src/store/table-changes.ts";
-import type { TableHandle } from "../../src/store/table-handle.ts";
-import { memoryStore, settledHeap, tableIn } from "../support.ts";
+import { defineTable, type TableDefinition } from "../../src/store/tables/table.ts";
+import { TableChanges } from "../../src/store/tables/table-changes.ts";
+import type { TableHandle } from "../../src/store/tables/table-handle.ts";
+import { settledHeap } from "../support/observation.ts";
+import { memoryStore, tableIn } from "../support/stores.ts";
 
 /**
  * Links of things into workspaces: paths for prefix indexes, a sort for ordered ones, a JSON column not cached, and an

@@ -73,7 +73,13 @@ skip() {
 # throwaway git repo with a change for /diff
 cd "$T/repo" && git init -q && printf 'linha um\nlinha dois\n' >a.txt && git add a.txt &&
   git -c user.name=e2e -c user.email=e2e@x commit -qm base && printf 'linha um\nlinha DOIS\nlinha tres\n' >a.txt
-tmux new-session -d -s $S -x 150 -y 45 "cd $T/repo && HOME=$T/home NYCODE_CODING_AGENT_DIR=$T/agent node $CLI --model $MODEL --session-dir $T/sessions; sleep 30"
+printf -v repo_q '%q' "$T/repo"
+printf -v home_q '%q' "$T/home"
+printf -v agent_q '%q' "$T/agent"
+printf -v sessions_q '%q' "$T/sessions"
+printf -v cli_q '%q' "$CLI"
+printf -v model_q '%q' "$MODEL"
+tmux new-session -d -s $S -x 150 -y 45 "cd $repo_q && HOME=$home_q NYCODE_CODING_AGENT_DIR=$agent_q node $cli_q --model $model_q --session-dir $sessions_q; sleep 30"
 waitfor '─{10}' 40
 chk "0 Nycode abriu" $? "$(pane | rg -c '─')"
 sleep 3

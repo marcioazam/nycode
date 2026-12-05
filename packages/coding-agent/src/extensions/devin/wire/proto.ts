@@ -58,6 +58,7 @@ export function decodeVarint(buf: Buffer, offset: number): [bigint, number] {
 		// A valid 64-bit varint is at most 10 bytes.
 		if (i - offset >= 10) throw new Error("varint too long");
 		const b = buf[i++];
+		if (b === undefined) break;
 		res |= BigInt(b & 0x7f) << shift;
 		if (!(b & 0x80)) return [res, i];
 		shift += 7n;

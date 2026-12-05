@@ -1,4 +1,4 @@
-import type { ThinkingLevel, ThinkingLevelMap } from "../src/types.ts";
+import type { ThinkingLevel, ThinkingLevelMap } from "../src/providers/models/model-schema.ts";
 import type { ModelsDevReasoningOption } from "./sources/models-dev.ts";
 
 const THINKING_LEVELS: readonly ThinkingLevel[] = ["minimal", "low", "medium", "high", "xhigh", "max"];

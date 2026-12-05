@@ -7,7 +7,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { builtinResourceDir } from "../../core/builtin-resources.ts";
+import { builtinResourceDir } from "../../core/resources/builtin-resources.ts";
 import { userConfigDir } from "../_shared/settings/config-dir.ts";
 
 /** User directories first, the embedded agents last: the first file with the name decides, as in discoverAgents. */
@@ -29,12 +29,21 @@ export function agentOmitsClaudeMd(safeName: string, dirs: string[] = agentDirs(
 	for (const dir of dirs) {
 		let files: string[];
 		try {
-			files = fs.readdirSync(dir).filter((f) => f.endsWith(".md"));
+			files = fs
+				.readdirSync(dir)
+				.filter((f) => f.endsWith(".md"))
+				.sort((a, b) => a.localeCompare(b, "en"));
 		} catch {
 			continue;
 		}
 		for (const file of files) {
-			const text = fs.readFileSync(path.join(dir, file), "utf-8");
+			let text: string;
+			try {
+				text = fs.readFileSync(path.join(dir, file), "utf-8");
+			} catch {
+				// Skip directories or unreadable entries ending with .md.
+				continue;
+			}
 			const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
 			if (fm === undefined) continue;
 			const name = /^name:\s*["']?([^"'\r\n]+?)["']?\s*$/m.exec(fm)?.[1] ?? file.slice(0, -3);

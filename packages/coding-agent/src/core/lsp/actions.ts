@@ -2,12 +2,13 @@
 // server's WorkspaceEdit (rename, code action) checked before anything is written. An edit is refused whole when it
 // reaches outside the workspace, creates, renames or deletes files, or touches a file the permission guard would not
 // let the agent write; otherwise it is shown as a dry run or applied file by file under the mutation queues.
+import { lstatSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { atomicWriteFile, captureFileIdentity, type FileIdentity } from "../../utils/atomic-write.ts";
+import { atomicWriteFile, captureFileIdentity, type FileIdentity } from "../../fs/atomic-write.ts";
 import { decide } from "../permissions/guard/decide.ts";
-import { withOrderedFileMutationQueues } from "../tools/file-mutation-queue.ts";
+import { withOrderedFileMutationQueues } from "../tools/file-mutation/file-mutation-queue.ts";
 
 interface Position {
 	line: number;
@@ -38,17 +39,69 @@ const toFile = (uri: string): string | undefined => {
 	}
 };
 
+function isValidPosition(v: unknown): v is Position {
+	return (
+		isRecord(v) &&
+		typeof v.line === "number" &&
+		Number.isInteger(v.line) &&
+		v.line >= 0 &&
+		typeof v.character === "number" &&
+		Number.isInteger(v.character) &&
+		v.character >= 0
+	);
+}
+
+function isValidTextEdit(v: unknown): v is TextEdit {
+	return (
+		isRecord(v) &&
+		typeof v.newText === "string" &&
+		isRecord(v.range) &&
+		isValidPosition(v.range.start) &&
+		isValidPosition(v.range.end)
+	);
+}
+
+function isOutsideRoot(relPath: string): boolean {
+	return relPath === ".." || relPath.startsWith(`..${path.sep}`) || path.isAbsolute(relPath);
+}
+
+function escapesWorkspace(file: string, root: string): boolean {
+	const resolvedRoot = path.resolve(root);
+	const resolvedFile = path.resolve(file);
+	if (isOutsideRoot(path.relative(resolvedRoot, resolvedFile))) return true;
+	let realRoot: string;
+	try {
+		realRoot = realpathSync(resolvedRoot);
+	} catch {
+		// Nonexistent virtual root: lexical confinement above already passed.
+		return false;
+	}
+	let probe = resolvedFile;
+	while (true) {
+		try {
+			const realProbe = realpathSync(probe);
+			return isOutsideRoot(path.relative(realRoot, realProbe));
+		} catch {
+			if (lstatSync(probe, { throwIfNoEntry: false })?.isSymbolicLink()) return true;
+			const parent = path.dirname(probe);
+			if (parent === probe) return false;
+			probe = parent;
+		}
+	}
+}
+
 /** Location, Location[] or LocationLink[] (server output: checked) as `relpath:line:col`, 1-based. */
 export function formatLocations(result: unknown, root: string): string {
 	const list = Array.isArray(result) ? result : result ? [result] : [];
 	const lines: string[] = [];
 	for (const item of list) {
 		if (!isRecord(item)) continue;
-		const uri = (item.uri ?? item.targetUri) as unknown;
-		const range = (item.range ?? item.targetSelectionRange ?? item.targetRange) as Range | undefined;
+		const uri = item.uri ?? item.targetUri;
+		const rawRange = item.range ?? item.targetSelectionRange ?? item.targetRange;
+		const start = isRecord(rawRange) ? rawRange.start : undefined;
 		const file = typeof uri === "string" ? toFile(uri) : undefined;
-		if (!file || !range?.start) continue;
-		lines.push(`${rel(file, root)}:${range.start.line + 1}:${range.start.character + 1}`);
+		if (!file || !isValidPosition(start)) continue;
+		lines.push(`${rel(file, root)}:${start.line + 1}:${start.character + 1}`);
 	}
 	return lines.length > 0 ? lines.join("\n") : "No locations found";
 }
@@ -60,9 +113,13 @@ export function planWorkspaceEdit(edit: unknown, root: string): EditPlan {
 	const add = (uri: unknown, edits: unknown): string | undefined => {
 		const file = typeof uri === "string" ? toFile(uri) : undefined;
 		if (!file || !Array.isArray(edits)) return "an edit without a file URI";
-		const inside = path.relative(root, file);
-		if (inside.startsWith("..") || path.isAbsolute(inside)) return `${file} is outside the workspace`;
-		byFile.set(file, [...(byFile.get(file) ?? []), ...(edits as TextEdit[])]);
+		if (escapesWorkspace(file, root)) return `${file} is outside the workspace`;
+		const validEdits: TextEdit[] = [];
+		for (const item of edits) {
+			if (!isValidTextEdit(item)) return "an edit with an invalid TextEdit shape";
+			validEdits.push(item);
+		}
+		byFile.set(file, [...(byFile.get(file) ?? []), ...validEdits]);
 		return undefined;
 	};
 	if (isRecord(edit.changes)) {
@@ -183,14 +240,22 @@ export async function applyPlan(
 		try {
 			for (const entry of prepared) {
 				await options?.beforeCommitFile?.(entry.file);
-				await atomicWriteFile(entry.file, entry.updated, { expectedIdentity: entry.identity });
+				await atomicWriteFile(
+					entry.file,
+					entry.updated,
+					entry.identity !== undefined ? { expectedIdentity: entry.identity } : undefined,
+				);
 				committed.push(entry);
 			}
 		} catch (error) {
 			const unrestored: string[] = [];
 			for (const entry of committed.reverse()) {
 				try {
-					await atomicWriteFile(entry.file, entry.original, { mode: entry.identity?.mode });
+					await atomicWriteFile(
+						entry.file,
+						entry.original,
+						entry.identity?.mode !== undefined ? { mode: entry.identity.mode } : undefined,
+					);
 				} catch {
 					unrestored.push(rel(entry.file, root));
 				}
@@ -214,11 +279,12 @@ export function formatCalls(result: unknown, root: string, direction: "incoming"
 	const lines: string[] = [];
 	for (const call of list) {
 		if (!isRecord(call)) continue;
-		const item = (direction === "incoming" ? call.from : call.to) as Record<string, unknown> | undefined;
-		const file = typeof item?.uri === "string" ? toFile(item.uri) : undefined;
-		const range = item?.selectionRange as Range | undefined;
-		if (!item || !file || !range) continue;
-		lines.push(`${String(item.name)} ${rel(file, root)}:${range.start.line + 1}:${range.start.character + 1}`);
+		const rawItem = direction === "incoming" ? call.from : call.to;
+		if (!isRecord(rawItem)) continue;
+		const file = typeof rawItem.uri === "string" ? toFile(rawItem.uri) : undefined;
+		const start = isRecord(rawItem.selectionRange) ? rawItem.selectionRange.start : undefined;
+		if (!file || !isValidPosition(start)) continue;
+		lines.push(`${String(rawItem.name ?? "")} ${rel(file, root)}:${start.line + 1}:${start.character + 1}`);
 	}
 	return lines.length > 0 ? lines.join("\n") : `No ${direction} calls found`;
 }

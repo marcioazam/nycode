@@ -1,6 +1,6 @@
 import { createExpectAssertions, type ExpectLike } from "./assertions.ts";
 import { createEnvConformance } from "./env-conformance.ts";
-import { createStorageConformance } from "./storage-conformance.ts";
+import { createStorageConformance } from "./storage/storage-conformance.ts";
 import type { EnvConformanceOptions, EnvConformanceProvider, StorageConformanceProvider } from "./types.ts";
 
 export interface StorageConformanceRunner {

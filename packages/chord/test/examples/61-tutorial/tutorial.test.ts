@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { TUI_NODE } from "../../node/tui/support.ts";
+import { TUI_NODE } from "../../node/tui/harness/support.ts";
 import { CHROMIUM } from "../../node/web/browser.ts";
 
 const HERE = fileURLToPath(new URL("./", import.meta.url));

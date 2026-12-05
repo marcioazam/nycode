@@ -1,3 +1,4 @@
+import type { ModelInputLimits, ThinkingLevelMap } from "../src/providers/models/model-schema.ts";
 import type {
 	Api,
 	ClassifierApi,
@@ -6,9 +7,7 @@ import type {
 	ImageModel,
 	KnownApi,
 	Model,
-	ModelInputLimits,
-	ThinkingLevelMap,
-} from "../src/types.ts";
+} from "../src/types/model-types.ts";
 import type { CatalogSources } from "./sources/index.ts";
 import { type ModelsDevModel, modelsDevCost, modelsDevModelsOfType } from "./sources/models-dev.ts";
 

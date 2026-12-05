@@ -1,4 +1,4 @@
-// Copied from coding-agent interactive/components/user-message-selector.ts (`/fork`, p2-tui-port.md section 10.8).
+// Copied from coding-agent interactive/components/session-selectors/user-message-selector.ts (`/fork`, p2-tui-port.md section 10.8).
 // Changes: the instance theme and keymap (section 5.4) instead of the globals; message text is server text
 // (`lineText`); the selector is the focused overlay component itself (`handleInput`), and "No user messages found"
 // is the caller's status line instead of an auto-cancel timer.

@@ -10,14 +10,14 @@ import type { Batch } from "../state/internal.ts";
 import type { ChordStore } from "../store/store.ts";
 import { chordMetrics, untraced } from "../telemetry.ts";
 import type { CommitPersistence, DocumentDefinition, JsonObject, KeyedBy } from "./definition.ts";
-import { SealToken } from "./fence.ts";
 import { type HandleOf, type KeyDeclarer, Keyed, Singleton } from "./handles.ts";
-import { KeyedSlot } from "./keyed-slot.ts";
-import { Line } from "./line.ts";
+import { KeyedSlot } from "./keyed/keyed-slot.ts";
+import { Residency } from "./keyed/residency.ts";
 import { Persistence } from "./persistence.ts";
-import { Residency } from "./residency.ts";
 import { type AnyDefinition, SingletonSlot } from "./slot.ts";
-import { Transaction } from "./transaction.ts";
+import { SealToken } from "./transactions/fence.ts";
+import { Line } from "./transactions/line.ts";
+import { Transaction } from "./transactions/transaction.ts";
 
 /**
  * A transaction (a document change or retirement, `self.tx`, a job start) that did not commit because the context it

@@ -179,7 +179,8 @@ export function findPermissionResult(context: Context, requestId: string): Permi
 		if (
 			details?.kind === PERMISSION_RESULT_KIND &&
 			details.requestId === requestId &&
-			typeof details.cancelled === "boolean"
+			typeof details.cancelled === "boolean" &&
+			(details.optionId === undefined || typeof details.optionId === "string")
 		) {
 			return details as PermissionToolResult;
 		}

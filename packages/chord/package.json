@@ -194,7 +194,7 @@
 		"@types/react-dom": "19.3.0",
 		"@types/ws": "8.18.2",
 		"fast-check": "4.11.0",
-		"miniflare": "5.20261023.2-beta",
+		"miniflare": "5.20261123.0-beta",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
 		"vitest": "4.1.12",

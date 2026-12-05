@@ -1,4 +1,4 @@
-// Copied verbatim from coding-agent interactive/components/visual-truncate.ts.
+// Copied verbatim from coding-agent interactive/components/tool-output/visual-truncate.ts.
 /**
  * Shared utility for truncating text to visual lines (accounting for line wrapping).
  * Used by tool renderers and bash-execution.ts for consistent behavior.

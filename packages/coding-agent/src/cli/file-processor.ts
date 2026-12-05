@@ -6,11 +6,12 @@ import { access, readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { ImageContent } from "@nycode/ai";
 import chalk from "chalk";
-import { resolveReadPath } from "../core/tools/path-utils.ts";
-import { processImage } from "../utils/image-process.ts";
-import { detectSupportedImageMimeTypeFromFile } from "../utils/mime.ts";
-import { assertSafeLocalFilePath, readFileWithFifoGuard } from "../utils/safe-file-io.ts";
-import { stripBom } from "../utils/text.ts";
+import { resolveReadPath } from "../core/tools/path-resolution.ts";
+import { detectSupportedImageMimeTypeFromFile } from "../fs/mime.ts";
+import { assertSafeLocalFilePath, readFileWithFifoGuard } from "../fs/safe-file-io.ts";
+import { processImage } from "../image/image-process.ts";
+import { stripBom } from "../text/bom.ts";
+import { escapeXmlAttr } from "../text/xml-escape.ts";
 
 export const MAX_CLI_TEXT_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_CLI_IMAGE_FILE_BYTES = 25 * 1024 * 1024;
@@ -23,13 +24,14 @@ function trimIncompleteTrailingUtf8(bytes: Uint8Array): Uint8Array {
 	if (bytes.length === 0) return bytes;
 	let i = bytes.length - 1;
 	let continuationCount = 0;
-	while (i >= 0 && continuationCount < 3 && (bytes[i]! & 0xc0) === 0x80) {
+	while (i >= 0 && continuationCount < 3 && ((bytes[i] ?? 0) & 0xc0) === 0x80) {
 		continuationCount++;
 		i--;
 	}
 	if (i < 0) return bytes;
-	const lead = bytes[i]!;
-	if (lead < 0x80) return continuationCount === 0 ? bytes : bytes;
+	// An ASCII byte before continuation bytes is invalid UTF-8 and stays in the sample so decoding fails.
+	const lead = bytes[i] ?? 0;
+	if (lead < 0x80) return bytes;
 	const expectedLength = (lead & 0xe0) === 0xc0 ? 2 : (lead & 0xf0) === 0xe0 ? 3 : (lead & 0xf8) === 0xf0 ? 4 : 1;
 	if (expectedLength > 1 && 1 + continuationCount < expectedLength) {
 		return bytes.subarray(0, i);
@@ -91,14 +93,14 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 	for (const fileArg of fileArgs) {
 		// Expand and resolve path (handles ~ expansion and macOS screenshot Unicode spaces)
 		const absolutePath = resolve(resolveReadPath(fileArg, baseCwd));
+		// The model reads this envelope: `" < > &` in a path must not close the attribute or open a tag.
+		const nameAttr = escapeXmlAttr(absolutePath);
 
 		// Validate device/proc/credential safety before opening.
 		try {
 			assertSafeLocalFilePath(absolutePath, "read");
 		} catch (error: unknown) {
-			const message = error instanceof Error ? error.message : String(error);
-			console.error(chalk.red(`Error: ${message}`));
-			process.exit(1);
+			return fail(error instanceof Error ? error.message : String(error));
 		}
 
 		// Check if file exists
@@ -127,7 +129,7 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 			const processed = await processImage(content, mimeType, { autoResizeImages });
 
 			if (!processed.ok) {
-				text += `<file name="${absolutePath}">${processed.message}</file>\n`;
+				text += `<file name="${nameAttr}">${processed.message}</file>\n`;
 				continue;
 			}
 
@@ -140,9 +142,9 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 
 			// Add text reference to image with optional processing hints
 			if (processed.hints.length > 0) {
-				text += `<file name="${absolutePath}">${processed.hints.join("\n")}</file>\n`;
+				text += `<file name="${nameAttr}">${processed.hints.join("\n")}</file>\n`;
 			} else {
-				text += `<file name="${absolutePath}"></file>\n`;
+				text += `<file name="${nameAttr}"></file>\n`;
 			}
 		} else {
 			if (stats.size > maxTextBytes) {
@@ -154,7 +156,10 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 			let rawBytes: Buffer;
 			try {
 				rawBytes = isFifo
-					? await readFileWithFifoGuard(absolutePath, { fifoTimeoutMs: options?.fifoTimeoutMs })
+					? await readFileWithFifoGuard(
+							absolutePath,
+							options?.fifoTimeoutMs === undefined ? {} : { fifoTimeoutMs: options.fifoTimeoutMs },
+						)
 					: await readFile(absolutePath);
 			} catch (error: unknown) {
 				const message = error instanceof Error ? error.message : String(error);
@@ -164,7 +169,7 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 				fail(`Binary or non-UTF-8 file cannot be attached as text: ${absolutePath}`);
 			}
 			const content = stripBom(rawBytes.toString("utf-8"));
-			text += `<file name="${absolutePath}">\n${content}\n</file>\n`;
+			text += `<file name="${nameAttr}">\n${content}\n</file>\n`;
 		}
 	}
 

@@ -1,15 +1,17 @@
+// Tests of writables (`state/writable.ts`): identity-compared values set by their attempt, reentrancy refused, the attempt's end.
 import { getEventListeners } from "node:events";
 import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from "../../src/context/index.ts";
 import { int, local, method } from "../../src/contracts/index.ts";
 import type { ChordHost } from "../../src/host/host.ts";
 import type { Self } from "../../src/host/index.ts";
-import { ChordObject } from "../../src/host/object.ts";
+import { ChordObject } from "../../src/host/object/object.ts";
 import { defineRegistry } from "../../src/registries/index.ts";
 import type { Writable } from "../../src/state/index.ts";
 import type { WritableSource } from "../../src/state/internal.ts";
 import type { NativeWatchCall, WatchEnd } from "../../src/watch.ts";
-import { delivered, expectCollected, instancesOf, loaded, metered, rejection, restartable } from "../support.ts";
+import { loaded, restartable } from "../support/hosts.ts";
+import { delivered, expectCollected, instancesOf, metered, rejection } from "../support/observation.ts";
 
 const objects = instancesOf(ChordObject, "attempt");
 

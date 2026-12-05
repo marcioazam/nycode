@@ -128,8 +128,8 @@ export class HuggingFaceClient {
 				if (typeof value !== "object" || value === null) continue;
 				const file = value as { rfilename?: unknown; size?: unknown };
 				if (typeof file.rfilename !== "string" || !file.rfilename.toLowerCase().endsWith(".gguf")) continue;
-				const filename = file.rfilename.split("/").at(-1)!;
-				if (filename.toLowerCase().startsWith("mmproj")) continue;
+				const filename = file.rfilename.split("/").at(-1);
+				if (!filename || filename.toLowerCase().startsWith("mmproj")) continue;
 				const stem = filename.slice(0, -5).replace(SHARD_SUFFIX_PATTERN, "");
 				const quantization = stem.match(QUANTIZATION_PATTERN)?.[1]?.toUpperCase();
 				if (!quantization) continue;
@@ -140,7 +140,7 @@ export class HuggingFaceClient {
 			}
 		}
 		const quantizations = [...sizes]
-			.map(([name, size]) => ({ name, size: size.complete ? size.total : undefined }))
+			.map(([name, size]) => ({ name, ...(size.complete ? { size: size.total } : {}) }))
 			.sort((left, right) => {
 				if (left.name === "Q4_K_M") return -1;
 				if (right.name === "Q4_K_M") return 1;

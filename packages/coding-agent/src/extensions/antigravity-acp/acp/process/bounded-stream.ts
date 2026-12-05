@@ -26,14 +26,17 @@ export function boundedNdjsonStream(
 
 	const encoder = new TextEncoder();
 	const decoder = new TextDecoder("utf-8", { fatal: true });
+	let activeReader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+	let cancelled = false;
 	const readable = new ReadableStream<AnyMessage>({
 		async start(controller) {
 			const reader = input.getReader();
+			activeReader = reader;
 			let pending: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
 			try {
 				for (;;) {
 					const { value, done } = await reader.read();
-					if (done) break;
+					if (done || cancelled) break;
 					if (!value || value.byteLength === 0) continue;
 					pending = appendBytes(pending, value);
 					if (pending.byteLength > maxFrameBytes && pending.indexOf(0x0a) < 0) {
@@ -50,6 +53,7 @@ export function boundedNdjsonStream(
 					}
 				}
 
+				if (cancelled) return;
 				if (pending.byteLength > 0) {
 					if (pending.byteLength > maxFrameBytes) {
 						throw new Error(`ACP frame exceeds ${maxFrameBytes} bytes`);
@@ -58,6 +62,8 @@ export function boundedNdjsonStream(
 				}
 				controller.close();
 			} catch (cause) {
+				await reader.cancel(cause).catch(() => undefined);
+				if (cancelled) return;
 				const error = cause instanceof Error ? cause : new Error(String(cause));
 				options.onProtocolError?.(error);
 				// The ACP SDK starts its receive loop without observing the returned
@@ -67,7 +73,12 @@ export function boundedNdjsonStream(
 				else controller.error(error);
 			} finally {
 				reader.releaseLock();
+				activeReader = undefined;
 			}
+		},
+		async cancel(reason) {
+			cancelled = true;
+			await activeReader?.cancel(reason).catch(() => undefined);
 		},
 	});
 

@@ -1,24 +1,17 @@
 /**
  * OpenAI Codex (ChatGPT OAuth) flow
  *
- * NOTE: This module uses Node.js crypto and http (via callback-server.ts) for the OAuth callback.
+ * NOTE: This module uses Node.js http (via callback-server.ts) for the OAuth callback.
  * It is only intended for CLI use, not browser environments.
  */
 
-// NEVER convert to top-level imports - breaks browser/Vite builds
-let _randomBytes: typeof import("node:crypto").randomBytes | null = null;
-if (typeof process !== "undefined" && (process.versions?.node || process.versions?.bun)) {
-	void import("node:crypto").then((m) => {
-		_randomBytes = m.randomBytes;
-	});
-}
-
-import { extractOpenAICodexAccountId } from "../../utils/jwt.ts";
+import { extractOpenAICodexAccountId } from "../../utils/oauth/jwt.ts";
 import { getProviderEnvValue } from "../../utils/provider-env.ts";
 import type { LoginOptions, OAuthAuth, OAuthCredential, ProviderAuthInteraction } from "../types.ts";
-import { startOAuthCallbackServer, waitForCallbackOrManualInput } from "./callback-server.ts";
-import { pollOAuthDeviceCodeFlow } from "./device-code.ts";
-import { generatePKCE } from "./pkce.ts";
+import { startOAuthCallbackServer, waitForCallbackOrManualInput } from "./authorization-code/callback-server.ts";
+import { generateOAuthState, generatePKCE } from "./authorization-code/pkce.ts";
+import { deviceCodeEvent, pollOAuthDeviceCodeFlow } from "./device-code/device-code.ts";
+import { oauthRequestSignal } from "./request-signal.ts";
 import { redactOAuthText, stringifyRedactedOAuthPayload, validateOAuthTokenResponse } from "./token-validation.ts";
 
 const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -53,14 +46,7 @@ type DeviceTokenSuccess = {
 	codeVerifier: string;
 };
 
-function createState(): string {
-	if (!_randomBytes) {
-		throw new Error("OpenAI Codex OAuth is only available in Node.js environments");
-	}
-	return _randomBytes(16).toString("hex");
-}
-
-function parseAuthorizationInput(input: string): { code?: string; state?: string } {
+function parseAuthorizationInput(input: string): { code?: string | undefined; state?: string | undefined } {
 	const value = input.trim();
 	if (!value) return {};
 
@@ -90,11 +76,14 @@ function parseAuthorizationInput(input: string): { code?: string; state?: string
 	return { code: value };
 }
 
-async function fetchWithLoginCancellation(input: string, init: RequestInit): Promise<Response> {
+async function fetchWithLoginCancellation(
+	input: string,
+	init: RequestInit & { signal: AbortSignal },
+): Promise<Response> {
 	try {
-		return await fetch(input, init);
+		return await fetch(input, { ...init, signal: oauthRequestSignal(init.signal) });
 	} catch (error) {
-		if (init.signal?.aborted) {
+		if (init.signal.aborted) {
 			throw new Error("Login cancelled");
 		}
 		throw error;
@@ -104,7 +93,7 @@ async function fetchWithLoginCancellation(input: string, init: RequestInit): Pro
 async function readTokenResponse(
 	response: Response,
 	operation: TokenOperation,
-	previousRefreshToken?: string,
+	previousRefreshToken?: string | undefined,
 ): Promise<OAuthToken> {
 	if (!response.ok) {
 		const text = redactOAuthText(await response.text().catch(() => ""));
@@ -158,7 +147,7 @@ async function refreshAccessToken(refreshToken: string, signal: AbortSignal): Pr
 				refresh_token: refreshToken,
 				client_id: CLIENT_ID,
 			}),
-			signal,
+			signal: oauthRequestSignal(signal),
 		});
 	} catch (error) {
 		throw new Error(
@@ -235,7 +224,7 @@ async function pollOpenAICodexDeviceAuth(device: DeviceAuthInfo, signal: AbortSi
 				if (!json?.authorization_code || !json.code_verifier) {
 					return {
 						status: "failed",
-						message: `Invalid OpenAI Codex device auth token response: ${JSON.stringify(json)}`,
+						message: `Invalid OpenAI Codex device auth token response: ${stringifyRedactedOAuthPayload(json)}`,
 					};
 				}
 				return {
@@ -275,7 +264,7 @@ async function createAuthorizationFlow(
 	originator: string = "nycode",
 ): Promise<{ verifier: string; state: string; url: string }> {
 	const { verifier, challenge } = await generatePKCE();
-	const state = createState();
+	const state = generateOAuthState();
 
 	const url = new URL(AUTHORIZE_URL);
 	url.searchParams.set("response_type", "code");
@@ -318,13 +307,14 @@ async function exchangeAuthorizationCodeForCredentials(
 
 async function loginOpenAICodexDeviceCode(interaction: ProviderAuthInteraction): Promise<OAuthCredential> {
 	const device = await startOpenAICodexDeviceAuth(interaction.signal);
-	interaction.notify({
-		type: "device_code",
-		userCode: device.userCode,
-		verificationUri: DEVICE_VERIFICATION_URI,
-		intervalSeconds: device.intervalSeconds,
-		expiresInSeconds: DEVICE_CODE_TIMEOUT_SECONDS,
-	});
+	interaction.notify(
+		deviceCodeEvent({
+			userCode: device.userCode,
+			verificationUri: DEVICE_VERIFICATION_URI,
+			intervalSeconds: device.intervalSeconds,
+			expiresInSeconds: DEVICE_CODE_TIMEOUT_SECONDS,
+		}),
+	);
 	const code = await pollOpenAICodexDeviceAuth(device, interaction.signal);
 	return exchangeAuthorizationCodeForCredentials(
 		code.authorizationCode,
@@ -350,13 +340,12 @@ async function loginOpenAICodex(
 		signal: interaction.signal,
 	}).catch(() => undefined);
 
-	interaction.notify({
-		type: "auth_url",
-		url,
-		instructions: "A browser window should open. Complete login to finish.",
-	});
-
 	try {
+		interaction.notify({
+			type: "auth_url",
+			url,
+			instructions: "A browser window should open. Complete login to finish.",
+		});
 		const result = await waitForCallbackOrManualInput(interaction, callback, {
 			message: "Complete login in your browser, or paste the authorization code / redirect URL here:",
 			placeholder: REDIRECT_URI,

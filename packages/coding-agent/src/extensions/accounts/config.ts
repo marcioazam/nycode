@@ -1,9 +1,10 @@
 // Extra accounts per login provider (<agentDir>/multi-accounts.json) and optional "$meta" (labels, disabled accounts,
 // pooled bases). v1 keys stay unchanged because other readers (antigravity-acp, devin-accounts) read them directly.
 // Spec: docs/specs/0012-accounts.md
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getAgentDir } from "../../config.ts";
+import { atomicWriteFileSync } from "../../fs/atomic-write.ts";
 import { accountNumber } from "./alias.ts";
 
 export type Accounts = Record<string, string[]>;
@@ -19,6 +20,7 @@ const strings = (value: unknown): value is string[] =>
 	Array.isArray(value) && value.every((v) => typeof v === "string");
 
 const META_KEYS = new Set(["labels", "disabled", "pools"]);
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 /** "$meta" validated; a malformed or unknown part is dropped and reported (the file is then never rewritten). */
 function readMeta(raw: unknown, problems: string[]): Meta {
@@ -38,6 +40,10 @@ function readMeta(raw: unknown, problems: string[]): Meta {
 			problems.push(`${META_KEY}.labels must be an object`);
 		else
 			for (const [id, label] of Object.entries(labels)) {
+				if (FORBIDDEN_KEYS.has(id)) {
+					problems.push(`${META_KEY}.labels.${id}: reserved key is not allowed`);
+					continue;
+				}
 				if (typeof label === "string" && LABEL.test(label)) meta.labels[id] = label;
 				else problems.push(`${META_KEY}.labels.${id}: "${String(label)}" is not a label ([a-z0-9._-], 1-32)`);
 			}
@@ -78,6 +84,10 @@ export function readAccounts(path: string): { accounts: Accounts; meta: Meta; pr
 	const problems: string[] = [];
 	for (const [base, ids] of Object.entries(raw)) {
 		if (base === META_KEY) continue;
+		if (FORBIDDEN_KEYS.has(base)) {
+			problems.push(`${base}: reserved key is not allowed`);
+			continue;
+		}
 		if (!Array.isArray(ids)) {
 			problems.push(`${base}: expected a list of account ids`);
 			continue;
@@ -105,9 +115,7 @@ export function writeAccounts(path: string, accounts: Accounts, meta: Meta): voi
 	if (meta.disabled.length > 0) kept.disabled = meta.disabled;
 	if (meta.pools.length > 0) kept.pools = meta.pools;
 	if (Object.keys(kept).length > 0) out[META_KEY] = kept;
-	const tmp = `${path}.${process.pid}.tmp`;
-	writeFileSync(tmp, `${JSON.stringify(out, null, "\t")}\n`);
-	renameSync(tmp, path);
+	atomicWriteFileSync(path, `${JSON.stringify(out, null, "\t")}\n`, { mode: 0o600 });
 }
 
 /** The lowest free `<base><n>` (n >= 2) not already an account nor a taken provider id. */

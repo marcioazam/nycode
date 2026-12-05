@@ -74,7 +74,7 @@ Erros (união etiquetada `DevinFailure`, com código, mensagem e trace ID do cor
 "quota exceeded" e <https://app.devin.ai/settings/usage>), `client_version` ("version is out of date", não repetida; com
 identidade CLI vira dica de cota + URL de uso; com a reserva windsurf diz que a identidade de reserva foi recusada e manda
 instalar/logar o Devin CLI), model_unavailable, content_policy, auth (401: renova o JWT uma vez e repete uma vez; depois
-manda rodar `/login devin`), invalid_request (todas não repetidas) e transient (repetida por `packages/ai/src/utils/retry.ts`).
+manda rodar `/login devin`), invalid_request (todas não repetidas) e transient (repetida por `packages/ai/src/utils/retry/retry.ts`).
 Timeout até o primeiro byte: 60 s, separado dos 120 s de inatividade; cancelar antes de começar não envia nada.
 
 Exclusões deliberadas e o motivo: contornar recusas, nova tentativa guardada, escada de temperatura, prompts de sistema
@@ -88,7 +88,7 @@ depende de a Cognition manter a rota `/auth/cli/*`.
 
 ## Fuzzing
 
-Os bytes do servidor são uma fronteira de confiança, então os decodificadores têm testes de propriedades com `fast-check` (devDependency 4.11.0, semente fixa e 300 a 400 execuções por propriedade, reproduzível em CI) em `packages/coding-agent/test/devin/fuzz/`:
+Os bytes do servidor são uma fronteira de confiança, então os decodificadores têm testes de propriedades com `fast-check` (devDependency 4.11.0, semente fixa e 300 a 400 execuções por propriedade, reproduzível em CI) em `packages/coding-agent/test/extensions/devin/fuzz/`:
 
 - `proto.fuzz.test.ts`: bytes arbitrários em `decodeVarint` e `iterFields` só retornam ou lançam `Error`; varint de 64 bits faz ida e volta em até 10 bytes; mais de 10 bytes é rejeitado; campos codificados voltam iguais.
 - `frames.fuzz.test.ts`: `ConnectFrameParser` dá os mesmos quadros com qualquer divisão em pedaços (com e sem gzip); cabeçalho acima de `MAX_FRAME_BYTES` lança erro.

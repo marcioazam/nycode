@@ -372,7 +372,7 @@ plus 64 for the two helpers.</p>
 </tr>
 <tr>
 <td>a framed source set several times in one commit publishes one frame (<code>36c709e72</code>, committed)</td>
-<td><code>src/state/framed.ts</code> (51), tests (293)</td>
+<td><code>src/state/sources/framed.ts</code> (51), tests (293)</td>
 <td>a list row moving between two loaded pages closed the owner&#39;s link</td>
 </tr>
 <tr>
@@ -1498,7 +1498,7 @@ that the view does not list (<code>sessions</code>, the queries) stays out, beca
 pin that (<code>npm run check</code> fails on an unused one).</li>
 </ul>
 <p><code>memberNames</code> is the one thing <code>forward</code> needed from Chord, which had no public way to read a contract&#39;s members.
-<code>packages/chord/src/contracts/contract.ts</code>:</p>
+<code>packages/chord/src/contracts/contract/contract.ts</code>:</p>
 <pre><code><span class="tk-c">/** The member names of one variant of a contract, by kind. */</span>
 <span class="tk-k">export</span> <span class="tk-k">type</span> <span class="tk-t">MemberNames</span> = {
 	<span class="tk-k">readonly</span> state: <span class="tk-k">readonly</span> string[];
@@ -1999,7 +1999,7 @@ registered (Astra&#39;s last finding).</li>
 state message; the client rejected that as a protocol error and closed the owner&#39;s whole link.</li>
 </ol>
 <p>The fix is in Chord&#39;s <code>FramedSource</code> (lists and live queries): however often a commit sets it, it is listed for
-delivery once, and its one frame is the diff from the value before the commit. <code>src/state/framed.ts</code>:</p>
+delivery once, and its one frame is the diff from the value before the commit. <code>src/state/sources/framed.ts</code>:</p>
 <pre><code>	<span class="tk-c">/**
 	 * Its state becomes `next` in the batch running now. The first change of a batch lists it for that batch's frame
 	 * and keeps what its watches have, which the frame diffs from; a later one lists nothing (a source listed twice

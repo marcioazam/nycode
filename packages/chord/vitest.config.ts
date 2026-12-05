@@ -14,7 +14,7 @@ export default defineConfig({
 		testTimeout: 120_000,
 		hookTimeout: 120_000,
 		// A failed case prints the waits it was stuck in.
-		setupFiles: ["./test/pending-setup.ts"],
+		setupFiles: ["./test/waiting/pending-setup.ts"],
 		// Fixtures and esbuild must name the same files when macOS's temporary directory is a symlink.
 		env: { TMPDIR: realpathSync(tmpdir()) },
 	},

@@ -20,7 +20,9 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as https from "node:https";
 import * as net from "node:net";
+import { pipeline } from "node:stream";
 import * as tls from "node:tls";
+import { isLoopbackAddress, isPrivateAddress, pinnedLookup } from "../http/ip-address-ranges.ts";
 import { matchesDomainPattern, normalizeDomain, type SandboxNetworkConfig } from "./config.ts";
 import { MAX_SIGV4_BODY_BYTES, type PhantomCredentialStore } from "./credentials.ts";
 import type { EphemeralTlsCa } from "./tls-ca.ts";
@@ -43,80 +45,19 @@ export type EgressProxyEndpoint =
 
 export interface EgressProxyOptions {
 	network: SandboxNetworkConfig;
-	credentials?: PhantomCredentialStore;
-	tlsCa?: EphemeralTlsCa;
-	allowPlaintextInject?: boolean;
+	credentials?: PhantomCredentialStore | undefined;
+	tlsCa?: EphemeralTlsCa | undefined;
+	allowPlaintextInject?: boolean | undefined;
 	transport: EgressProxyTransport;
-	onViolation?: (violation: SandboxViolation) => void;
+	onViolation?: ((violation: SandboxViolation) => void) | undefined;
 	/** Explicit CA bundle for upstream TLS verification (for loopback tests; `rejectUnauthorized` stays `true`). */
-	upstreamCaPem?: string | string[];
+	upstreamCaPem?: string | string[] | undefined;
 	/** Optional DNS resolver override for deterministic tests. */
-	dnsLookup?: (host: string) => Promise<LookupAddress[]>;
+	dnsLookup?: ((host: string) => Promise<LookupAddress[]>) | undefined;
 }
 
-const MAX_BUFFERED_BODY = MAX_SIGV4_BODY_BYTES + 1024;
-
-function embeddedIpv4(addr: string): string | null {
-	const dotted = /^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(addr);
-	if (dotted) return dotted[1];
-	const hex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(addr);
-	if (!hex) return null;
-	const hi = Number.parseInt(hex[1], 16);
-	const lo = Number.parseInt(hex[2], 16);
-	return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
-}
-
-export function isLoopbackAddress(ip: string): boolean {
-	const addr = ip
-		.toLowerCase()
-		.replace(/^\[|\]$/g, "")
-		.split("%")[0];
-	if (addr === "::1") return true;
-	const embedded = embeddedIpv4(addr);
-	if (embedded) return isLoopbackAddress(embedded);
-	const parts = addr.split(".").map(Number);
-	return parts.length === 4 && parts[0] === 127 && parts.every((p) => !Number.isNaN(p) && p >= 0 && p <= 255);
-}
-
-export function isPrivateAddress(ip: string): boolean {
-	const addr = ip
-		.toLowerCase()
-		.replace(/^\[|\]$/g, "")
-		.split("%")[0];
-	if (addr.includes(":")) {
-		const embedded = embeddedIpv4(addr);
-		if (embedded) return isPrivateAddress(embedded);
-		if (addr === "::1" || addr === "::") return true;
-		if (/^fe[89ab]/.test(addr)) return true;
-		if (/^fe[cdef]/.test(addr)) return true;
-		if (addr.startsWith("ff")) return true;
-		return /^f[cd]/.test(addr);
-	}
-	const parts = addr.split(".").map(Number);
-	if (parts.length !== 4 || parts.some((p) => Number.isNaN(p) || p < 0 || p > 255)) return true;
-	const [a, b, c] = parts;
-	if (a === 0 || a === 10 || a === 127) return true;
-	if (a === 169 && b === 254) return true;
-	if (a === 172 && b >= 16 && b <= 31) return true;
-	if (a === 192 && b === 168) return true;
-	if (a === 192 && b === 0 && c === 0) return true;
-	if (a === 198 && (b === 18 || b === 19)) return true;
-	if (a >= 224) return true;
-	return a === 100 && b >= 64 && b <= 127;
-}
-
-export function pinnedLookup(addresses: LookupAddress[]): net.LookupFunction {
-	return (_hostname, options, callback) => {
-		const cb = (typeof options === "function" ? options : callback) as (
-			err: Error | null,
-			address: unknown,
-			family?: number,
-		) => void;
-		if (typeof options !== "function" && options.all) return cb(null, addresses);
-		const [first] = addresses;
-		cb(null, first.address, first.family);
-	};
-}
+/** Bodies are buffered (SigV4 signs the whole body); over this the request is refused, never forwarded cut. */
+export const MAX_BUFFERED_BODY = MAX_SIGV4_BODY_BYTES + 1024;
 
 export type DomainAccessResult =
 	| { kind: "allowed" }
@@ -192,29 +133,29 @@ function parseHostHeader(hostHeader: string | undefined): string | undefined {
 	return normalizeDomain(colonIdx > 0 ? trimmed.slice(0, colonIdx) : trimmed);
 }
 
-function readRequestBody(req: http.IncomingMessage, maxBytes: number): Promise<Buffer> {
+/** The whole body, or undefined when it passes `maxBytes` (the rest is read and dropped, so the client gets a reply). */
+function readRequestBody(req: http.IncomingMessage, maxBytes: number): Promise<Buffer | undefined> {
 	return new Promise((resolve, reject) => {
 		const chunks: Buffer[] = [];
 		let total = 0;
-		let overflowed = false;
 		req.on("data", (chunk: Buffer) => {
 			total += chunk.length;
-			if (total > maxBytes) {
-				overflowed = true;
-				return;
-			}
-			chunks.push(chunk);
+			if (total <= maxBytes) chunks.push(chunk);
+			else chunks.length = 0;
 		});
-		req.on("end", () => {
-			if (overflowed) {
-				// Return oversized marker buffer so caller reports sigv4-limit cleanly.
-				resolve(Buffer.alloc(maxBytes + 1));
-				return;
-			}
-			resolve(Buffer.concat(chunks));
-		});
+		req.on("end", () => resolve(total > maxBytes ? undefined : Buffer.concat(chunks)));
 		req.on("error", reject);
 	});
+}
+
+/** Answer a request whose handling threw: 502 while the head is unsent, else cut the response. */
+function failResponse(res: http.ServerResponse, error: unknown): void {
+	if (res.headersSent || res.destroyed || res.socket?.destroyed !== false) {
+		res.destroy();
+		return;
+	}
+	res.writeHead(502, { "X-Nycode-Sandbox": "proxy-error" });
+	res.end(`Proxy error: ${error instanceof Error ? error.message : String(error)}`);
 }
 
 function stripProxyHeaders(headers: http.IncomingHttpHeaders): Record<string, string | string[] | undefined> {
@@ -244,16 +185,19 @@ export class EgressProxy {
 
 	constructor(options: EgressProxyOptions) {
 		this.options = options;
+		// The handlers run for sandboxed clients: a rejection (a client aborting its upload rejects the body read) must
+		// end that one exchange, not reach the process as an unhandled rejection.
 		this.httpServer = http.createServer((req, res) => {
-			void this.handleHttpRequest(req, res);
+			this.handleHttpRequest(req, res).catch((error: unknown) => failResponse(res, error));
 		});
 		this.httpServer.on("connect", (req, clientSocket, head) => {
-			void this.handleConnect(req, clientSocket as net.Socket, head);
+			const socket = clientSocket as net.Socket;
+			this.handleConnect(req, socket, head).catch(() => socket.destroy());
 		});
 		this.httpServer.on("connection", (sock) => this.trackSocket(sock));
 
 		this.mitmHttpServer = http.createServer((req, res) => {
-			void this.handleMitmRequest(req, res);
+			this.handleMitmRequest(req, res).catch((error: unknown) => failResponse(res, error));
 		});
 
 		this.socksServer = net.createServer((sock) => {
@@ -330,6 +274,11 @@ export class EgressProxy {
 	}): Promise<void> {
 		const { req, res, host, port, protocol, reqPath, lookup } = params;
 		const body = await readRequestBody(req, MAX_BUFFERED_BODY);
+		if (body === undefined) {
+			res.writeHead(413, { "X-Nycode-Sandbox": "body-too-large", Connection: "close" });
+			res.end(`Request body exceeds the ${MAX_BUFFERED_BODY} byte proxy limit`);
+			return;
+		}
 		const rawHeaders = stripProxyHeaders(req.headers);
 
 		let outHeaders: Record<string, string | string[] | undefined> = rawHeaders;
@@ -385,7 +334,8 @@ export class EgressProxy {
 		upstreamReq.on("response", (upstreamRes) => {
 			// Security invariant 4: return redirects raw without following.
 			res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
-			upstreamRes.pipe(res);
+			// pipeline, not pipe: an upstream cut mid-body must cut the client's response too, not leave it waiting.
+			pipeline(upstreamRes, res, () => {});
 		});
 		upstreamReq.on("error", (err) => {
 			if (!res.headersSent) {
@@ -471,6 +421,10 @@ export class EgressProxy {
 		}
 
 		const resolved = await this.resolveAndPin(normalizedHost, port);
+		if (clientSocket.destroyed || clientSocket.readableEnded) {
+			clientSocket.destroy();
+			return;
+		}
 		if (resolved.kind === "blocked") {
 			clientSocket.end(
 				`HTTP/1.1 403 Forbidden\r\nX-Nycode-Sandbox: blocked-ssrf\r\nConnection: close\r\n\r\n${resolved.reason}`,
@@ -513,16 +467,19 @@ export class EgressProxy {
 		// Blind TCP pass-through for non-injectHosts
 		const upstream = net.connect({ host: normalizedHost, port, lookup: resolved.lookup });
 		this.trackSocket(upstream);
+		let tunnelOpen = false;
 		upstream.once("connect", () => {
+			tunnelOpen = true;
 			clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
 			if (head.length > 0) upstream.write(head);
 			upstream.pipe(clientSocket);
 			clientSocket.pipe(upstream);
 		});
 		upstream.on("error", () => {
-			if (!clientSocket.destroyed) {
-				clientSocket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
-			}
+			if (clientSocket.destroyed) return;
+			// Once the tunnel carries the client's bytes, a proxy status line would land inside its stream.
+			if (tunnelOpen) clientSocket.destroy();
+			else clientSocket.end("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n");
 		});
 		clientSocket.on("close", () => upstream.destroy());
 		upstream.on("close", () => clientSocket.destroy());
@@ -572,8 +529,8 @@ export class EgressProxy {
 
 			if (stage === "greeting") {
 				if (buf.length < 2) return;
-				const ver = buf[0];
-				const nmethods = buf[1];
+				const ver = buf.readUInt8(0);
+				const nmethods = buf.readUInt8(1);
 				if (ver !== 0x05) {
 					sock.destroy();
 					return;
@@ -587,9 +544,9 @@ export class EgressProxy {
 
 			if (stage === "request") {
 				if (buf.length < 4) return;
-				const ver = buf[0];
-				const cmd = buf[1];
-				const atyp = buf[3];
+				const ver = buf.readUInt8(0);
+				const cmd = buf.readUInt8(1);
+				const atyp = buf.readUInt8(3);
 				if (ver !== 0x05) {
 					sock.destroy();
 					return;
@@ -604,10 +561,10 @@ export class EgressProxy {
 				if (atyp === 0x01) {
 					headerEnd = 4 + 4 + 2;
 					if (buf.length < headerEnd) return;
-					host = `${buf[4]}.${buf[5]}.${buf[6]}.${buf[7]}`;
+					host = [...buf.subarray(4, 8)].join(".");
 				} else if (atyp === 0x03) {
 					if (buf.length < 5) return;
-					const len = buf[4];
+					const len = buf.readUInt8(4);
 					headerEnd = 5 + len + 2;
 					if (buf.length < headerEnd) return;
 					host = buf.subarray(5, 5 + len).toString("ascii");
@@ -628,8 +585,10 @@ export class EgressProxy {
 				const remainder = buf.subarray(headerEnd);
 				stage = "tunnel";
 				sock.off("data", onData);
+				// Still flowing with no listener, bytes sent before the upstream connects would be dropped; pipe resumes.
+				sock.pause();
 
-				void this.connectSocksUpstream(sock, host, port, remainder, failSocks);
+				this.connectSocksUpstream(sock, host, port, remainder, failSocks).catch(() => sock.destroy());
 			}
 		};
 
@@ -651,6 +610,10 @@ export class EgressProxy {
 			return;
 		}
 		const resolved = await this.resolveAndPin(normalized, port);
+		if (sock.destroyed || sock.readableEnded) {
+			sock.destroy();
+			return;
+		}
 		if (resolved.kind === "blocked") {
 			failSocks(0x02);
 			return;
@@ -658,14 +621,18 @@ export class EgressProxy {
 
 		const upstream = net.connect({ host: normalized, port, lookup: resolved.lookup });
 		this.trackSocket(upstream);
+		let tunnelOpen = false;
 		upstream.once("connect", () => {
+			tunnelOpen = true;
 			sock.write(Buffer.from([0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0]));
 			if (remainder.length > 0) upstream.write(remainder);
 			upstream.pipe(sock);
 			sock.pipe(upstream);
 		});
 		upstream.on("error", () => {
-			if (!sock.destroyed) failSocks(0x05);
+			if (sock.destroyed) return;
+			if (tunnelOpen) sock.destroy();
+			else failSocks(0x05);
 		});
 		sock.on("close", () => upstream.destroy());
 		upstream.on("close", () => sock.destroy());
@@ -697,19 +664,27 @@ export class EgressProxy {
 	async start(): Promise<EgressProxyEndpoint> {
 		if (this.endpoint) return this.endpoint;
 
-		if (this.options.transport.kind === "uds") {
-			const { httpSocketPath, socksSocketPath } = this.options.transport;
-			await this.listenOnSocket(this.httpServer, httpSocketPath);
-			await this.listenOnSocket(this.socksServer, socksSocketPath);
-			this.endpoint = { kind: "uds", httpSocketPath, socksSocketPath };
-			return this.endpoint;
-		}
+		let boundHttpSocket: string | undefined;
+		try {
+			if (this.options.transport.kind === "uds") {
+				const { httpSocketPath, socksSocketPath } = this.options.transport;
+				await this.listenOnSocket(this.httpServer, httpSocketPath);
+				boundHttpSocket = httpSocketPath;
+				await this.listenOnSocket(this.socksServer, socksSocketPath);
+				this.endpoint = { kind: "uds", httpSocketPath, socksSocketPath };
+				return this.endpoint;
+			}
 
-		const host = this.options.transport.host ?? "127.0.0.1";
-		const httpPort = await this.listenOnTcp(this.httpServer, this.options.transport.httpPort ?? 0, host);
-		const socksPort = await this.listenOnTcp(this.socksServer, this.options.transport.socksPort ?? 0, host);
-		this.endpoint = { kind: "tcp", host, httpPort, socksPort };
-		return this.endpoint;
+			const host = this.options.transport.host ?? "127.0.0.1";
+			const httpPort = await this.listenOnTcp(this.httpServer, this.options.transport.httpPort ?? 0, host);
+			const socksPort = await this.listenOnTcp(this.socksServer, this.options.transport.socksPort ?? 0, host);
+			this.endpoint = { kind: "tcp", host, httpPort, socksPort };
+			return this.endpoint;
+		} catch (error) {
+			await this.close();
+			if (boundHttpSocket) fs.rmSync(boundHttpSocket, { force: true });
+			throw error;
+		}
 	}
 
 	getEndpoint(): EgressProxyEndpoint | undefined {

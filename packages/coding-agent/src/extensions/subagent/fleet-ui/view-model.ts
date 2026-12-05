@@ -55,7 +55,7 @@ export interface RowOptions {
 	newestRootFirst?: boolean;
 	/** Team mode: messages received per run id (the ✉n badge). */
 	unread?: ReadonlyMap<string, number>;
-	/** Painel: `main` é a raiz desenhada, então os rows de 1º grau também levam guia (├─ / └─). */
+	/** Panel mode: `main` is rendered as the tree root, so depth-1 rows also carry tree guides (├─ / └─). */
 	mainRoot?: boolean;
 }
 
@@ -149,7 +149,7 @@ export function buildRows(records: readonly RunRecord[], opts: RowOptions): Flee
 			state: rec.state,
 			...(rec.partial ? { partial: true as const } : {}),
 			activity: singleLine(rec.activity ?? ""),
-			error: rec.error === undefined ? undefined : singleLine(rec.error),
+			...(rec.error !== undefined ? { error: singleLine(rec.error) } : {}),
 			elapsedMs: Math.max(0, (rec.endedAt ?? opts.now) - rec.startedAt),
 			contextTokens: rec.tokens.context,
 			cost: rec.cost,
@@ -159,10 +159,13 @@ export function buildRows(records: readonly RunRecord[], opts: RowOptions): Flee
 			childCount: visibleChildren.length,
 			collapsed: isCollapsed,
 			guides,
-			...(opts.unread?.get(rec.id) ? { unread: opts.unread.get(rec.id) } : {}),
+			...(() => {
+				const unreadCount = opts.unread?.get(rec.id);
+				return unreadCount ? { unread: unreadCount } : {};
+			})(),
 		});
 		if (isCollapsed) return;
-		// Sem mainRoot o 1º grau não tem coluna de guia; deeper levels carry '│  ' or blanks forward.
+		// Without mainRoot, depth-1 rows have no guide column; deeper levels carry '│  ' or blanks forward.
 		const next = node.depth === 1 && !opts.mainRoot ? "" : ancestors + (isLast ? "   " : "│  ");
 		visibleChildren.forEach((child, i) => {
 			emit(child, next, i === visibleChildren.length - 1);
@@ -177,10 +180,7 @@ export function buildRows(records: readonly RunRecord[], opts: RowOptions): Flee
 }
 
 function firstLine(text: string | undefined): string {
-	return sanitizarTextoPlano(text ?? "")
-		.split("\n", 1)[0]!
-		.replace(/\s+/g, " ")
-		.trim();
+	return (sanitizarTextoPlano(text ?? "").split("\n", 1)[0] ?? "").replace(/\s+/g, " ").trim();
 }
 
 /** Repeated agent types among the visible rows get `nth` 1, 2, … in start order. */
@@ -238,6 +238,6 @@ export function neighbours(
 	return {
 		siblings: sort(records.filter(sameParent)),
 		children: sort(records.filter((r) => r.parentId === id)),
-		parent,
+		...(parent ? { parent } : {}),
 	};
 }

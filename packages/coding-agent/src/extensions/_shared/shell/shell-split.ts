@@ -104,7 +104,7 @@ function escaped(quote: Quote | undefined, next: string): string {
 
 /** The characters an unquoted step at `i` adds to a word: an escaped character alone. */
 const wordChars = (text: string, i: number): string =>
-	unquotedStep(text, i) === 2 ? escaped(undefined, text[i + 1]) : text[i];
+	unquotedStep(text, i) === 2 ? escaped(undefined, text[i + 1] ?? "") : (text[i] ?? "");
 
 /**
  * The words of one segment as the command receives them, after bash's quote removal:
@@ -129,8 +129,8 @@ interface WordState {
 function wordStep(segment: string, i: number, state: WordState): number {
 	if (state.quote !== undefined) {
 		const step = stepInQuote(segment, i, state.quote);
-		if (step.taken === 2) state.word = `${state.word ?? ""}${escaped(state.quote, segment[i + 1])}`;
-		else if (!step.closes) state.word = `${state.word ?? ""}${segment[i]}`;
+		if (step.taken === 2) state.word = `${state.word ?? ""}${escaped(state.quote, segment[i + 1] ?? "")}`;
+		else if (!step.closes) state.word = `${state.word ?? ""}${segment[i] ?? ""}`;
 		if (step.closes) state.quote = undefined;
 		return step.taken;
 	}
@@ -140,7 +140,8 @@ function wordStep(segment: string, i: number, state: WordState): number {
 		state.word = state.word ?? "";
 		return opened.length;
 	}
-	if (/\s/.test(segment[i])) {
+	const ch = segment[i] ?? "";
+	if (/\s/.test(ch)) {
 		if (state.word !== undefined) state.words.push(state.word);
 		state.word = undefined;
 		return 1;

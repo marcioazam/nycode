@@ -8,7 +8,6 @@ export {
 	resolveSchemaRef,
 	schemaToType,
 } from "./declarations.ts";
-export { toCodemodeIdentifier } from "./identifier.ts";
 export { CodemodeSandboxBase, DEFAULT_TIMEOUT_MS } from "./runtime/execution.ts";
 export { CodemodeSandbox } from "./runtime/host.ts";
 export {
@@ -21,7 +20,7 @@ export {
 	MAX_OUTPUT_ITEMS,
 	MAX_STORE_TOTAL_CHARS,
 	MAX_STORE_VALUE_CHARS,
-} from "./runtime/prelude-source.ts";
+} from "./runtime/quickjs/prelude-source.ts";
 export {
 	type CodemodeRemote,
 	type CodemodeRemoteExchange,
@@ -33,16 +32,6 @@ export {
 	type RemoteCodemodeSandboxOptions,
 	serveCodemodeRemote,
 } from "./runtime/remote.ts";
-export {
-	CODEMODE_OPTIONS_PREFIX,
-	CODEMODE_SOURCE_GRAMMAR,
-	CodemodeSourceError,
-	type CodemodeSourceOptions,
-	MAX_OUTPUT_TOKENS,
-	MAX_TIMEOUT_MS,
-	type ParsedCodemodeSource,
-	parseCodemodeSource,
-} from "./source.ts";
 export type {
 	CodemodeCall,
 	CodemodeCallStatus,
@@ -64,5 +53,16 @@ export type {
 	CodemodeStoreWrites,
 	CodemodeTool,
 	CodemodeToolContext,
-} from "./types.ts";
+} from "./runtime/sandbox-api.ts";
+export { toCodemodeIdentifier } from "./runtime/tool-identifier.ts";
+export {
+	CODEMODE_OPTIONS_PREFIX,
+	CODEMODE_SOURCE_GRAMMAR,
+	CodemodeSourceError,
+	type CodemodeSourceOptions,
+	MAX_OUTPUT_TOKENS,
+	MAX_TIMEOUT_MS,
+	type ParsedCodemodeSource,
+	parseCodemodeSource,
+} from "./source.ts";
 export { type CodemodeWasmModule, loadQuickJSWasm } from "./wasm.ts";

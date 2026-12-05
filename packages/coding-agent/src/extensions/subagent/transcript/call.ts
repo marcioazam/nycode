@@ -4,6 +4,7 @@
  */
 
 import { Text } from "@nycode/tui";
+import { sanitizeInline } from "../../../core/tools/renderers/format.ts";
 import type { Theme } from "../../../modes/interactive/theme/theme.ts";
 
 import type { AgentScope } from "../registry/agents.ts";
@@ -23,7 +24,8 @@ export interface CallArgs {
 	agentScope?: AgentScope;
 }
 
-const scopeTag = (scope: AgentScope | undefined, t: T): string => (scope ? t.fg("muted", ` [${scope}]`) : "");
+const scopeTag = (scope: AgentScope | undefined, t: T): string =>
+	scope ? t.fg("muted", ` [${sanitizeInline(scope)}]`) : "";
 
 const header = (mode: string, count: string, scope: AgentScope | undefined, t: T): Text =>
 	new Text(`${t.fg("toolTitle", t.bold(mode))}${t.fg("dim", ` · ${count}`)}${scopeTag(scope, t)}`, 0, 0);
@@ -34,9 +36,6 @@ export function renderSubagentCall(args: CallArgs, theme: Theme): Text {
 	if (args.chain && args.chain.length > 0) return header("chain", plural(args.chain.length, "step"), scope, t);
 	if (args.tasks && args.tasks.length > 0) return header("parallel", plural(args.tasks.length, "agent"), scope, t);
 	const title = args.task ? taskTitle(args.task, "", TITLE_MAX) : "";
-	return new Text(
-		`${t.fg("toolTitle", t.bold(args.agent || "…"))}${title ? `  ${title}` : ""}${scopeTag(scope, t)}`,
-		0,
-		0,
-	);
+	const agentLabel = (args.agent ? sanitizeInline(args.agent) : "") || "…";
+	return new Text(`${t.fg("toolTitle", t.bold(agentLabel))}${title ? `  ${title}` : ""}${scopeTag(scope, t)}`, 0, 0);
 }

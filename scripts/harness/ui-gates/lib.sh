@@ -22,7 +22,7 @@ vcov() {
   shift
   for t in "$@"; do [ -e "$CA/$t" ] || miss="$miss $t"; done
   if [ -n "$miss" ]; then
-    echo "1|esperado: falta F7 ui, arquivos ausentes:$miss"
+    echo "1|arquivos de teste ausentes:$miss"
     return
   fi
   if [ ! -d "$ROOT/node_modules/@vitest/coverage-v8" ]; then
@@ -44,8 +44,9 @@ vcov() {
 # structure: size and file-count limits on the files Nycode owns (same checker CI runs on changed files).
 structure() {
   local res=resources
-  (cd "$ROOT" && git ls-files packages/coding-agent/src/extensions packages/coding-agent/test/harness \
-    "packages/coding-agent/$res" scripts/harness | python3 scripts/ci/lint/structure_changed.py --root "$ROOT" 2>&1)
+  (cd "$ROOT" && git ls-files -z packages/coding-agent/src/extensions packages/coding-agent/test/extensions \
+    "packages/coding-agent/$res" "packages/coding-agent/test/$res" scripts/harness |
+    python3 scripts/ci/lint/structure_changed.py --root "$ROOT" -z 2>&1)
 }
 
 # rpc_commands: asks the repo binary (isolated HOME and agent dir, offline, no model) for get_commands.

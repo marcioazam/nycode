@@ -14,20 +14,20 @@ const store = await openStore(sqliteBackend(await openNodeSqliteDatabase(path)),
 const host = createHost({ store, onError });          // one open host per store; the app closes the store after it
 
 const EditsV1 = defineTable("edits", {
-	version: 1,
-	columns: { id: str(), path: str(), at: int(), done: bool({ default: false }), meta: opt(json(Meta, { version: 1 })) },
-	key: ["id"],
-	indexes: { by_path: ["path", "at"] },
+ version: 1,
+ columns: { id: str(), path: str(), at: int(), done: bool({ default: false }), meta: opt(json(Meta, { version: 1 })) },
+ key: ["id"],
+ indexes: { by_path: ["path", "at"] },
 });
 const EditsV2 = evolveTable(EditsV1, (t) => t.add("dir", str({ default: "" })).rows((row) => ({ dir: dirname(row.path) })));
 
 host.serve(History, (_, self) => {                     // a local type with empty params (P3)
-	const edits = self.table(EditsV2);                 // created or migrated at activation
-	const q = query(EditsV2).where((e) => prefix(e.path, "src/")).orderBy((e) => e.at, "desc");
-	return {
-		add: async (row, ctx) => self.tx(async (tx) => tx.put(edits, row), ctx),
-		list: async ({ after }, ctx) => edits.page(q, 50, ctx, { after }),
-	};
+ const edits = self.table(EditsV2);                 // created or migrated at activation
+ const q = query(EditsV2).where((e) => prefix(e.path, "src/")).orderBy((e) => e.at, "desc");
+ return {
+  add: async (row, ctx) => self.tx(async (tx) => tx.put(edits, row), ctx),
+  list: async ({ after }, ctx) => edits.page(q, 50, ctx, { after }),
+ };
 });
 
 for await (const part of store.export(ctx)) write(part);              // or encodeJsonl(store.export(ctx))
@@ -122,7 +122,7 @@ call and at its turn while an owner holds a claim or once the store diverged, an
 
 `ChordStore` (`store.ts`: `commit(staged, fence, ctx)`, `read(fn, ctx)` guarded as Durable's `GuardedStorage`,
 `take()` for an export, `settled()` (every commit queued before the call settled: the workers component waits for it
-before it publishes a worker's exit), the catalog), the commit `Step` and `StagedWrite`s in their `WriteOrder` (`step.ts`), the documents engine
+before it publishes a worker's exit), the catalog; the commit's statements inside the backend transaction are `commit-step/commit-writes.ts`, the `onCommitted` announcement `commit-step/commit-announcer.ts`), the commit `Step` and `StagedWrite`s in their `WriteOrder` (`step.ts`), the documents engine
 (`engine.ts`), the catalog (`catalog.ts`), the write vocabulary (`writes.ts`, `table-writes.ts`), rows and columns
 (`rows.ts`, `columns.ts`, `json-column.ts`), the compiled where/set vocabulary (`expression.ts`) and its JS evaluator (`evaluate.ts`),
 SQL (`sql.ts`), the table handle and a transaction's table changes (`table-handle.ts`, `table-changes.ts`), live
@@ -131,8 +131,8 @@ histories and migrations (`table.ts`, `table-evolve.ts`, `table-history.ts`, `ta
 (`outbox.ts`), archives (`archive.ts`, `export.ts`, `import.ts`, `applier.ts`, `jsonl.ts`), the store's SQL schema
 (`schema.ts`) and backends (`backend.ts`).
 
-Tests: `test/store/` (one file per source; `cache-world.ts` is the cached tables' world and oracle, `cache.worker.ts`
-the allocation count of `rows()`); the benchmarks in `test/bench/store.ts`, `test/bench/live-query.ts` and
-`test/bench/cache.ts` (results in `docs/benchmarks.md`). Examples: `20-tables.ts`, `22-migrations.ts`,
-`25-export-import.ts`, `90-cached-tables.ts`, `91-cache-records.ts`, `93-commit-changes.ts`, `94-archived-rows.ts`,
-`95-cache-rows.ts`.
+Tests: `test/store/` (one file per source; `store.ts`'s in `test/store/store/`, one file per mechanism; `cache-world.ts`
+is the cached tables' world and oracle, `cache.worker.ts` the allocation count of `rows()`); the benchmarks in
+`test/bench/store/store.ts`, `test/bench/store/live-query.ts` and `test/bench/store/cache.ts` (results in `docs/benchmarks.md`).
+Examples: `20-tables.ts`, `22-migrations.ts`, `25-export-import.ts`, `90-cached-tables.ts`, `91-cache-records.ts`,
+`93-commit-changes.ts`, `94-archived-rows.ts`, `95-cache-rows.ts`.

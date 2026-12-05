@@ -12,7 +12,7 @@ nycode-durable.
 **Depends on:** slices 1 and 2.
 
 **Read first, in full:** design.md §17 (registries), §20, §24; `packages/chord/src/registries/README.md`;
-`packages/durable/docs/spec.md`; Durable's `src/harness/harness.ts`, `src/harness/registry-reader.ts`,
+`packages/durable/docs/spec.md`; Durable's `src/harness/harness.ts`, `src/harness/extensions/registry-reader.ts`,
 `src/storage/store/storage.ts`; nycode-ai's `src/providers/faux.ts`; p2's `src/runtime/durable.ts`, `src/hosts/worker.ts`
 and `docs/tree.md` as a reference of what is needed. From the archive: `map/book.md` (The Harness and its decision 1,
 The Fake Model, Chat, Reloads and Restarts), `base-inventory/explainer/book.md` (The Harness, What Is Offered),

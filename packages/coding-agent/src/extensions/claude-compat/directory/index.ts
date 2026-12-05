@@ -1,20 +1,30 @@
 /** /cd: troca real de diretório na MESMA sessão (docs/specs/claude-code-parity/directory.md). Usa a transição de cwd do core (core/cwd-switch). */
-import type { ExtensionAPI, ExtensionCommandContext } from "../../../core/extensions/types.ts";
+import type { AutocompleteItem } from "@nycode/tui";
+import type { ExtensionCommandContext, SessionStartEvent } from "../../../core/extensions/types.ts";
 import { completeDirs, resolveTarget } from "./path.ts";
 
 export const MARK = Symbol.for("nycode.session-cwd");
-type Info = { ok: boolean; cwd?: string; reason?: string; trusted?: boolean; policy?: boolean };
-type Ctx = Pick<
-	ExtensionCommandContext,
-	"ui" | "cwd" | "isIdle" | "hasPendingMessages" | "sessionManager" | "switchSession"
->;
+export type CdSwitchInfo = { ok: boolean; cwd?: string; reason?: string; trusted?: boolean; policy?: boolean };
+export type CdSwitchResult = { cancelled: boolean; piSessionCwd?: CdSwitchInfo };
+export type CdSwitchOptions = {
+	piSessionCwd: { cwd: string };
+	withSession: (rctx: { ui: Pick<ExtensionCommandContext["ui"], "notify"> }, info?: CdSwitchInfo) => Promise<void>;
+};
+export type CdContext = {
+	cwd: string;
+	ui: Pick<ExtensionCommandContext["ui"], "notify">;
+	isIdle: ExtensionCommandContext["isIdle"];
+	hasPendingMessages: ExtensionCommandContext["hasPendingMessages"];
+	sessionManager: Pick<ExtensionCommandContext["sessionManager"], "getSessionFile">;
+	switchSession: (sessionPath: string, options: CdSwitchOptions) => Promise<CdSwitchResult>;
+};
 export type Deps = { patched: () => boolean; resolve: typeof resolveTarget };
 const defaults: Deps = {
-	patched: () => Boolean((globalThis as Record<symbol, unknown>)[MARK]),
+	patched: () => Boolean(Reflect.get(globalThis, MARK)),
 	resolve: resolveTarget,
 };
 
-const message = (i: Info): [string, "info" | "warning" | "error"] =>
+const message = (i: CdSwitchInfo): [string, "info" | "warning" | "error"] =>
 	!i.ok
 		? [`/cd: ${i.reason ?? "recusado"}`, "error"]
 		: i.trusted === false && i.policy
@@ -29,7 +39,7 @@ const message = (i: Info): [string, "info" | "warning" | "error"] =>
 					]
 				: [`Diretório de trabalho: ${i.cwd}`, "info"];
 
-export async function cdCommand(ctx: Ctx, args: string, deps: Deps = defaults): Promise<"moved" | "refused"> {
+export async function cdCommand(ctx: CdContext, args: string, deps: Deps = defaults): Promise<"moved" | "refused"> {
 	const notify = (m: string, t: "info" | "warning" | "error" = "info") => {
 		try {
 			ctx.ui.notify(m, t);
@@ -56,23 +66,37 @@ export async function cdCommand(ctx: Ctx, args: string, deps: Deps = defaults): 
 		return "refused";
 	}
 	let announced = false;
-	const opts = {
+	const opts: CdSwitchOptions = {
 		piSessionCwd: { cwd: target.dir },
-		withSession: async (rctx: Pick<ExtensionCommandContext, "ui">, info?: Info) => {
+		withSession: async (rctx, info) => {
 			announced = true;
 			const [m, t] = message(info ?? { ok: true, cwd: target.dir });
 			rctx.ui.notify(m, t);
 		},
 	};
-	const r = (await (
-		ctx.switchSession as (p: string, o: unknown) => Promise<{ cancelled: boolean; piSessionCwd?: Info }>
-	)(file, opts)) ?? { cancelled: true };
+	const r = (await ctx.switchSession(file, opts)) ?? {
+		cancelled: true,
+	};
 	if (!r.cancelled) return "moved";
 	if (!announced) notify(...message(r.piSessionCwd ?? { ok: false, reason: "cancelado" }));
 	return "refused";
 }
 
-export default function registerDirectory(nycode: Pick<ExtensionAPI, "registerCommand" | "on">): void {
+export interface DirectoryRegisterAPI {
+	registerCommand(
+		name: string,
+		options: {
+			description?: string;
+			getArgumentCompletions?: (
+				argumentPrefix: string,
+			) => AutocompleteItem[] | null | Promise<AutocompleteItem[] | null>;
+			handler: (args: string, ctx: CdContext) => Promise<void>;
+		},
+	): void;
+	on(event: "session_start", handler: (event: SessionStartEvent, ctx: { cwd: string }) => Promise<void> | void): void;
+}
+
+export default function registerDirectory(nycode: DirectoryRegisterAPI): void {
 	let sessionCwd = process.cwd(); // o processo não faz chdir: a completação parte do cwd da SESSÃO
 	nycode.on("session_start", async (_e, ctx) => {
 		sessionCwd = ctx.cwd;

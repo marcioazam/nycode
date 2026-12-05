@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir, getPackageDir } from "../../../config.ts";
-import { builtinResourceDir } from "../../../core/builtin-resources.ts";
+import { builtinResourceDir } from "../../../core/resources/builtin-resources.ts";
 
 const PLAN_WORKFLOW_REL = join("plan-workflow", "SKILL.md");
 

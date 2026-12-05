@@ -15,25 +15,60 @@ export interface ContextHit {
 	readonly text: string;
 }
 
-/** Chunks of at most `max` bytes, cut at line ends (a longer line is cut where it must). */
+function utf8CodePointBytes(codePoint: number): number {
+	if (codePoint <= 0x7f) return 1;
+	if (codePoint <= 0x7ff) return 2;
+	if (codePoint <= 0xffff) return 3;
+	return 4;
+}
+
+function splitLineByBytes(line: string, max: number): string[] {
+	const parts: string[] = [];
+	let start = 0;
+	let bytes = 0;
+	let i = 0;
+	while (i < line.length) {
+		const codePoint = line.codePointAt(i) ?? 0;
+		const charUnits = codePoint > 0xffff ? 2 : 1;
+		const charBytes = utf8CodePointBytes(codePoint);
+		if (bytes > 0 && bytes + charBytes > max) {
+			parts.push(line.slice(start, i));
+			start = i;
+			bytes = 0;
+		}
+		bytes += charBytes;
+		i += charUnits;
+		// Guarantee forward progress even when a single code point exceeds `max`.
+		if (bytes >= max && i < line.length) {
+			parts.push(line.slice(start, i));
+			start = i;
+			bytes = 0;
+		}
+	}
+	if (start < line.length) parts.push(line.slice(start));
+	return parts;
+}
+
+/** Chunks of at most `max` bytes, cut at line ends (a longer line is cut at code-point boundaries). */
 export function chunkText(text: string, max = CHUNK_BYTES): string[] {
+	const cap = Number.isFinite(max) ? Math.max(1, Math.floor(max)) : CHUNK_BYTES;
 	const chunks: string[] = [];
 	let current = "";
 	for (const line of text.split("\n")) {
 		const piece = current ? `${current}\n${line}` : line;
-		if (Buffer.byteLength(piece) <= max) {
+		if (Buffer.byteLength(piece) <= cap) {
 			current = piece;
 			continue;
 		}
 		if (current) chunks.push(current);
-		let rest = line;
-		while (Buffer.byteLength(rest) > max) {
-			let cut = Math.min(rest.length, max);
-			while (Buffer.byteLength(rest.slice(0, cut)) > max) cut--;
-			chunks.push(rest.slice(0, cut));
-			rest = rest.slice(cut);
+		if (Buffer.byteLength(line) <= cap) {
+			current = line;
+			continue;
 		}
-		current = rest;
+		const parts = splitLineByBytes(line, cap);
+		const last = parts.pop() ?? "";
+		chunks.push(...parts);
+		current = last;
 	}
 	if (current) chunks.push(current);
 	return chunks;
@@ -88,6 +123,7 @@ export class ContextIndex {
 	search(query: string, options: { handle?: string; limit?: number } = {}): ContextHit[] {
 		if (!this.db) return [];
 		const limit = options.limit ?? 8;
+		if (limit <= 0) return [];
 		const scores = new Map<string, { score: number; handle: string; chunk: number }>();
 		const rank = (table: "chunks" | "chunks_tri", match: string) => {
 			if (!match) return;

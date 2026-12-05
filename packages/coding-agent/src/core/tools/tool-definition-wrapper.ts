@@ -7,6 +7,7 @@ import type { ExtensionToolContext, ToolDefinition } from "../extensions/types.t
  * `Static`, as the built-in tools are (nycode-agent-core types `params` through nycode-schema, which maps only the common
  * TypeBox kinds). Spreads into a `ToolDefinition` of the same schema.
  */
+// `TDetails = any` default: a bare `TypeBoxAgentTool` is assignable from a tool of any details type.
 export type TypeBoxAgentTool<TParams extends TSchema = TSchema, TDetails = any> = Omit<
 	AgentTool<TParams, TDetails>,
 	"prepareArguments" | "execute"
@@ -24,6 +25,7 @@ export type TypeBoxAgentTool<TParams extends TSchema = TSchema, TDetails = any> 
 export type ToolContextFactory = (toolCallId: string, signal: AbortSignal | undefined) => ExtensionToolContext;
 
 /** Wrap a ToolDefinition into an AgentTool for the core runtime. */
+// `ToolDefinition<any, ...>` (here and below): the parameter schema type of each definition is erased at the registry.
 export function wrapToolDefinition<TDetails = unknown>(
 	definition: ToolDefinition<any, TDetails>,
 	ctxFactory?: ToolContextFactory,
@@ -33,17 +35,19 @@ export function wrapToolDefinition<TDetails = unknown>(
 		label: definition.label,
 		description: definition.description,
 		parameters: definition.parameters,
-		outputSchema: definition.outputSchema,
-		constrainedSampling: definition.constrainedSampling,
-		prepareArguments: definition.prepareArguments,
-		executionMode: definition.executionMode,
-		concurrency: definition.concurrency,
+		// Optional keys are copied only when set: with exactOptionalPropertyTypes they must stay absent, not `undefined`.
+		...(definition.outputSchema === undefined ? {} : { outputSchema: definition.outputSchema }),
+		...(definition.constrainedSampling === undefined ? {} : { constrainedSampling: definition.constrainedSampling }),
+		...(definition.prepareArguments === undefined ? {} : { prepareArguments: definition.prepareArguments }),
+		...(definition.executionMode === undefined ? {} : { executionMode: definition.executionMode }),
+		...(definition.concurrency === undefined ? {} : { concurrency: definition.concurrency }),
 		execute: (toolCallId, params, signal, onUpdate, ctx?: ExtensionToolContext) =>
 			definition.execute(
 				toolCallId,
 				params,
 				signal,
 				onUpdate,
+				// Direct callers of built-in tools pass no context and no factory; those tools read only `ctx?.cwd`.
 				ctx ?? (ctxFactory?.(toolCallId, signal) as ExtensionToolContext),
 			),
 	};
@@ -68,12 +72,13 @@ export function createToolDefinitionFromAgentTool(tool: AgentTool<any>): ToolDef
 		name: tool.name,
 		label: tool.label,
 		description: tool.description,
+		// `any`: the synthesized definition carries no schema type, as in `ToolDefinition<any, unknown>`.
 		parameters: tool.parameters as any,
-		outputSchema: tool.outputSchema,
-		constrainedSampling: tool.constrainedSampling,
-		prepareArguments: tool.prepareArguments,
-		executionMode: tool.executionMode,
-		concurrency: tool.concurrency,
+		...(tool.outputSchema === undefined ? {} : { outputSchema: tool.outputSchema }),
+		...(tool.constrainedSampling === undefined ? {} : { constrainedSampling: tool.constrainedSampling }),
+		...(tool.prepareArguments === undefined ? {} : { prepareArguments: tool.prepareArguments }),
+		...(tool.executionMode === undefined ? {} : { executionMode: tool.executionMode }),
+		...(tool.concurrency === undefined ? {} : { concurrency: tool.concurrency }),
 		execute: async (toolCallId, params, signal, onUpdate) => tool.execute(toolCallId, params, signal, onUpdate),
 	};
 }

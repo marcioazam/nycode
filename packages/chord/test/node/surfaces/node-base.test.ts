@@ -9,9 +9,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from "../../../src/context/index.ts";
-import { contentHash } from "../../../src/node/plugins/base-inputs.ts";
+import { contentHash } from "../../../src/node/plugins/scripts/base-inputs.ts";
 import { EDITED, editedSince, GONE, nodeBaseInputs } from "../../../src/node/surfaces/node-base.ts";
-import { waitFor } from "../../wait-for.ts";
+import { waitFor } from "../../waiting/wait-for.ts";
 import { holdPipe, readerHolds, untilHeld } from "../pipes.ts";
 
 const made: string[] = [];

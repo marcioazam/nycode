@@ -18,7 +18,11 @@ export function envApiKeyAuth(name: string, envVars: readonly string[]): ApiKeyA
 		resolve: async ({ ctx, credential, signal }) => {
 			signal.throwIfAborted();
 			if (credential?.key) {
-				return { auth: { apiKey: credential.key }, env: credential.env, source: "stored credential" };
+				return {
+					auth: { apiKey: credential.key },
+					...(credential.env === undefined ? {} : { env: credential.env }),
+					source: "stored credential",
+				};
 			}
 			for (const envVar of envVars) {
 				const value = await ctx.env(envVar);
@@ -45,13 +49,17 @@ export function lazyOAuth(input: {
 }): OAuthAuth {
 	let promise: Promise<OAuthAuth> | undefined;
 	const loaded = () => {
-		promise ??= input.load();
+		// A failed load is not cached: the next call retries instead of replaying the same rejection forever.
+		promise ??= input.load().catch((error: unknown) => {
+			promise = undefined;
+			throw error;
+		});
 		return promise;
 	};
 	return {
 		name: input.name,
-		isSubscription: input.isSubscription,
-		loginLabel: input.loginLabel,
+		...(input.isSubscription === undefined ? {} : { isSubscription: input.isSubscription }),
+		...(input.loginLabel === undefined ? {} : { loginLabel: input.loginLabel }),
 		login: async (interaction, options) => (await loaded()).login(interaction, options),
 		refresh: async (credential, signal) => (await loaded()).refresh(credential, signal),
 		toAuth: async (credential) => (await loaded()).toAuth(credential),

@@ -13,19 +13,25 @@
  * - desiste (com aviso) depois de 3 paradas sem progresso ou 30 bloqueios.
  * Bloquear = `agent_before_settle` acrescenta uma mensagem `plan-gate` e pede continuação. Cada decisão grava uma
  * entrada `custom` `plan-gate` (estado, contadores, assinatura), que também é o log. `NYCODE_PLAN_GATE=0` (ou `plan.gate: false`) desliga.
- * Falha aberta: qualquer exceção libera. Testes: test/harness/extensions/plan-gate/index.test.ts.
+ * Falha aberta: qualquer exceção libera. Testes: test/extensions/plan-gate/index.test.ts.
  */
 
 import type { Component } from "@nycode/tui";
 import type { ExtensionAPI, MessageRenderOptions, SessionBoundaryDraft } from "../../core/extensions/types.ts";
-import { resolveNycodeSettings } from "../../core/settings-nycode.ts";
+import { resolveNycodeSettings } from "../../core/settings/settings-nycode.ts";
 import { hasSubstitution, splitSegments } from "../_shared/shell/shell-split.ts";
 import { sanitizarTextoPlano } from "../_shared/ui/a11y.ts";
 import { isCheckCommand } from "../completion-gate/index.ts";
-import { isSafeCommand } from "../plan-mode/utils.ts";
-import { estadoBg } from "../ui-visual/icons.ts";
+import { isSafeCommand } from "../plan-mode/policy/bash-allowlist.ts";
+import { estadoBg } from "../transcript-rendering/icons.ts";
 
-type Entry = Record<string, any>;
+type Entry = Record<string, unknown>;
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+	return typeof value === "object" && value !== null && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: undefined;
+}
 export interface GateRecord {
 	state: "blocked" | "allowed" | "completed" | "cancelled" | "gave_up";
 	why: string;
@@ -91,27 +97,44 @@ export function isMutatingBashCommand(command: string): boolean {
 	return false;
 }
 
-const role = (e: Entry): string | undefined => (e.type === "message" ? e.message?.role : undefined);
-const blocks = (e: Entry): Entry[] => (Array.isArray(e.message?.content) ? e.message.content : []);
+const messageOf = (e: Entry): Record<string, unknown> | undefined =>
+	e.type === "message" ? asRecord(e.message) : undefined;
+const role = (e: Entry): string | undefined => {
+	const r = messageOf(e)?.role;
+	return typeof r === "string" ? r : undefined;
+};
+const blocks = (e: Entry): Entry[] => {
+	const content = messageOf(e)?.content;
+	if (!Array.isArray(content)) return [];
+	return content.flatMap((item) => {
+		const rec = asRecord(item);
+		return rec ? [rec] : [];
+	});
+};
 const textOf = (e: Entry): string =>
 	typeof e.content === "string"
 		? e.content
 		: blocks(e)
-				.filter((b) => b?.type === "text")
+				.filter((b) => b.type === "text")
 				.map((b) => String(b.text ?? ""))
 				.join("\n");
 
-function callsReviewer(args: any): boolean {
-	if (!args || typeof args !== "object") return false;
-	if (args.agent === "plan-reviewer") return true;
-	const many = [...(Array.isArray(args.tasks) ? args.tasks : []), ...(Array.isArray(args.chain) ? args.chain : [])];
-	return many.some((t: any) => t?.agent === "plan-reviewer");
+function callsReviewer(args: unknown): boolean {
+	const rec = asRecord(args);
+	if (!rec) return false;
+	if (rec.agent === "plan-reviewer") return true;
+	const many = [...(Array.isArray(rec.tasks) ? rec.tasks : []), ...(Array.isArray(rec.chain) ? rec.chain : [])];
+	return many.some((t) => asRecord(t)?.agent === "plan-reviewer");
 }
 
 function gapsOf(before: string): string {
 	const lines = before.trimEnd().split("\n");
 	let start = lines.length;
-	while (start > 0 && /^\s*[-*]\s/.test(lines[start - 1])) start--;
+	while (start > 0) {
+		const prevLine = lines[start - 1];
+		if (prevLine === undefined || !/^\s*[-*]\s/.test(prevLine)) break;
+		start--;
+	}
 	const text = start < lines.length ? lines.slice(start).join(" ") : before;
 	return sanitizarTextoPlano(text).replace(/\s+/g, " ").trim().slice(0, GAPS_LIMIT);
 }
@@ -125,7 +148,8 @@ export function decidePlanGate(entries: Entry[], enabled = true, options?: PlanG
 	const bashCheck = options?.bashCheck ?? process.env.NYCODE_PLAN_GATE_BASH_CHECK !== "0";
 	let approved = -1;
 	for (let i = entries.length - 1; i >= 0; i--) {
-		if (entries[i].type === "custom_message" && entries[i].customType === "plan-mode-execute") {
+		const entry = entries[i];
+		if (entry && entry.type === "custom_message" && entry.customType === "plan-mode-execute") {
 			approved = i;
 			break;
 		}
@@ -142,40 +166,52 @@ export function decidePlanGate(entries: Entry[], enabled = true, options?: PlanG
 	const reviewerCalls = new Map<string, number>();
 	for (let i = approved + 1; i < entries.length; i++) {
 		const e = entries[i];
+		if (!e) continue;
 		if (e.type === "custom" && e.customType === "plan-gate") lastRecord = e.data as GateRecord;
-		if (e.type === "custom" && e.customType === "plan-mode") planMode = e.data?.enabled === true;
-		if (role(e)) lastAborted = role(e) === "assistant" && e.message?.stopReason === "aborted";
-		if (role(e) === "assistant") {
+		if (e.type === "custom" && e.customType === "plan-mode") planMode = asRecord(e.data)?.enabled === true;
+		const msg = messageOf(e);
+		const r = role(e);
+		if (r) lastAborted = r === "assistant" && msg?.stopReason === "aborted";
+		if (r === "assistant") {
 			const text = textOf(e);
 			if (text.trim()) lastAssistant = text;
 			for (const b of blocks(e)) {
-				if (b?.type !== "toolCall") continue;
+				if (b.type !== "toolCall") continue;
 				progress++;
-				if (b.name === "edit" || b.name === "write") lastEdit = i;
-				else if (bashCheck && b.name === "bash" && isMutatingBashCommand(String(b.arguments?.command ?? "")))
+				const args = asRecord(b.arguments);
+				if (b.name === "edit" || b.name === "write" || b.name === "apply_patch" || b.name === "notebook_edit") {
 					lastEdit = i;
-				if (b.name === "subagent" && callsReviewer(b.arguments)) reviewerCalls.set(String(b.id), i);
+				} else if (bashCheck && b.name === "bash" && isMutatingBashCommand(String(args?.command ?? ""))) {
+					lastEdit = i;
+				}
+				if (b.name === "subagent" && callsReviewer(b.arguments) && typeof b.id === "string" && b.id.length > 0) {
+					reviewerCalls.set(b.id, i);
+				}
 			}
 		}
+		const toolCallId = msg?.toolCallId;
 		if (
-			role(e) === "toolResult" &&
-			e.message?.toolName === "subagent" &&
-			reviewerCalls.has(String(e.message?.toolCallId))
+			r === "toolResult" &&
+			msg?.toolName === "subagent" &&
+			typeof toolCallId === "string" &&
+			reviewerCalls.has(toolCallId)
 		) {
 			const text = textOf(e);
 			const matches = [...text.matchAll(VERDICT)];
 			const last = matches.at(-1);
-			review = last
-				? {
-						at: reviewerCalls.get(String(e.message.toolCallId)) ?? i,
-						verdict: last[1].toLowerCase(),
-						gaps: gapsOf(text.slice(0, last.index)),
-					}
-				: {
-						at: reviewerCalls.get(String(e.message.toolCallId)) ?? i,
-						verdict: "incomplete",
-						gaps: "reviewer returned no PLAN_REVIEW line",
-					};
+			const verdict = last?.[1];
+			review =
+				last && verdict !== undefined
+					? {
+							at: reviewerCalls.get(toolCallId) ?? i,
+							verdict: verdict.toLowerCase(),
+							gaps: gapsOf(text.slice(0, last.index)),
+						}
+					: {
+							at: reviewerCalls.get(toolCallId) ?? i,
+							verdict: "incomplete",
+							gaps: "reviewer returned no PLAN_REVIEW line",
+						};
 		}
 	}
 	if (lastRecord && ["completed", "cancelled", "gave_up"].includes(lastRecord.state)) return { action: "none" };
@@ -231,10 +267,13 @@ export function decidePlanGate(entries: Entry[], enabled = true, options?: PlanG
 	if (why === "review_incomplete" && review?.gaps) head += ` Gaps: ${review.gaps}`;
 	// D5: o rastreador só lê a tag [DONE:n]; lembrar os passos abertos no bloqueio que já ia acontecer (zero turno extra).
 	// Com D1 o plan-mode só grava quando muda: a última entrada pode vir antes da aprovação, então o ramo todo é lido.
-	const tracker = entries.findLast((e) => e.type === "custom" && e.customType === "plan-mode")?.data?.todos;
-	const open = (Array.isArray(tracker) ? tracker : [])
-		.filter((t: any) => t && t.completed !== true && Number.isFinite(t.step))
-		.map((t: any) => t.step);
+	const planModeEntry = entries.findLast((e) => e.type === "custom" && e.customType === "plan-mode");
+	const tracker = asRecord(planModeEntry?.data)?.todos;
+	const open = (Array.isArray(tracker) ? tracker : []).flatMap((item) => {
+		const rec = asRecord(item);
+		if (!rec || rec.completed === true || typeof rec.step !== "number" || !Number.isFinite(rec.step)) return [];
+		return [rec.step];
+	});
 	if (open.length > 0)
 		head += ` Open plan steps: ${open.join(", ")}; write [DONE:n] in your final reply (the message without a tool call) for each one already finished.`;
 	return {
@@ -313,7 +352,10 @@ export function gateComponent(
 			}
 			const key = String(options?.keyText?.("app.tools.expand") ?? "ctrl+o");
 			const ts = Number(message?.timestamp); // ausente ou 0: sem hora
-			const hora = ts > 0 ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+			const hora =
+				Number.isFinite(ts) && ts > 0
+					? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+					: "";
 			const tail = ` · ${n > 1 ? `${n}ª vez · ` : ""}${key} abre`;
 			const line = (head + tail).slice(0, iw);
 			// Hora sozinha no canto direito, separada do atalho; sem espaço, some.
@@ -339,9 +381,9 @@ export default function planGateExtension(nycode: ExtensionAPI) {
 	nycode.on("agent_before_settle", (event, ctx) => {
 		try {
 			const enabled = resolveNycodeSettings(nycode.getSettings(), process.env).plan.gate;
-			const decision = decidePlanGate(ctx.sessionManager.getBranch() as Entry[], enabled);
+			const branch = ctx.sessionManager.getBranch().map((entry): Entry => ({ ...entry }));
+			const decision = decidePlanGate(branch, enabled);
 			if (decision.action === "none" || !decision.record) return;
-			const branch = ctx.sessionManager.getBranch() as Entry[];
 			const prev = branch.findLast((e) => e.type === "custom" && e.customType === "plan-gate")?.data as
 				| GateRecord
 				| undefined;

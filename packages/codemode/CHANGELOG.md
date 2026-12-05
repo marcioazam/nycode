@@ -9,6 +9,13 @@
 ### Changed
 
 - Applied bounded `DEFAULT_TIMEOUT_MS` and `MAX_OUTPUT_TOKENS` defaults to codemode executions
+- `memoryLimitBytes` that QuickJS would read as no limit or as another one (`0`, `NaN`, a fraction below 1, a negative number, `Infinity`, or above 4294967295) now throws when the sandbox is created, instead of running the script without the memory limit (or with a wrapped-around one)
+- `timeoutMs` (sandbox option, `execute()` and `start()`) that is neither `Infinity` nor a delay a timer can honor (`NaN`, `-Infinity`, above `MAX_TIMEOUT_MS`) now throws or rejects, instead of never ending the execution or ending it after 1 ms
+
+### Fixed
+
+- `serveCodemodeRemote` no longer lets a request lift the remote's VM memory limit with a `memoryLimitBytes` of `0`, a fraction below 1, `NaN`, a negative number or a number past 32 bits (it applies its own limit instead)
+- `resolveSchemaRef` and `schemaToType` follow own properties of the schema only (`#/__proto__` no longer reaches `Object.prototype`), render a schema nested past 64 levels as `unknown` instead of overflowing the stack, and indent a multi-line `[key: string]` signature like a multi-line property
 
 ## [2.0.3] - 2026-11-26
 

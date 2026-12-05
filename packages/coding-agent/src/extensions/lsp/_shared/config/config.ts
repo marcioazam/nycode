@@ -3,7 +3,7 @@ import path from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir } from "../../../../config.ts";
 import type { ExtensionContext } from "../../../../core/extensions/types.ts";
 import { findUp } from "../paths.ts";
-import type { ConfigLayer, LoadedConfig, LspConfigFile, LspServerConfig, MatchableConfig } from "../types.ts";
+import type { ConfigLayer, LoadedConfig, LspServerConfig, MatchableConfig } from "../types.ts";
 import { askProjectConfigTrust, isHashTrusted, sha256 } from "./trust.ts";
 
 function asObject(value: unknown): Record<string, unknown> | undefined {
@@ -20,6 +20,7 @@ function cleanStringRecord(value: unknown): Record<string, string> | undefined {
 	if (!object) return undefined;
 	const out: Record<string, string> = {};
 	for (const [key, recordValue] of Object.entries(object)) {
+		if (key === "__proto__") continue;
 		if (typeof recordValue === "string") out[key] = recordValue;
 	}
 	return out;
@@ -33,24 +34,25 @@ function cleanBoolean(value: unknown): boolean | undefined {
 	return typeof value === "boolean" ? value : undefined;
 }
 
-function cleanMatchable<T extends MatchableConfig>(
-	object: Record<string, unknown>,
-	extra: Omit<T, keyof MatchableConfig>,
-): T | undefined {
+function cleanMatchableFields(object: Record<string, unknown>): MatchableConfig | undefined {
 	if (typeof object.id !== "string" || object.id.trim() === "") return undefined;
+	const enabled = cleanBoolean(object.enabled);
+	const include = cleanStringArray(object.include);
+	const exclude = cleanStringArray(object.exclude);
+	const rootMarkers = cleanStringArray(object.rootMarkers);
+	const maxFileSizeBytes = cleanNumber(object.maxFileSizeBytes);
 	return {
 		id: object.id,
-		enabled: cleanBoolean(object.enabled),
-		include: cleanStringArray(object.include),
-		exclude: cleanStringArray(object.exclude),
-		rootMarkers: cleanStringArray(object.rootMarkers),
-		maxFileSizeBytes: cleanNumber(object.maxFileSizeBytes),
-		...extra,
-	} as T;
+		...(enabled !== undefined ? { enabled } : {}),
+		...(include !== undefined ? { include } : {}),
+		...(exclude !== undefined ? { exclude } : {}),
+		...(rootMarkers !== undefined ? { rootMarkers } : {}),
+		...(maxFileSizeBytes !== undefined ? { maxFileSizeBytes } : {}),
+	};
 }
 
 function parseLspItems(parsed: unknown): LspServerConfig[] {
-	const root = asObject(parsed) as LspConfigFile | undefined;
+	const root = asObject(parsed);
 	const servers = Array.isArray(root?.servers) ? root.servers : [];
 	const out: LspServerConfig[] = [];
 
@@ -60,19 +62,28 @@ function parseLspItems(parsed: unknown): LspServerConfig[] {
 		const bin = typeof object.bin === "string" ? object.bin : "";
 		if (object.enabled !== false && bin.trim() === "") continue;
 
-		const cleaned = cleanMatchable<LspServerConfig>(object, {
+		const base = cleanMatchableFields(object);
+		if (!base) continue;
+		const args = cleanStringArray(object.args);
+		const cwd = typeof object.cwd === "string" ? object.cwd : undefined;
+		const env = cleanStringRecord(object.env);
+		const config = typeof object.config === "string" ? object.config : undefined;
+		const languageIdByExtension = cleanStringRecord(object.languageIdByExtension);
+		const startupTimeoutMs = cleanNumber(object.startupTimeoutMs);
+		const diagnosticsWaitMs = cleanNumber(object.diagnosticsWaitMs);
+		out.push({
+			...base,
 			bin,
-			args: cleanStringArray(object.args),
-			cwd: typeof object.cwd === "string" ? object.cwd : undefined,
-			env: cleanStringRecord(object.env),
-			config: typeof object.config === "string" ? object.config : undefined,
-			languageIdByExtension: cleanStringRecord(object.languageIdByExtension),
-			startupTimeoutMs: cleanNumber(object.startupTimeoutMs),
-			diagnosticsWaitMs: cleanNumber(object.diagnosticsWaitMs),
-			initializationOptions: object.initializationOptions,
-			settings: object.settings,
+			...(args !== undefined ? { args } : {}),
+			...(cwd !== undefined ? { cwd } : {}),
+			...(env !== undefined ? { env } : {}),
+			...(config !== undefined ? { config } : {}),
+			...(languageIdByExtension !== undefined ? { languageIdByExtension } : {}),
+			...(startupTimeoutMs !== undefined ? { startupTimeoutMs } : {}),
+			...(diagnosticsWaitMs !== undefined ? { diagnosticsWaitMs } : {}),
+			...(object.initializationOptions !== undefined ? { initializationOptions: object.initializationOptions } : {}),
+			...(object.settings !== undefined ? { settings: object.settings } : {}),
 		});
-		if (cleaned) out.push(cleaned);
 	}
 
 	return out;
@@ -87,7 +98,7 @@ async function readJsonLayer<TItem extends MatchableConfig>(options: {
 	try {
 		raw = await fs.readFile(options.filePath, "utf8");
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return undefined;
 		throw error;
 	}
 
@@ -129,7 +140,7 @@ export async function loadLspConfig(ctx: ExtensionContext): Promise<LoadedConfig
 		const globalLayer = await readJsonLayer({ scope: "global", filePath: globalPath, parseItems: parseLspItems });
 		if (globalLayer) layers.push(globalLayer);
 	} catch (error) {
-		warnings.push(`Failed to load global lsp config: ${(error as Error).message}`);
+		warnings.push(`Failed to load global lsp config: ${error instanceof Error ? error.message : String(error)}`);
 	}
 
 	const projectPath = findUp(ctx.cwd, path.join(CONFIG_DIR_NAME, "lsp.json"));
@@ -152,7 +163,7 @@ export async function loadLspConfig(ctx: ExtensionContext): Promise<LoadedConfig
 				else warnings.push(`${projectLayer.path}: ${decision.reason ?? "project-local config rejected"}`);
 			}
 		} catch (error) {
-			warnings.push(`Failed to load project lsp config: ${(error as Error).message}`);
+			warnings.push(`Failed to load project lsp config: ${error instanceof Error ? error.message : String(error)}`);
 		}
 	}
 

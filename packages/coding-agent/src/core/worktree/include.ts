@@ -66,11 +66,10 @@ export function copyWorktreeIncludes(opts: CopyWorktreeIncludesOptions): Worktre
 	}
 
 	const includePath = opts.includeFile ?? path.join(opts.repoRoot, ".worktreeinclude");
-	if (!fs.existsSync(includePath)) {
+	const includeStat = fs.lstatSync(includePath, { throwIfNoEntry: false });
+	if (!includeStat) {
 		return { copied: [], rejected: [] };
 	}
-
-	const includeStat = fs.lstatSync(includePath);
 	if (includeStat.isSymbolicLink() || !includeStat.isFile()) {
 		return {
 			copied: [],
@@ -149,7 +148,13 @@ export function copyWorktreeIncludes(opts: CopyWorktreeIncludesOptions): Worktre
 			}
 			const destDir = path.dirname(destPath);
 			fs.mkdirSync(destDir, { recursive: true });
-			if (fs.existsSync(destPath)) continue;
+			const existingDest = fs.lstatSync(destPath, { throwIfNoEntry: false });
+			if (existingDest) {
+				if (existingDest.isSymbolicLink()) {
+					rejected.push({ path: posixRel, reason: "destination is a symlink" });
+				}
+				continue;
+			}
 			fs.copyFileSync(fileReal, destPath);
 			fs.chmodSync(destPath, st.mode & 0o777);
 			copied.push(posixRel);

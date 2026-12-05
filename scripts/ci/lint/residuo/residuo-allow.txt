@@ -18,19 +18,19 @@ apps/p3/docs/archive/* | * | upstream | archived design material, not maintained
 
 # session fixtures recorded from the upstream agent: the text is the data under test.
 packages/coding-agent/test/fixtures/*.jsonl | * | upstream | recorded sessions of the upstream agent
-packages/coding-agent/test/harness/hooks/fixtures/* | * | upstream | hook payloads captured from the origin harness
+packages/coding-agent/test/extensions/claude-hooks/fixtures/* | * | upstream | hook payloads captured from the origin harness
 
 # links to issues and pull requests of the upstream repositories: stable targets, not the brand.
 packages/* | (earendil-works|badlogic)/pi(-mono)?(/(issues|pull|discussions)/\d+|#\d+) | upstream | upstream issue and PR links cited by regression tests and docs
 
 # the migration from the pre-migration harness: its tests carry the origin names on purpose (the code itself is exempt in residuo.py).
-packages/coding-agent/test/extensions-discovery.test.ts | @mariozechner/pi-coding-agent | compat | proves the legacy module name is not resolved
-packages/coding-agent/test/suite/regressions/11156-nycode-ai-models-virtual-module.test.ts | @mariozechner | compat | proves the legacy scope is gone
-packages/coding-agent/test/harness/extensions/headless-lean/index.test.ts | # Working contract \(pi\) | compat | the headless-lean extension still accepts the origin contract title
+packages/coding-agent/test/core/extensions/discovery.test.ts | @mariozechner/pi-coding-agent | compat | proves the legacy module name is not resolved
+packages/coding-agent/test/suite/regressions/extensions/loading/11156-nycode-ai-models-virtual-module.test.ts | @mariozechner | compat | proves the legacy scope is gone
+packages/coding-agent/test/extensions/headless-lean/index.test.ts | # Working contract \(pi\) | compat | the headless-lean extension still accepts the origin contract title
 packages/coding-agent/src/extensions/headless-lean/index.ts | \(pi\)|\(\?:pi|nycode\) | compat | the headless-lean extension still accepts the origin contract title
-packages/coding-agent/test/harness/core/resources/builtin-instructions.test.ts | \(pi\) | compat | same title, tested
-packages/coding-agent/src/utils/changelog.ts | earendil-works\)\\/pi-mono | upstream | legacy repository the changelog links are normalized from
-scripts/release-notes.mjs | earendil-works\)\\/pi-mono | upstream | legacy repository the release-note links are normalized from
+packages/coding-agent/test/core/prompts/builtin-instructions.test.ts | \(pi\) | compat | same title, tested
+packages/coding-agent/src/self-update/changelog.ts | earendil-works\)\\/pi-mono | upstream | legacy repository the changelog links are normalized from
+scripts/release/release-notes.mjs | earendil-works\)\\/pi-mono | upstream | legacy repository the release-note links are normalized from
 
 # references to the records the migration keeps.
 packages/coding-agent/* | (claude-home/)?docs/pi-[\w.-]+\.md | migracao | pointers to records written about the origin harness
@@ -44,7 +44,7 @@ apps/p4/test/release/release.test.ts | includes\("pi-images"\) | terceiros | dir
 tsconfig.json | @earendil-works/pi-agent-old[\w/*]* | terceiros | path alias of the old agent kept for the p2 build
 package-lock.json | @earendil-works/[\w./*-]+ | terceiros | lock entries of the Elanor packages
 package-lock.json | @oh-my-pi/[\w./-]+ | terceiros | lock entries of the package compared in the schema benchmark
-packages/tui/test/tui-alt-screen.test.ts | earendil-works/pi-tui | terceiros | sample text for URL wrapping
+packages/tui/test/alt-screen/tui-alt-screen/tui-alt-screen-selection.test.ts | earendil-works/pi-tui | terceiros | sample text for URL wrapping
 packages/* | @oh-my-pi/[\w.-]+ | terceiros | package of another project, compared in the schema benchmark
 packages/schema/test/bench/cases.ts | earendil[- ]works | terceiros | sample owner of a GitHub repository in a schema case
 packages/* | (radius|pkg)\.earendil\.com | terceiros | hosts of services Earendil operates
@@ -65,24 +65,28 @@ packages/coding-agent/examples/* | pi-doom|PI MASCOT | terceiros | names of exam
 apps/* | \bPI\b | falso-positivo | Math.PI, fixtures, diagram nodes and constants named PI
 packages/* | Math\.PI | falso-positivo | the constant
 packages/* | (npm:|/)?pi-(tools|formatter|markdown-preview|interactive-subagents|observational-memory|demo-extension|mcp-adapter|tools-filter) | terceiros | names of third-party extension packages used as fixtures and examples
-scripts/sync-versions.test.mjs | @mariozechner/pi-ai | compat | fixture of a manifest that still holds the legacy name
-scripts/coding-agent-smoke.test.mjs | @earendil-works\\/undeclared | terceiros | scope of an undeclared package used as a fixture
-scripts/check-runtime-deps.test.mjs | @earendil-works\\/pi-server | terceiros | scope of an undeclared package used as a fixture
+scripts/release/sync-versions.test.mjs | @mariozechner/pi-ai | compat | fixture of a manifest that still holds the legacy name
+scripts/package-install/coding-agent-smoke.test.mjs | @earendil-works\\/undeclared | terceiros | scope of an undeclared package used as a fixture
+scripts/dependencies/check-runtime-deps.test.mjs | @earendil-works\\/pi-server | terceiros | scope of an undeclared package used as a fixture
 packages/coding-agent/docs/extensions.md | @mariozechner/\*`, `@earendil-works/nycode-\* | compat | states that the legacy module names are no longer resolved
-packages/coding-agent/test/extensions-discovery.test.ts | @mariozechner/\* | compat | proves the legacy module name is not resolved
+packages/coding-agent/test/core/extensions/discovery.test.ts | @mariozechner/\* | compat | proves the legacy module name is not resolved
 apps/p2/docs/plugin-loading.md | `@earendil-works/` | terceiros | scope of the p2 packages
 packages/coding-agent/* | (?<![\w.])\.pi(?![\w-]) | compat | the legacy `.pi` directory: tests assert it is ignored (D-33) and comments name it
 docs/audits/dsh-vs-nycode/* | llm-pi-ai|external_packages/pi-(ai|coding-agent)\.ts|pi-ai-provider-e2e\.yml|@earendil-works__pi-ai|earendil-announcement\.ts | terceiros | literal file and package paths from deepseek-harness and Nycode inventory tables
 docs/audits/dsh-vs-nycode/* | bench/arms/pi-vanilla | produto-externo | literal path of the benchmark arm in the Nycode reverse inventory
-packages/tui/src/latex.ts | \b[Pp]i: "[πΠ]" | falso-positivo | LaTeX Greek letter pi symbol mapping
-packages/tui/test/latex.test.ts | \\+[Pp]i\b | falso-positivo | LaTeX Greek letter pi test cases
-packages/tui/test/markdown.test.ts | \\pi\b | falso-positivo | LaTeX Greek letter pi test cases
+packages/tui/src/markdown/latex/symbol-tables.ts | \b[Pp]i: "[πΠ]" | falso-positivo | LaTeX Greek letter pi symbol mapping
+packages/tui/test/markdown/latex.test.ts | \\+[Pp]i\b | falso-positivo | LaTeX Greek letter pi test cases
+packages/tui/test/markdown/markdown-latex.test.ts | \\pi\b | falso-positivo | LaTeX Greek letter pi test cases
 apps/p2/src/web/elanor.css | \bpi\.css\b | terceiros | stylesheet shipped by @earendil-works/design-tokens
 docs/audits/plano-remediacao-2026-11-27.md | * | migracao | remediation audit record documenting fork-rename leftovers and upstream items
 docs/audits/kimicode-vs-nycode/* | @earendil-works/pi-tui|@mariozechner/clipboard|pi-tui|earendil-announcement | terceiros | Kimi Code package and dependency names cited by path (packages/pi-tui, @mariozechner/clipboard) and the Nycode file earendil-announcement.ts
 docs/audits/pi-extensoes-vs-nycode-r2/* | * | terceiros | comparative audit round 2 of third-party pi packages and extensions against Nycode
 docs/audits/engenharia-harness-pesquisa/fontes* | \bPi\b|oh-my-pi | terceiros | the deep-search reports kept verbatim (fontes/) and the citation table (fontes-web.md) name the external agents the cited studies measure
 docs/audits/engenharia-harness-pesquisa/medicao.md | pi-vanilla|agent/pi\.txt | produto-externo | literal names of the stored benchmark arm and of the Harbor trace file the measurement read
+docs/audits/epic-revisao-codebase-2026-12-01/* | * | migracao | record of the 2026-12 codebase review: rename maps, lane reports and ripples quote the upstream names and paths they deal with
+docs/research/2026-12-02-gaps-claude-code-pi-vanilla.md | * | produto-externo | research that compares Nycode with the pi and Claude Code reference arms names both products throughout
+docs/research/2026-12-02-observabilidade-sota.md | \bpi\b|pi-observabilidade | produto-externo | observability research cites the upstream agent's session format and docs as a source
+knip.json | @earendil-works/elanor-fonts | terceiros | npm name of a third-party font package imported from CSS
 packages/* | linear\.app/earendil/issue/ERNDL-\d+ | upstream | issue links of the upstream team's Linear workspace cited by docs and decisions
 apps/* | linear\.app/earendil/issue/ERNDL-\d+ | upstream | issue links of the upstream team's Linear workspace cited by docs and decisions
 apps/* | @earendil-works(?!/pi-) | terceiros | npm scope of the apps' own packages as a path segment, in comments and in regexes
@@ -101,3 +105,6 @@ docs/audits/pente-fino-2026-11-26.md | * | migracao | pente-fino codebase audit 
 docs/ADR.md | zacbemis/pi-antigravity-acp-provider | terceiros | upstream MIT repository the antigravity-acp provider was ported from
 packages/coding-agent/src/extensions/antigravity-acp/* | * | terceiros | MIT port of zacbemis/pi-antigravity-acp-provider keeping persisted markers and upstream provenance
 packages/coding-agent/test/antigravity-acp/* | * | terceiros | tests for the MIT port of zacbemis/pi-antigravity-acp-provider
+
+# third-party npm dependency names cited as themselves.
+docs/ADR.md | @earendil-works/gondolin | terceiros | ADR-0036 cites the npm package it declares as a dependency, owned and named by a third party

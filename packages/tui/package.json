@@ -10,7 +10,7 @@
 		"build:native:darwin": "native/darwin/build.sh",
 		"build:native:linux": "native/linux/build.sh",
 		"build:native:win32": "node native/win32/build.mjs",
-		"test": "NYCODE_TUI_STRICT=1 node --test --test-reporter=dot --test-reporter-destination=stdout test/*.test.ts",
+		"test": "NYCODE_TUI_STRICT=1 node --test --test-reporter=dot --test-reporter-destination=stdout \"test/**/*.test.ts\"",
 		"prepublishOnly": "npm run clean && npm run build"
 	},
 	"files": [
@@ -58,6 +58,7 @@
 	},
 	"devDependencies": {
 		"@xterm/headless": "5.5.0",
-		"chalk": "6.0.1"
+		"chalk": "6.0.1",
+		"fast-check": "4.11.0"
 	}
 }

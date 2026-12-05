@@ -15,7 +15,7 @@ interface AuditEvalSpec {
 const EVALS_DIR = resolve(import.meta.dirname, "../evals");
 
 // Only the Round 2 suite lives on this branch: the Round 1 paired suites are not part of this tree.
-const PI_AUDIT_EVAL_SPECS: readonly AuditEvalSpec[] = [
+const AUDIT_EVAL_SPECS: readonly AuditEvalSpec[] = [
 	{
 		achado: 26,
 		file: "compaction-algorithmic-fallback.eval.ts",
@@ -25,6 +25,7 @@ const PI_AUDIT_EVAL_SPECS: readonly AuditEvalSpec[] = [
 			"charsPerToken",
 			"algorithmic-fallback",
 			"algorithmicFallback",
+			"maxContextTokens",
 			"ERR_TAX_ROUNDING_499",
 		],
 		expectedTools: ["read", "edit", "grep"],
@@ -39,15 +40,13 @@ const EMOJI_RE = /\p{Extended_Pictographic}/u;
 
 describe("Extension audit Class B paired eval suites (Round 2 Achado 06)", () => {
 	it("covers the Round 2 Class B Achado without gaps or duplicates", () => {
-		expect(PI_AUDIT_EVAL_SPECS).toHaveLength(1);
-		expect(PI_AUDIT_EVAL_SPECS.map((spec) => spec.achado)).toEqual([26]);
-		const uniqueFiles = new Set(PI_AUDIT_EVAL_SPECS.map((spec) => spec.file));
+		expect(AUDIT_EVAL_SPECS).toHaveLength(1);
+		expect(AUDIT_EVAL_SPECS.map((spec) => spec.achado)).toEqual([26]);
+		const uniqueFiles = new Set(AUDIT_EVAL_SPECS.map((spec) => spec.file));
 		expect(uniqueFiles.size).toBe(1);
 	});
 
-	it.each(
-		PI_AUDIT_EVAL_SPECS,
-	)("Achado $achado ($file) exists and follows describeEval + harness contracts", (spec) => {
+	it.each(AUDIT_EVAL_SPECS)("Achado $achado ($file) exists and follows describeEval + harness contracts", (spec) => {
 		const filePath = resolve(EVALS_DIR, spec.file);
 		expect(existsSync(filePath)).toBe(true);
 
@@ -80,7 +79,7 @@ describe("Extension audit Class B paired eval suites (Round 2 Achado 06)", () =>
 	});
 
 	it.each(
-		PI_AUDIT_EVAL_SPECS,
+		AUDIT_EVAL_SPECS,
 	)("Achado $achado ($suitePrefix) builds valid paired baseline/candidate harnesses offline", (spec) => {
 		const baselineHarness = createNycodeCodingAgentHarness({
 			name: `${spec.suitePrefix}-baseline`,

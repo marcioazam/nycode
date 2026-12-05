@@ -66,6 +66,17 @@ class EnvError(Exception):
     """The environment cannot run the check (exit 2); the message is the reason."""
 
 
+def arm_script(name: str) -> Path:
+    """The script of the arm ``name`` in ARMS_DIR; EnvError for a name that is not a plain file name of one."""
+    # `--arm ../x` or `--arm /bin/sh` would otherwise run any file as the arm (and name a stage outside the root).
+    if name in ("", ".", "..") or Path(name).name != name:
+        raise EnvError(f"nome de braço inválido: {name!r}")
+    script = ARMS_DIR / name
+    if not script.is_file():
+        raise EnvError(f"braço inexistente: {name}")
+    return script
+
+
 def clean_env(environ: Mapping[str, str], stage: Path, arm: str = "") -> dict[str, str]:
     """Environment of the arm: the caller's minus harness session variables, so a run started inside a
     pi or Nycode session (or a subagent) sees the same harness as one started from a plain shell. The arm's
@@ -78,9 +89,13 @@ def clean_env(environ: Mapping[str, str], stage: Path, arm: str = "") -> dict[st
 def given_stage(environ: Mapping[str, str]) -> Path | None:
     """The caller's own stage (``BENCH_STAGE``) or None; a shared ``bench-*`` stage is refused."""
     given = environ.get("BENCH_STAGE")
-    if given and Path(given).name.startswith("bench-"):
+    if not given:
+        return None
+    # Resolved first: a symlink or `..` that leads to a shared `bench-*` stage is that stage.
+    stage = Path(given).resolve()
+    if stage.name.startswith("bench-"):
         raise EnvError("BENCH_STAGE aponta para um stage compartilhado do bench")
-    return Path(given).resolve() if given else None
+    return stage
 
 
 def run_arm(
@@ -378,7 +393,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         given = given_stage(os.environ)
         with tempfile.TemporaryDirectory(prefix="contract-") as tmp:
             cases, inventory = collect(
-                ARMS_DIR / args.arm, given or Path(tmp) / "stage", Path(tmp), groups
+                arm_script(args.arm), given or Path(tmp) / "stage", Path(tmp), groups
             )
     except EnvError as exc:
         print(f"ambiente indisponível: {exc}", file=sys.stderr)

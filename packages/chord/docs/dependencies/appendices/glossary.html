@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glossary · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="what-changes.html">&larr; What Changes</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="the-working-document.html">The Working Document &rarr;</a></nav>
+<section class="chapter appendix" id="glossary"><header class="opener"><div class="numeral">B</div><h2>Glossary</h2></header>
+<p><strong>Attempt:</strong> one try at activating an object: its factory, requests, natives; its own id since the model. <strong>Bound:</strong> a
+request pointing at an object here or a hold over a path. <strong>Dependency:</strong> a request an attempt needs live before it
+may go live (<code>self.get</code>, <code>self.registry</code>, a keyed pin). <strong>Dependency check:</strong> the moment all of an attempt&#39;s
+dependencies are live; after it the attempt runs its own steps. <strong>Edge generation:</strong> a number of a wait edge, incremented by its
+source whenever the request binds anew. <strong>First outcome:</strong> an object is live, failed by its own cause, or parked with no local
+blocker still in its first attempt. <strong>Holder:</strong> whoever made a request and alone ends it. <strong>Parked:</strong> an attempt
+waiting for a dependency, with no timer. <strong>Probe:</strong> the message that walks wait edges to find cycles: a <code>search</code>, then a <code>check</code> along the recorded path. <strong>Publication:</strong>
+a host making its facets&#39; declarations visible: <code>load</code>&#39;s setups, a reload&#39;s commit, an install&#39;s commit. <strong>Refused:</strong> a
+request without authority or with invalid params; never indexed. <strong>Request:</strong> what a reference stands for: type or
+registry, params, principal, version. <strong>Round:</strong> the number of one search, from a counter per attempt. <strong>Seen set:</strong> the newest round number an
+attempt has forwarded, per initiator (up to 256). <strong>Unbound:</strong> a request with no provider at the moment, with a reason (<code>unpublished</code>, <code>not_served</code>,
+<code>version</code>, <code>compose</code>, <code>installing</code>, no link). <strong>Waiting:</strong> the cause of a failure that is not the object&#39;s own, woken by
+an event. <strong>Wait edge:</strong> a parked attempt waiting for another attempt. <strong>Wake:</strong> an event that makes the resolver look
+at a request again.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="what-changes.html">&larr; What Changes</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="the-working-document.html">The Working Document &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

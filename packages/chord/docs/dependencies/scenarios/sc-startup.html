@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scenarios: Starting Up · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="morning.html">&larr; A Morning, Step by Step</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="sc-refs.html">Scenarios: References, Holds and Calls &rarr;</a></nav>
+<section class="chapter" id="sc-startup"><header class="opener"><div class="numeral">XIV</div><h2>Scenarios: Starting Up</h2><p class="lede">Twenty startups on p2&#39;s real hosts, under the model, with the barrier as (a) and as (b).</p></header>
+<p class="dropcap">These scenarios, from Astra, follow p2&#39;s real hosts: the server alone, workers started by a tab or by another worker,
+web tabs, the TUI, restarts in the middle. Each row says what the model does, with the barrier in both shapes where
+they differ, and what today&#39;s code does. The pattern across all of them: publication never waits for activation, so
+dependency traffic between hosts always moves; what differs between (a) and (b) is only when base code is told that
+the first pass is over, and neither shape promises every tool before the first turn.</p>
+<p>The Rule column cites sections of the working document, reproduced in appendix C.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Scenario</th>
+<th>Under the model</th>
+<th>Today</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>The server starts alone. Catalog, ModelConfig, LoginService and ForwardStore initialize before any session worker exists.</td>
+<td>Their local references are <code>loading</code> during initialization, then <code>live</code> or <code>failed</code> with an own cause. Under (a), <code>load</code> waits for these first outcomes; under (b), it returns after publication. Public admission still needs explicit security prerequisites; a completed first pass is not proof that every service works.</td>
+<td>p2 starts its HTTP listener but gates requests and upgrades behind plugin startup (<code>apps/p2/src/hosts/server.ts</code>). Current next waits for eager objects&#39; first live/failed outcomes (<code>host/host.ts:load</code>).</td>
+<td>§§1–3, 6</td>
+</tr>
+<tr>
+<td>2</td>
+<td>A tab&#39;s request reaches the server before its first facet publication. Catalog is declared by a later setup in that same load.</td>
+<td>The request stays <code>loading</code> behind the publication gate. The complete declaration batch places it; Catalog activation then produces <code>bound</code> and the reference becomes <code>live</code>. Neither (a) nor (b) delays that hold until unrelated eager objects finish.</td>
+<td>Current next&#39;s <code>Hold.start</code> waits for <code>pendingLoad</code>, which includes every eager object&#39;s first outcome (<code>remote/provider/hold.ts</code>). It waits longer than declaration safety requires.</td>
+<td>§§1, 4, 6</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Several server facets set up successfully, but the last setup throws. A tab is already waiting for Catalog.</td>
+<td>No partial declaration batch may activate objects. Load fails and the host closes; local held references become <code>ended</code>, while the tab sees a link drop and remains <code>loading</code>. A replacement server&#39;s successful publication can satisfy the tab&#39;s retained request.</td>
+<td>Current next closes the host on a throwing setup and activates no objects (<code>host/host.ts:load</code>). Setup failure rejects load directly.</td>
+<td>§§1, 6, 10</td>
+</tr>
+<tr>
+<td>4</td>
+<td>A session worker&#39;s Harness opens slowly. Its CodemodeRuntime startup object declares Harness and contributes tools only after its own sandbox opens.</td>
+<td>Harness and CodemodeRuntime start <code>loading</code>; CodemodeRuntime waits without a dependency timer. Harness becoming <code>live</code> wakes CodemodeRuntime, which opens its sandbox and becomes <code>live</code>. Under (a), this local chain finishes before load returns and resume; under (b), the application must await the same startup outcomes or risk a first turn without those tools.</td>
+<td>p2 resumes after Harness is ready, before <code>host.ready()</code> (<code>apps/p2/src/hosts/worker.ts</code>); CodemodeRuntime depends on Harness (<code>plugins/codemode/worker.ts</code>). Current next&#39;s load barrier waits for both first outcomes.</td>
+<td>§§3, 6, 11</td>
+</tr>
+<tr>
+<td>5</td>
+<td>A tab opens Chat for a stopped session. The server starts that session worker, whose Search Indexer needs server SearchFeed.</td>
+<td>Chat remains <code>loading</code> while the route starts the worker. The worker connects and publishes before its application barrier; SearchFeed can bind immediately on the already-published server. Indexer becomes <code>live</code> when its prerequisites are ready, and Chat receives <code>bound</code> once its own prerequisites are ready. Under (a), a still-remote startup blocker can already count as a parked first outcome; neither option guarantees that every remote-backed feature precedes resume.</td>
+<td>p2 connects IPC first but the parent admits it only after <code>control.ready()</code>; Harness resumes before the later <code>host.ready()</code> (<code>src/hosts/worker.ts</code>). Current next gates incoming holds on whole-host load (<code>remote/provider/hold.ts</code>).</td>
+<td>§§1, 3–4, 6</td>
+</tr>
+<tr>
+<td>6</td>
+<td>A running worker calls ConversationBroker on the server. The broker sends to another session whose worker is stopped.</td>
+<td>Only the second worker starts a new publication and first-pass sequence. Its PeerConversation reference is <code>loading</code> until that view binds; the first worker and broker remain <code>live</code>. Under (a), the new worker&#39;s scheduler waits for its first-pass report; under (b), its application must supply that admission rule. This call does not reopen the first worker&#39;s startup barrier.</td>
+<td>p2 gets PeerConversation inside the broker&#39;s call and starts its worker through the session route (<code>plugins/conversations/server.ts</code>, <code>src/runtime/server.ts</code>). The spawned worker uses p2&#39;s Harness-before-host-ready ordering.</td>
+<td>§§3, 6, 8</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Many tabs open the same stopped session while other tabs open several different sessions.</td>
+<td>Requests to one worker share route resolution and provider identities where their principals match. Each tab&#39;s reference starts <code>loading</code> and becomes <code>live</code> on its own binding. Both barrier options remain per host; a slow worker cannot hold back every other worker&#39;s first turn. The application shows per-session startup status, not one global ready flag.</td>
+<td>Current next shares resolution per route address (<code>host/routing/route.ts</code>). p2&#39;s SessionHosts also serializes starts per session (<code>apps/p2/src/runtime/server.ts</code>).</td>
+<td>§§1, 6</td>
+</tr>
+<tr>
+<td>8</td>
+<td>During server startup, an eager Bootstrap object needs a worker&#39;s Agent. That worker&#39;s eager FeedOwner needs the server&#39;s independent Catalog.</td>
+<td>Server and worker publication happen independently of their first-pass reports. Catalog binds while Bootstrap is still <code>loading</code>; that wakes FeedOwner, then Agent and Bootstrap can become <code>live</code>. Both (a) and (b) avoid a host-ready gate on this dependency traffic. The acyclic object graph needs no timeout to make progress.</td>
+<td>Current next can deadlock its whole-host load gates until activation deadlines fail attempts: the Agent hold waits for worker load, while the Catalog hold waits for server load (<code>host/host.ts</code>, <code>remote/provider/hold.ts</code>). This is an architectural example using p2-style server/worker dependencies, not a claim that p2 has a Bootstrap plugin.</td>
+<td>§§1, 4, 6</td>
+</tr>
+<tr>
+<td>9</td>
+<td>The worker has a healthy Harness, but its <code>p2.subagent-tools</code> startup object still waits for server Subagents. The first generation is ready to run locally.</td>
+<td><code>p2.subagent-tools</code> remains <code>loading</code> while its remote reference binds, or <code>failed</code> with <code>waiting</code> if that provider is unavailable. Under (a), the remote wait can settle its first outcome without its contribution; under (b), publication returns even earlier. Server <code>bound</code> later wakes <code>p2.subagent-tools</code> and publishes its tools for future phases. If the first turn requires those tools, application admission must wait explicitly.</td>
+<td>p2 <code>p2.subagent-tools</code> declares both Harness and server Subagents (<code>plugins/subagents/worker.ts</code>). Its worker resumes Harness before admitting the upstream-dependent host objects (<code>src/hosts/worker.ts</code>).</td>
+<td>§§2–4, 6</td>
+</tr>
+<tr>
+<td>10</td>
+<td>In a p3 port, the core serves a Models registry whose empty composition is valid. The optional models contributor is absent when the worker starts.</td>
+<td>The registry is usable, so this absence alone does not park Harness; Harness can become <code>live</code>. Neither (a) nor (b) waits for an uninstalled contributor. The generation&#39;s model selection or application admission must report model unavailable and wait for a contribution. Registry publication later wakes that domain-level wait; it is not a missing-provider activation failure.</td>
+<td>p2 instead awaits the <code>HarnessConfig</code> default entry inside Harness&#39;s Durable opener (<code>src/runtime/worker.ts:serveHarness</code>). Without the models contribution, that opener does not finish normally.</td>
+<td>§§3, 6, 9</td>
+</tr>
+<tr>
+<td>11</td>
+<td>A session is configured for SSH. Harness&#39;s execution opener finds that the environment is invalid or cannot open.</td>
+<td>Harness becomes <code>failed</code> with its own <code>transient</code> cause, or <code>broken</code> if the opener marks the error permanent. Dependents still before their readiness check become <code>failed</code> with <code>waiting</code>. Under (a), this is a first outcome, not a healthy Harness; under (b), load already returned but resume still requires a usable Harness. Effect retry or a configuration-triggered retry can later make it <code>live</code>; no local-execution fallback is implied.</td>
+<td>p2 opens the session machine during Harness activation and fails rather than silently using the local machine (<code>src/runtime/worker.ts</code>). Worker startup failures are surfaced and can require explicit retry (<code>src/runtime/server.ts</code>).</td>
+<td>§§2–3, 6, 11</td>
+</tr>
+<tr>
+<td>12</td>
+<td>Prompt becomes live before its initial local instruction-file read finishes. A user immediately sends the first message.</td>
+<td>Prompt&#39;s reference can be <code>live</code> while its file-loading work continues. Under (a), its InputGate contribution is present before a normal local first pass completes; the gate still controls when local input may proceed. Under (b), the application must ensure that contribution exists before admitting input. The model does not turn background file loading into a host-wide barrier.</td>
+<td>p2 contributes InputGates and awaits the initial local load in its prompt sections; remote instructions deliberately load in the background (<code>plugins/prompt/worker.ts</code>). Object readiness is already distinct from instruction readiness.</td>
+<td>§§3, 6, 9</td>
+</tr>
+<tr>
+<td>13</td>
+<td>Search starts an archived session worker only to rebuild its historical index. Indexer has a long scan to perform.</td>
+<td>Once SearchFeed and Harness are usable, Indexer becomes <code>live</code> even while its <code>scanned</code> state is false. Both (a) and (b) leave scan completion to the explicit IndexScan operation. The archived-worker application keeps Harness scheduling paused, waits for the scan result and then stops the worker. A startup report does not override that resume policy.</td>
+<td>p2 passes <code>resume:false</code> for archived index-only starts, exposes <code>IndexScan.scanned</code>, and stops the archived worker after rebuilding (<code>plugins/search/server.ts</code>, <code>plugins/search/worker.ts</code>, <code>src/hosts/worker.ts</code>).</td>
+<td>§§3, 6</td>
+</tr>
+<tr>
+<td>14</td>
+<td>After a worker starts, a tab opens Workspace for a large directory. Its filesystem watcher is slow to initialize.</td>
+<td>The on-demand Workspace reference is <code>loading</code> until the backend is usable, then <code>live</code>. Its background watch may still be starting. Neither barrier option waits for every future Workspace view or directory watch; a component that needs a complete initial scan must use explicit domain readiness.</td>
+<td>p2 deliberately returns the Workspace backend before installing a potentially slow watcher (<code>plugins/workspace/worker.ts</code>). This work is not a universal worker-start prerequisite.</td>
+<td>§§3, 6</td>
+</tr>
+<tr>
+<td>15</td>
+<td>A worker restores durable work that can resume immediately. No new Chat.send call occurs, so there is no incoming-input gate to intercept it.</td>
+<td>Harness opens with scheduling paused and can become <code>live</code> before all startup contributors. Under (a), base code resumes after the first-pass report and required application checks; under (b), base code must await equivalent outcomes itself. Input gates on new messages do not guard this replay. Each phase pins the contributions present when that phase begins.</td>
+<td>p2 explicitly calls Harness.resume before <code>host.ready()</code> (<code>src/hosts/worker.ts</code>). Its Durable registry adapter snapshots the extension table per phase/version (<code>src/runtime/durable.ts</code>).</td>
+<td>§§6, 9</td>
+</tr>
+<tr>
+<td>16</td>
+<td>A previously loaded web tab starts while the server is offline. Its local UI facets can render an offline shell.</td>
+<td>Publication of the tab&#39;s local facets does not require the server. Remote references stay <code>loading</code> on the absent path. Under (a), remote blockers can count as parked first outcomes; under (b), declaration publication returns directly. The shell renders, and later connection plus <code>bound</code> messages make the affected views <code>live</code>.</td>
+<td>p2 starts reconnection before facet installation and renders React without awaiting a whole-host ready promise (<code>src/hosts/web/main.tsx</code>). It already supports an offline shell after the page has been loaded.</td>
+<td>§§1–2, 6</td>
+</tr>
+<tr>
+<td>17</td>
+<td>A TUI candidate loads before its launcher activates BridgeLink. A startup UI object declares a server reference, whose outgoing frames are buffered.</td>
+<td>The reference remains <code>loading</code> on a remote dependency. Under (a), that remote wait is a parked first outcome, so candidate preparation can finish; under (b), publication alone finishes. Launcher activation flushes the frames, and <code>bound</code> wakes the UI object. Do not replace this dependency declaration with an own native opener that waits indefinitely for launcher activation.</td>
+<td>p2&#39;s setupTui awaits facet load while BridgeLink buffers frames until <code>activate</code> (<code>src/hosts/tui-worker-runtime.ts</code>). Adding an eager remote-dependent host object under the old full-ready load rule could stall candidate preparation until a deadline.</td>
+<td>§§1, 3, 6, 11</td>
+</tr>
+<tr>
+<td>18</td>
+<td>A tab starts a worker, but the process crashes while Harness is still opening. The server launches a replacement.</td>
+<td>The tab&#39;s Chat reference remains <code>loading</code> across the lost path and replacement startup. The replacement has its own publication and first-pass cohort; successful binding makes Chat <code>live</code>. Both (a) and (b) must keep transport/start failure distinct from a healthy startup report. A process manager may surface a startup error and require user retry rather than retrying forever.</td>
+<td>p2 records worker startup failures and has an explicit retry path; it does not treat every failed boot as an automatically healing object (<code>src/runtime/server.ts:SessionHosts</code>). Current next&#39;s route layer independently retries failed resolution (<code>host/routing/route.ts</code>).</td>
+<td>§§1–2, 6, 11</td>
+</tr>
+<tr>
+<td>19</td>
+<td>The server restarts while a worker is still starting. A detached terminal host already owns running PTYs.</td>
+<td>Tabs see their server and worker references become <code>loading</code>; new hosts publish and bind them again. The application may stop old workers on parent loss, while the detached PTY owner survives. The old server&#39;s unfinished first-pass wait settles on close (its entries end). New startup reports must not wait for the detached PTYs to restart.</td>
+<td>p2 workers stop on IPC disconnect, while the terminal driver detaches its socket without killing the detached PTYs (<code>src/hosts/worker.ts</code>, <code>plugins/terminals/detached.ts</code>). Current next settles ended objects through its existing load settlement path.</td>
+<td>§§1, 6, 10</td>
+</tr>
+<tr>
+<td>20</td>
+<td>A startup contributor in a v2 port reads a keyed configuration document from a local store. The store is live, but the first requested key still needs hydration.</td>
+<td>The contributor remains <code>loading</code> until that pin is ready; store-live alone does not make the dependency usable. Under (a), this local key-loading work remains part of the first pass, then the contributor can become <code>live</code> and publish before resume. Under (b), publication returns earlier, so the application must await that readiness if the first turn needs the contribution.</td>
+<td>Current next loads dependency pins before opening the consumer&#39;s natives and before its settled promise completes (<code>host/object/attempt.ts:pinKeys</code>). Its activation deadline currently also bounds this wait. This is a v2-port example, not an existing p2 keyed API.</td>
+<td>§§3, 6, 11</td>
+</tr>
+</tbody></table>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="morning.html">&larr; A Morning, Step by Step</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="sc-refs.html">Scenarios: References, Holds and Calls &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

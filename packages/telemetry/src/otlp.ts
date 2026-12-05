@@ -57,16 +57,22 @@ interface OtlpKeyValue {
 
 const DEFAULT_SCOPE: OtlpScopeInfo = { name: "nycode.telemetry" };
 
+/** Epoch milliseconds as integer nanoseconds, at the microsecond resolution span times carry; non-finite is 0. */
 function msToUnixNano(ms: number): string {
-	const safe = Number.isFinite(ms) ? Math.trunc(ms) : 0;
-	return (BigInt(safe) * 1_000_000n).toString();
+	return Number.isFinite(ms) ? (BigInt(Math.round(ms * 1000)) * 1000n).toString() : "0";
+}
+
+/** A count as OTLP's decimal string: non-finite and negative values are 0. */
+function countString(count: number): string {
+	return String(Number.isFinite(count) && count > 0 ? Math.trunc(count) : 0);
 }
 
 function toAnyValue(value: AttributeValue): OtlpAnyValue {
 	if (typeof value === "boolean") return { boolValue: value };
 	if (typeof value === "number") {
 		if (!Number.isFinite(value)) return { stringValue: String(value) };
-		return Number.isInteger(value) ? { intValue: String(value) } : { doubleValue: value };
+		// An int64 is written in decimal; past the safe range `String` would give an exponent form.
+		return Number.isSafeInteger(value) ? { intValue: String(value) } : { doubleValue: value };
 	}
 	if (typeof value === "string") return { stringValue: value };
 	return { arrayValue: { values: value.map((item) => toAnyValue(item)) } };
@@ -174,7 +180,7 @@ function buildNumberDataPoint(metric: OtlpMetricInput): object {
 	const startTimeMs = metric.startTimeMs ?? metric.intervalMs;
 	const endTimeMs = metric.endTimeMs ?? startTimeMs;
 	const safeSum = Number.isFinite(metric.sum) ? metric.sum : 0;
-	const isInt = metric.kind !== "histogram" && Number.isInteger(safeSum);
+	const isInt = Number.isSafeInteger(safeSum);
 	return {
 		attributes: toKeyValues(metric.attributes),
 		startTimeUnixNano: msToUnixNano(startTimeMs),
@@ -186,25 +192,25 @@ function buildNumberDataPoint(metric: OtlpMetricInput): object {
 function buildHistogramDataPoint(metric: OtlpMetricInput): object {
 	const startTimeMs = metric.startTimeMs ?? metric.intervalMs;
 	const endTimeMs = metric.endTimeMs ?? startTimeMs;
-	const safeCount = Number.isFinite(metric.count) && metric.count >= 0 ? Math.trunc(metric.count) : 0;
+	const count = countString(metric.count);
 	const safeSum = Number.isFinite(metric.sum) ? metric.sum : 0;
-	const explicitBounds = (metric.boundaries ?? []).filter((b) => Number.isFinite(b));
+	const boundaries = metric.boundaries ?? [];
+	// Per-bucket counts are exported only when they fit finite boundaries. Without them the point is one
+	// (-inf, +inf) bucket: boundaries with invented counts would report a distribution nobody measured.
 	const bucketCounts =
-		metric.bucketCounts && metric.bucketCounts.length === explicitBounds.length + 1
-			? metric.bucketCounts.map((c) => String(Math.max(0, Math.trunc(c))))
-			: Array.from({ length: explicitBounds.length + 1 }, (_v, idx) =>
-					idx === explicitBounds.length ? String(safeCount) : "0",
-				);
+		metric.bucketCounts?.length === boundaries.length + 1 && boundaries.every((bound) => Number.isFinite(bound))
+			? metric.bucketCounts
+			: undefined;
 	return {
 		attributes: toKeyValues(metric.attributes),
 		startTimeUnixNano: msToUnixNano(startTimeMs),
 		timeUnixNano: msToUnixNano(endTimeMs),
-		count: String(safeCount),
+		count,
 		sum: safeSum,
 		...(Number.isFinite(metric.min) ? { min: metric.min } : {}),
 		...(Number.isFinite(metric.max) ? { max: metric.max } : {}),
-		explicitBounds,
-		bucketCounts,
+		explicitBounds: bucketCounts ? boundaries : [],
+		bucketCounts: bucketCounts ? bucketCounts.map(countString) : [count],
 	};
 }
 
@@ -219,8 +225,8 @@ export function toOtlpMetrics(
 		{
 			name: string;
 			kind: OtlpMetricInput["kind"];
-			unit?: string;
-			description?: string;
+			unit: string | undefined;
+			description: string | undefined;
 			items: OtlpMetricInput[];
 		}
 	>();

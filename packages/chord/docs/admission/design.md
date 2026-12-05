@@ -62,13 +62,13 @@ type AdmittedFactory<C, P, L extends string> = (params: ParamsOf<C>, principal: 
 The object keeps its identity (type, params, principal key) and lives across attempts as today; each attempt is
 admitted, then built.
 
-1. **Admit.** An attempt of an admitted type runs `admit` first (in `host/attempt.ts #activate`, before `#declare`):
+1. **Admit.** An attempt of an admitted type runs `admit` first (in `host/object/attempt.ts #activate`, before `#declare`):
    its requests are bound and the attempt parks on them with the existing parking (`loading`, `failed { waiting }`,
    `readyTimeout` paused, keyed pins loaded, `parked_long`, cycle edges).
 2. **Decide.** With every admission request live and hydrated, the decision is read:
    - `deny`: the attempt stays parked and the object shows `failed { kind: "denied", error: forbidden(reason) }`, a
      new failure kind: getters (`host.get`, `ctx.get`) reject at once; held references stay; a dependent that
-     declared it stays parked (it does not break: `host/dependencies.ts` treats this kind as healing); a later
+     declared it stays parked (it does not break: `host/object/dependencies.ts` treats this kind as healing); a later
      `allow` wakes the attempt like a recovered dependency;
    - `allow(level)`: the factory runs with `level`, the object activates and goes live as today.
 3. **Watch.** From the read on, the attempt follows the decision and the health of every admission request (state,
@@ -90,7 +90,7 @@ admitted, then built.
 ## 4. Wire
 
 No new message or field. Rapid changes (A → B → C before B is acknowledged) need the per-acknowledgement binding
-fence in `remote/hold.ts #bindTo` (today it keeps one previous name table, so a call sent with B's indexes can be
+fence in `remote/provider/hold.ts #bindTo` (today it keeps one previous name table, so a call sent with B's indexes can be
 decoded by A's): keep one `{ names, until }` per unacknowledged `bound` and decode by the newest acknowledged.
 
 ## 5. Reload and staging
@@ -119,49 +119,49 @@ private sessions are data.
 ```ts
 // plugins/sessions (server): the session facts, and the decision a worker asks for
 export const SessionsStore = local("sessions.store", { version: 1, params: {}, members: {
-	facts: keyed(SessionFacts),                       // absent key: initial() = { kind: "absent" }
+ facts: keyed(SessionFacts),                       // absent key: initial() = { kind: "absent" }
 } });
 export const SessionAccess = remote("sessions.access", { version: 1,
-	params: { session: str(), person: str() },        // the person as data: a worker acts as itself upward (§4)
-	hostAddress: () => Server(),
-	variants: { worker: { state: { admission: AdmissionSchema } } } });
+ params: { session: str(), person: str() },        // the person as data: a worker acts as itself upward (§4)
+ hostAddress: () => Server(),
+ variants: { worker: { state: { admission: AdmissionSchema } } } });
 
 host.serve(SessionAccess, ({ session, person }, principal, self) => {
-	if (principal.kind !== "worker" || principal.session !== session) throw forbidden("session workers only");
-	const facts = self.get(SessionsStore, {}).facts.at(session);
-	const apps = self.registry(Apps);
-	return { variant: "worker", members: {
-		admission: self.derive([facts, apps], ([f, table]) =>
-			f.kind === "absent" ? deny("no access") : (table.get(f.app)?.value.access(person, f) ?? deny("no access"))),
-	} };
+ if (principal.kind !== "worker" || principal.session !== session) throw forbidden("session workers only");
+ const facts = self.get(SessionsStore, {}).facts.at(session);
+ const apps = self.registry(Apps);
+ return { variant: "worker", members: {
+  admission: self.derive([facts, apps], ([f, table]) =>
+   f.kind === "absent" ? deny("no access") : (table.get(f.app)?.value.access(person, f) ?? deny("no access"))),
+ } };
 });
 ```
 
 ```ts
 // an app's rule changes with its data: its contribution is a writable the app replaces (registries follow it, §17)
 host.serve(FamilyStore, (_params, self) => {
-	const all = self.query(self.table(Members), query(Members), 200);
-	const entry = self.writable(familyApp(all.value));
-	self.on(all, ({ value }) => entry.set(familyApp(value)));
-	self.contribute(Apps, entry);
-	return {};
+ const all = self.query(self.table(Members), query(Members), 200);
+ const entry = self.writable(familyApp(all.value));
+ self.on(all, ({ value }) => entry.set(familyApp(value)));
+ self.contribute(Apps, entry);
+ return {};
 });
 function familyApp(rows: readonly MemberRow[]): AppContribution {
-	const member = (person: string) => rows.some((r) => r.person === person);
-	return { id: "family", access: (person, f) =>
-		f.private ? (f.creator === person ? allow("write") : deny("no access"))
-		: member(person) ? allow("write") : deny("no access") };
+ const member = (person: string) => rows.some((r) => r.person === person);
+ return { id: "family", access: (person, f) =>
+  f.private ? (f.creator === person ? allow("write") : deny("no access"))
+  : member(person) ? allow("write") : deny("no access") };
 }
 ```
 
 ```ts
 // any session object on the worker: admitted per person
 host.serve(Transcript, ({ session, conversation }, principal, level, self) =>
-	level === "write" ? { variant: "participant", members: { /* … */ } } : { variant: "viewer", members: { /* … */ } },
+ level === "write" ? { variant: "participant", members: { /* … */ } } : { variant: "viewer", members: { /* … */ } },
 { admit: ({ session }, principal, self) =>
-	principal.kind === "owner" ? constant(allow("write"))
-	: principal.kind === "person" ? self.get(SessionAccess, { session, person: principal.id }).admission
-	: constant(deny("no access")) });
+ principal.kind === "owner" ? constant(allow("write"))
+ : principal.kind === "person" ? self.get(SessionAccess, { session, person: principal.id }).admission
+ : constant(deny("no access")) });
 ```
 
 Max opens `01jf`: his transcript attempt asks `SessionAccess { 01jf, max }`, the server answers `deny`, he sees "no

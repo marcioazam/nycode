@@ -1,18 +1,18 @@
 /**
  * Eval-gated delegation options of the subagent tool (docs/audits/dsh-vs-nycode/backlog.md, class B; each
  * is in the tool schema only while its `experimental.*` setting is on, so it costs no tokens otherwise):
- * - `forkContext` (Achado 10): the child starts from the parent's completed turns, on the parent's model,
+ * - `forkContext` (Finding 10): the child starts from the parent's completed turns, on the parent's model,
  *   so a provider prefix cache already warm from the parent serves the child's first request;
- * - `outputSchema` (Achado 31): the child gets a `structured_output` tool whose parameters are the schema
+ * - `outputSchema` (Finding 31): the child gets a `structured_output` tool whose parameters are the schema
  *   (the agent loop validates the arguments and returns errors in-turn) and must call it once to finish.
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
-import type { SessionEntry, SessionHeader } from "../../core/session-manager.ts";
-import { CURRENT_SESSION_VERSION } from "../../core/session-manager.ts";
-import { experimentalEnabled } from "../../core/settings-nycode.ts";
+import type { SessionEntry, SessionHeader } from "../../core/session/session-manager.ts";
+import { CURRENT_SESSION_VERSION } from "../../core/session/session-manager.ts";
+import { experimentalEnabled } from "../../core/settings/settings-nycode.ts";
 import { addPromptSection } from "../_shared/commands/prompt-options.ts";
 import type { DelegationFlags, SubagentParamsStatic } from "./core/params.ts";
 
@@ -39,6 +39,7 @@ export function completedTurnPrefix(entries: SessionEntry[]): SessionEntry[] {
 	let lastSafe = -1;
 	for (let i = 0; i < entries.length; i++) {
 		const entry = entries[i];
+		if (!entry) continue;
 		if (entry.type === "message") {
 			const message = entry.message;
 			if (message.role === "assistant") {
@@ -54,7 +55,7 @@ export function completedTurnPrefix(entries: SessionEntry[]): SessionEntry[] {
 	let end = lastSafe;
 	while (end >= 0) {
 		const entry = entries[end];
-		if (entry.type === "message" && entry.message.role === "user") end--;
+		if (entry?.type === "message" && entry.message.role === "user") end--;
 		else break;
 	}
 	return entries.slice(0, end + 1);
@@ -74,11 +75,13 @@ export function writeForkSession(dir: string, id: string, cwd: string, entries: 
 export function withForkModel(args: string[], model: string): string[] {
 	const out: string[] = [];
 	for (let i = 0; i < args.length; i++) {
-		if (args[i] === "--model" || args[i] === "--thinking") {
+		const arg = args[i];
+		if (arg === undefined) continue;
+		if (arg === "--model" || arg === "--thinking") {
 			i++;
 			continue;
 		}
-		out.push(args[i]);
+		out.push(arg);
 	}
 	return [...out, "--model", model];
 }
@@ -143,7 +146,9 @@ export function registerStructuredOutput(nycode: ExtensionAPI, env: NodeJS.Proce
 			// Monotonic: the first valid capture wins; later calls cannot change the result.
 			if (captured) throw new Error("structured_output was already captured; end your turn now.");
 			const value = wrapped ? (params as { result?: unknown }).result : params;
-			fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600, flag: "wx" });
+			const serialized = JSON.stringify(value);
+			if (serialized === undefined) throw new Error("structured_output received an undefined result.");
+			fs.writeFileSync(file, serialized, { mode: 0o600, flag: "wx" });
 			captured = true;
 			return {
 				content: [{ type: "text" as const, text: "Structured output captured. End your turn now." }],
@@ -196,7 +201,7 @@ export function delegationOf(
 			? {
 					fork: {
 						entries: completedTurnPrefix(ctx.sessionManager.getBranch()),
-						model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}${forkThinkingSuffix(ctx)}` : undefined,
+						...(ctx.model ? { model: `${ctx.model.provider}/${ctx.model.id}${forkThinkingSuffix(ctx)}` } : {}),
 					},
 				}
 			: {}),

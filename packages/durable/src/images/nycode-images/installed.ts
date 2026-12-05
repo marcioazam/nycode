@@ -4,7 +4,7 @@
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { compileImages } from "@earendil-works/pi-images";
-import type { ImageProcessor } from "../../tools/image-processor.ts";
+import type { ImageProcessor } from "../../tools/image-input/image-processor.ts";
 import { type InstanceLifetime, NycodeImages } from "./processor.ts";
 
 /**

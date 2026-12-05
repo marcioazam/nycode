@@ -1,11 +1,12 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { BACKGROUND_CONTEXT } from "../../src/context/index.ts";
-import { contractData } from "../../src/contracts/contract.ts";
+import { contractData } from "../../src/contracts/contract/contract.ts";
 import { bool, int, local, oneOf, remote, str } from "../../src/contracts/index.ts";
 import { isChordError } from "../../src/data/index.ts";
 import { checkParams, identityKey } from "../../src/data/internal.ts";
 import { validatorFor } from "../../src/data/validator.ts";
-import { counted, expectCollected, Server } from "../support.ts";
+import { Server } from "../support/hosts.ts";
+import { counted, expectCollected } from "../support/observation.ts";
 
 const Session = remote("session", {
 	version: 1,

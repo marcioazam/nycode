@@ -134,7 +134,7 @@ export function localSettingsFile(
 export function readUserSetting(key: string, cli: CliSettings = cliSettings()): unknown {
 	let found: unknown;
 	for (const settings of readSettingsChain(userSettingsFiles(cli))) {
-		if (key in settings) found = settings[key];
+		if (Object.hasOwn(settings, key)) found = settings[key];
 	}
 	return found;
 }

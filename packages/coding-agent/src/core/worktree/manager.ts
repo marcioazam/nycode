@@ -126,7 +126,7 @@ function applySymlinkDirectories(repoRoot: string, worktreeDir: string, dirs: re
 		if (!fs.statSync(srcReal).isDirectory()) continue;
 		const dest = path.resolve(wtReal, trimmed);
 		if (!dest.startsWith(wtReal + path.sep)) continue;
-		if (fs.existsSync(dest)) continue;
+		if (fs.lstatSync(dest, { throwIfNoEntry: false })) continue;
 		fs.mkdirSync(path.dirname(dest), { recursive: true });
 		fs.symlinkSync(srcReal, dest, "dir");
 		created.push(trimmed.split(path.sep).join("/"));
@@ -173,6 +173,7 @@ export async function createWorktree(opts: CreateWorktreeOptions): Promise<Creat
 	const branchPrefix = opts.branchPrefix ?? "worktree/";
 	const branch = `${branchPrefix}${safeName}-${suffix}`;
 
+	let worktreeAdded = false;
 	try {
 		const baseRef =
 			(opts.fromParentWorkingTree ? await snapshotParentWorkingTree(repoRoot) : undefined) ??
@@ -181,10 +182,11 @@ export async function createWorktree(opts: CreateWorktreeOptions): Promise<Creat
 		// Create without checkout, then populate with repo-local filter drivers neutralized so none runs while files
 		// are written (hooks are off for every call).
 		await git(repoRoot, "worktree", "add", "--no-checkout", "-b", branch, dir, baseRef);
+		worktreeAdded = true;
 		const overrides = await localFilterOverrides(repoRoot);
 		if (opts.sparsePaths && opts.sparsePaths.length > 0) {
 			await git(dir, "sparse-checkout", "init", "--cone");
-			await git(dir, "sparse-checkout", "set", ...opts.sparsePaths);
+			await git(dir, "sparse-checkout", "set", "--", ...opts.sparsePaths);
 			await runGit(dir, ["checkout", branch], { extraConfig: overrides });
 		} else {
 			await runGit(dir, ["reset", "--hard", "--no-recurse-submodules", "HEAD"], { extraConfig: overrides });
@@ -208,6 +210,10 @@ export async function createWorktree(opts: CreateWorktreeOptions): Promise<Creat
 			},
 		};
 	} catch (error) {
+		if (worktreeAdded) {
+			await git(repoRoot, "worktree", "remove", "--force", "--", dir).catch(() => {});
+			await git(repoRoot, "branch", "-D", "--", branch).catch(() => {});
+		}
 		return { kind: "error", error: errorMessage(error) };
 	}
 }
@@ -260,7 +266,7 @@ export async function removeWorktree(opts: {
 		const hookResult = await hookHandlers.remove({
 			repoCwd: opts.repoCwd,
 			worktreePath: opts.worktree.dir,
-			branch: opts.worktree.branch || undefined,
+			...(opts.worktree.branch ? { branch: opts.worktree.branch } : {}),
 		});
 		if (hookResult) {
 			return hookResult.kind === "removed" ? { kind: "removed" } : { kind: "error", error: hookResult.error };
@@ -288,7 +294,7 @@ export async function removeWorktree(opts: {
 			const hookResult = await hookHandlers.remove({
 				repoCwd: opts.repoCwd,
 				worktreePath: opts.worktree.dir,
-				branch: opts.worktree.branch || undefined,
+				...(opts.worktree.branch ? { branch: opts.worktree.branch } : {}),
 			});
 			if (hookResult) {
 				return hookResult.kind === "removed" ? { kind: "removed" } : { kind: "error", error: hookResult.error };

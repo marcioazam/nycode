@@ -1,5 +1,6 @@
 /** Pure rendering helpers for the /goal UI (transcript lines, footer text, status panel),
  * modeled on Claude Code's goal_status attachment and /goal panel. */
+import { sanitizarTextoPlano } from "../ui/a11y.ts";
 import { formatDuration, formatTokens, type GoalSummary } from "./goal-evaluator.ts";
 
 export interface GoalMessageDetails {
@@ -37,7 +38,9 @@ export function indicatorText(elapsedMs: number, turns = 0): string {
 	].join(" · ");
 }
 
-const firstLine = (s: string): string => s.split("\n", 1)[0] ?? "";
+const cleanBlock = (s: string): string => sanitizarTextoPlano(s);
+const cleanInline = (s: string): string => sanitizarTextoPlano(s).replace(/[\t\n]+/g, " ");
+const firstLine = (s: string): string => cleanInline(s.split("\n", 1)[0] ?? "");
 
 /** Lines of one goal transcript message; `hint` is the styled expand hint. */
 export function goalMessageLines(
@@ -48,13 +51,14 @@ export function goalMessageLines(
 	hint: string,
 ): string[] {
 	const { dim } = style;
+	const safeContent = cleanBlock(content);
 	const stats = (d: GoalMessageDetails): string => (d.summary ? dim(` (${resumo(d.summary)})`) : "");
 	const extra = (d: GoalMessageDetails): string[] => [
-		...(d.condition ? [dim(`  Objetivo: ${d.condition}`)] : []),
-		...(d.reason ? [dim(`  Motivo: ${d.reason}`)] : []),
-		...(d.summary?.evaluator ? [dim(`  Avaliador: ${d.summary.evaluator}`)] : []),
+		...(d.condition ? [dim(`  Objetivo: ${cleanInline(d.condition)}`)] : []),
+		...(d.reason ? [dim(`  Motivo: ${cleanInline(d.reason)}`)] : []),
+		...(d.summary?.evaluator ? [dim(`  Avaliador: ${cleanInline(d.summary.evaluator)}`)] : []),
 	];
-	const fallback = (): string[] => (expanded ? [dim(content)] : [`${dim(firstLine(content))} ${hint}`]);
+	const fallback = (): string[] => (expanded ? [dim(safeContent)] : [`${dim(firstLine(content))} ${hint}`]);
 	if (!details) return fallback();
 	switch (details.kind) {
 		case "achieved":
@@ -65,7 +69,7 @@ export function goalMessageLines(
 		case "failed":
 			return [
 				style.error("✗ Objetivo não pôde ser atingido") + stats(details),
-				...(expanded ? extra(details) : details.reason ? [dim(`  ${details.reason}`)] : []),
+				...(expanded ? extra(details) : details.reason ? [dim(`  ${cleanInline(details.reason)}`)] : []),
 			];
 		case "not_met":
 			return [
@@ -74,11 +78,11 @@ export function goalMessageLines(
 			];
 		case "set":
 			return [
-				`${style.accent("◎")} Objetivo definido ${details.condition ?? ""}`,
-				...(expanded ? [dim(content)] : []),
+				`${style.accent("◎")} Objetivo definido ${details.condition ? cleanInline(details.condition) : ""}`,
+				...(expanded ? [dim(safeContent)] : []),
 			];
 		case "cleared":
-			return [dim(`Objetivo encerrado: ${details.condition ?? firstLine(content)}`)];
+			return [dim(`Objetivo encerrado: ${details.condition ? cleanInline(details.condition) : firstLine(content)}`)];
 		case "error":
 			return [style.warning(firstLine(content))];
 		default:
@@ -105,9 +109,9 @@ export function goalPanelLines(state: GoalPanelState, style: GoalStyle): string[
 		active ? bold(style.accent("◎ Objetivo ativo")) : bold(style.success("✓ Objetivo atingido")),
 		dim(stats),
 		"",
-		`${dim("Objetivo:")} ${s.condition}`,
-		...(s.lastReason ? [`${dim("Última checagem:")} ${s.lastReason}`] : []),
-		...(active && s.evaluator ? [`${dim("Avaliador:")} ${s.evaluator}`] : []),
+		`${dim("Objetivo:")} ${cleanInline(s.condition)}`,
+		...(s.lastReason ? [`${dim("Última checagem:")} ${cleanInline(s.lastReason)}`] : []),
+		...(active && s.evaluator ? [`${dim("Avaliador:")} ${cleanInline(s.evaluator)}`] : []),
 		"",
 		dim(active ? "/goal clear encerra · esc fecha" : "/goal <condição> define outro · esc fecha"),
 	];

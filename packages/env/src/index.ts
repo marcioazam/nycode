@@ -1,36 +1,25 @@
 export {
 	Connection,
 	type ConnectionOptions,
-	isConnectionLost,
-	nodePlatform,
-	RemoteError,
-	type RemoteInfo,
 	type Reply,
 	type RequestOptions,
 	type Transport,
 	type TransportEvents,
-} from "./connection.ts";
-export { LocalExecutionEnv, type LocalExecutionEnvOptions } from "./list-files.ts";
-export { openProcess, type ProcessOptions, RemoteProcess } from "./process.ts";
-export { RemoteExecutionEnv, type RemoteExecutionEnvOptions } from "./remote-env.ts";
+} from "./connection/connection.ts";
+export { isConnectionLost, RemoteError } from "./connection/remote-error.ts";
+export { nodePlatform, type RemoteInfo } from "./connection/remote-info.ts";
+export { LocalExecutionEnv, type LocalExecutionEnvOptions } from "./execution-env/local-execution-env.ts";
+export { RemoteExecutionEnv, type RemoteExecutionEnvOptions } from "./execution-env/remote-execution-env.ts";
+export { RemoteWatcher, type RemoteWatchOptions } from "./execution-env/remote-watcher.ts";
+export { openProcess, type ProcessOptions, RemoteProcess } from "./programs/remote-process.ts";
 export {
-	acceptHostKey,
-	connectSsh,
-	deployDaemon,
-	detectPlatform,
-	forgetHostKey,
-	HostKeyChangedError,
-	HostKeyUnknownError,
-	localDaemon,
-	packagedDaemon,
-	type RemotePlatform,
-	runDaemon,
-	type SshConnectOptions,
-	SshError,
-	type SshTarget,
-	scanHostKey,
-	sshArguments,
-	sshConnection,
-} from "./ssh.ts";
-export { openTerminal, RemoteTerminal, type TerminalForeground, type TerminalOptions } from "./terminal.ts";
-export { RemoteWatcher, type RemoteWatchOptions } from "./watch.ts";
+	openTerminal,
+	RemoteTerminal,
+	type TerminalForeground,
+	type TerminalOptions,
+} from "./programs/remote-terminal.ts";
+export { deployDaemon, localDaemon, packagedDaemon } from "./ssh/daemon-deployment.ts";
+export { acceptHostKey, forgetHostKey, scanHostKey } from "./ssh/host-keys.ts";
+export { detectPlatform, type RemotePlatform } from "./ssh/remote-platform.ts";
+export { HostKeyChangedError, HostKeyUnknownError, SshError, type SshTarget, sshArguments } from "./ssh/ssh-command.ts";
+export { connectSsh, runDaemon, type SshConnectOptions, sshConnection } from "./ssh/ssh-connection.ts";

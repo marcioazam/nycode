@@ -25,13 +25,19 @@ const colorFn = (n: number): BorderColor => {
 	f.nycodeUiColor = true;
 	return f;
 };
-const FNS = Object.fromEntries(Object.entries(COLORS).map(([k, n]) => [k, colorFn(n)])) as Record<
-	ColorName,
-	BorderColor
->;
+const FNS: Record<ColorName, BorderColor> = {
+	red: colorFn(COLORS.red),
+	blue: colorFn(COLORS.blue),
+	green: colorFn(COLORS.green),
+	yellow: colorFn(COLORS.yellow),
+	purple: colorFn(COLORS.purple),
+	orange: colorFn(COLORS.orange),
+	pink: colorFn(COLORS.pink),
+	cyan: colorFn(COLORS.cyan),
+};
 
 interface EditorLike {
-	borderColor?: BorderColor;
+	borderColor?: BorderColor | undefined;
 }
 
 interface ContainerLike {
@@ -188,7 +194,7 @@ export function createControls(host: ControlsHost): Controls {
 					continue;
 				}
 				if (desc) Object.defineProperty(obj, "render", desc);
-				else delete (obj as Partial<ContainerLike>).render;
+				else Reflect.deleteProperty(obj, "render");
 			}
 			host.updateEditorBorderColor?.();
 			host.ui?.requestRender?.();
@@ -205,7 +211,7 @@ export function installUiControls(host: ControlsHost): Controls {
 	if (!controls) {
 		controls = createControls(host);
 		installed.set(host, controls);
-		(globalThis as Record<symbol, unknown>)[KEY] = controls;
+		Reflect.set(globalThis, KEY, controls);
 	}
 	return controls;
 }

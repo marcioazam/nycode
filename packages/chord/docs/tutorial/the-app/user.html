@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A Second User · Together: build a shared todo app with Chord</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="theme.html">&larr; A Theme</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="languages.html">Languages &rarr;</a></nav>
+<section class="chapter" id="user"><header class="opener"><div class="numeral">VII</div><h2>A Second User</h2><p class="lede">A one-line login plugin, a client host of Ada&#39;s, and why a host must load before it asks.</p></header>
+<p class="dropcap">Ada joins with a name. The kit ships an ephemeral login as a facet (<code>POST /_chord/login { name }</code> signs in as <code>{ kind: &quot;user&quot;, id, name }</code>, no account stored); the API&#39;s server module exports it for the app&#39;s principal type:</p>
+<!-- quote: src/api/v1/server.ts -->
+<pre><code><span class="tk-c">/** The kit's ephemeral login: `POST /_chord/login { name }` signs in as `{ kind: "user", id, name }`. */</span>
+<span class="tk-k">export</span> <span class="tk-k">const</span> login = <span class="tk-f">ephemeralLoginFacet</span>&lt;<span class="tk-t">TodoPrincipal</span>&gt;();</code></pre>
+<p>and the app adds it as a <strong>single-file plugin</strong>, a file named <code>&lt;name&gt;.&lt;kind&gt;.ts</code> at the root&#39;s top:</p>
+<!-- quote: plugins/login.server.ts -->
+<pre><code><span class="tk-c">// The kit's pick-a-name login, added to the app as a single-file plugin: a server facet, one line.</span>
+
+<span class="tk-k">import</span> { login } <span class="tk-k">from</span> <span class="tk-s">"@todo/app/v1/server"</span>;
+
+<span class="tk-k">export</span> <span class="tk-k">default</span> login;</code></pre>
+<p>Step 7 does what Ada&#39;s page does: logs in, then connects a client host of her own over the links endpoint with her
+cookie:</p>
+<!-- quote: main.ts -->
+<pre><code><span class="tk-k">const</span> login = <span class="tk-k">await</span> <span class="tk-f">fetch</span>(<span class="tk-s">`${url}/_chord/login`</span>, {
+	method: <span class="tk-s">"POST"</span>,
+	headers: { <span class="tk-s">"content-type"</span>: <span class="tk-s">"application/json"</span> },
+	body: JSON.<span class="tk-f">stringify</span>({ name: <span class="tk-s">"ada"</span> }),
+});
+<span class="tk-k">const</span> adaCookie = login.headers.<span class="tk-f">get</span>(<span class="tk-s">"set-cookie"</span>)!.<span class="tk-f">split</span>(<span class="tk-s">";"</span>)[<span class="tk-n">0</span>]!;
+<span class="tk-k">const</span> ada = <span class="tk-f">createHost</span>&lt;<span class="tk-t">TodoPrincipal</span>&gt;({ onError: (error) =&gt; console.<span class="tk-f">error</span>(<span class="tk-s">"ada:"</span>, error.kind) });
+<span class="tk-k">try</span> {
+	ada.<span class="tk-f">hold</span>(<span class="tk-t">Todos</span>, { list: <span class="tk-s">"groceries"</span> }, context);
+} <span class="tk-k">catch</span> (error) {
+	console.<span class="tk-f">log</span>(<span class="tk-s">"7. ada's hold before load:"</span>, (error <span class="tk-k">as</span> <span class="tk-t">Error</span>).message);
+}
+<span class="tk-k">await</span> ada.<span class="tk-f">load</span>([], context);
+<span class="tk-k">const</span> socket = <span class="tk-k">new</span> <span class="tk-t">WebSocket</span>(<span class="tk-s">`${url.replace(/^http/, "ws")}/chord`</span>, { headers: { cookie: adaCookie } });
+ada.<span class="tk-f">connect</span>(<span class="tk-f">webSocketLink</span>(socket <span class="tk-k">as</span> <span class="tk-k">unknown</span> <span class="tk-k">as</span> <span class="tk-t">WebSocketLike</span>), { principal: { kind: <span class="tk-s">"server"</span> } }, context);
+<span class="tk-k">const</span> adas = <span class="tk-k">await</span> ada.<span class="tk-f">get</span>(<span class="tk-t">Todos</span>, { list: <span class="tk-s">"groceries"</span> }, context);
+<span class="tk-k">await</span> adas.<span class="tk-f">add</span>(<span class="tk-s">"coffee"</span>, context);
+console.<span class="tk-f">log</span>(<span class="tk-s">"   ada is granted:"</span>, [...adas.granted], <span class="tk-s">"| her clear:"</span>, adas.clear);
+<span class="tk-c">// `clear` is given by a tick: TypeScript makes a caller check for it, and a forged call is refused `forbidden` by the worker.</span>
+<span class="tk-k">const</span> unchecked = () =&gt;
+	<span class="tk-c">// @ts-expect-error `clear` may not be granted</span>
+	adas.<span class="tk-f">clear</span>(context);
+<span class="tk-k">void</span> unchecked;
+<span class="tk-k">await</span> <span class="tk-f">until</span>(() =&gt; groceries.items.value.<span class="tk-f">some</span>(({ by }) =&gt; by === <span class="tk-s">"ada"</span>));
+console.<span class="tk-f">log</span>(<span class="tk-s">"   the server's reference sees:"</span>, <span class="tk-f">show</span>(groceries.items.value.<span class="tk-f">slice</span>(-<span class="tk-n">1</span>)));</code></pre>
+<!-- output: main -->
+<pre class="plain"><code>7. ada's hold before load: todo.todos: the host has not loaded; call host.load first (a host with nothing to load calls load([]))
+   ada is granted: [] | her clear: undefined
+   the server's reference sees: [ ] coffee (ada)</code></pre>
+<h3 id="trap-load-before-use">Trap: load before use</h3>
+<p>Ada&#39;s first <code>hold</code> threw at once: <strong>a host serves and binds nothing before <code>load</code>.</strong> Requests made before it would wait
+for a publication nobody started, so Chord refuses them with <code>not_ready</code> (&quot;call <code>host.load</code> first&quot;); a client with no
+plugins of its own calls <code>load([])</code> (design §3). <code>startPage</code>, the launcher and the kit do it for you; code that makes
+a host itself must not forget.</p>
+<p>Ada is granted nothing: her reference has no <code>clear</code>. TypeScript refuses a call without a check (the
+<code>@ts-expect-error</code>), and a forged one would be refused <code>forbidden</code> by the worker: what a reference offers is decided by
+the provider&#39;s admission, not by the caller&#39;s code.
+Her todo is hers: <code>coffee (ada)</code>.</p>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="theme.html">&larr; A Theme</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="languages.html">Languages &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

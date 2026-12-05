@@ -5,12 +5,12 @@
  * reaches the model. An option edit is re-rendered with everything after it.
  */
 
-interface PromptOptions {
+export interface PromptOptions {
 	customPrompt?: string;
 	sections?: Record<string, string>;
 }
 
-interface PromptEvent {
+export interface PromptEvent {
 	systemPrompt: string;
 	systemPromptOptions?: PromptOptions;
 }

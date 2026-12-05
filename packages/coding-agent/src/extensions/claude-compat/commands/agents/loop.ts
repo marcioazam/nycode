@@ -2,7 +2,7 @@
  * /loop <intervalo> <prompt> | /loop stop | /loop: reenvia o prompt como mensagem de usuário comum (mesma política de plan mode/tools)
  * quando o agente está ocioso e o intervalo passou. Limites: mínimo 60 s, máximo 20 execuções; para em shutdown e em plan mode.
  */
-import type { ExtensionAPI } from "../../../../core/extensions/types.ts";
+import type { ExtensionCommandContext } from "../../../../core/extensions/types.ts";
 
 export const MIN_MS = 60_000;
 export const MAX_RUNS = 20;
@@ -15,9 +15,13 @@ export interface Clock {
 	now?: () => number;
 }
 
+const UNIT_MS: Readonly<Record<string, number>> = { s: 1000, m: 60_000, h: 3_600_000 };
+
 export function parseInterval(raw: string): number | undefined {
 	const m = /^(\d{1,4})(s|m|h)$/.exec(raw);
-	return m ? Number(m[1]) * { s: 1000, m: 60_000, h: 3_600_000 }[m[2] as "s" | "m" | "h"] : undefined;
+	if (!m || m[1] === undefined || m[2] === undefined) return undefined;
+	const mult = UNIT_MS[m[2]];
+	return mult === undefined ? undefined : Number(m[1]) * mult;
 }
 
 /**
@@ -30,13 +34,30 @@ export function effectiveLoopDelayMs(intervalMs: number, lastTurnDurationMs = 0)
 	return Math.max(MIN_MS, CACHE_SAFE_5M_TARGET_MS - Math.max(0, lastTurnDurationMs));
 }
 
+export interface LoopCommandContext {
+	ui: Pick<ExtensionCommandContext["ui"], "notify">;
+	isIdle(): boolean;
+}
+
+export interface LoopRegisterAPI {
+	on(event: "agent_start", handler: () => Promise<void> | void): void;
+	on(event: "agent_settled", handler: (event: unknown, ctx: LoopCommandContext) => Promise<void> | void): void;
+	on(event: "session_start", handler: () => Promise<void> | void): void;
+	on(event: "session_shutdown", handler: () => Promise<void> | void): void;
+	registerCommand(
+		name: string,
+		options: { description?: string; handler: (args: string, ctx: LoopCommandContext) => Promise<void> },
+	): void;
+	sendUserMessage(content: string): void;
+}
+
 export function registerLoop(
-	nycode: ExtensionAPI,
+	nycode: LoopRegisterAPI,
 	planActive: () => boolean,
 	clock: Clock = globalThis,
 	minMs = MIN_MS,
 ): void {
-	let st: { prompt: string; ms: number; left: number; timer?: unknown; due: boolean } | undefined;
+	let st: { prompt: string; ms: number; left: number; timer: unknown | undefined; due: boolean } | undefined;
 	let notify: (m: string, t?: "info" | "warning" | "error") => void = () => {};
 	let idle: (() => boolean) | undefined;
 	let turnStartedAt: number | undefined;
@@ -82,10 +103,14 @@ export function registerLoop(
 		if (st.due) fire();
 		arm();
 	});
-	nycode.on("session_shutdown", async () => {
+	const resetSession = async () => {
 		if (st?.timer !== undefined) clock.clearTimeout(st.timer);
 		st = undefined;
-	});
+		turnStartedAt = undefined;
+		lastTurnDurationMs = 0;
+	};
+	nycode.on("session_start", resetSession);
+	nycode.on("session_shutdown", resetSession);
 	nycode.registerCommand("loop", {
 		description: "Repete um prompt: /loop <5m|90s|1h> [--max N] <prompt> | /loop stop",
 		handler: async (args, ctx) => {
@@ -101,8 +126,10 @@ export function registerLoop(
 					"info",
 				);
 			const m = /^(\S+)\s+(?:--max\s+(\d+)\s+)?([\s\S]+)$/.exec(a);
-			const ms = m ? parseInterval(m[1]!) : undefined;
-			if (!m || ms === undefined || ms < minMs)
+			const intervalRaw = m?.[1];
+			const promptRaw = m?.[3];
+			const ms = intervalRaw !== undefined ? parseInterval(intervalRaw) : undefined;
+			if (!m || promptRaw === undefined || ms === undefined || ms < minMs)
 				return ctx.ui.notify(
 					`Intervalo inválido: use Ns/Nm/Nh com no mínimo ${minMs / 1000}s. Uso: /loop 5m <prompt>`,
 					"error",
@@ -114,7 +141,7 @@ export function registerLoop(
 			if (st) stop("substituído por novo loop");
 			lastTurnDurationMs = 0;
 			turnStartedAt = undefined;
-			st = { prompt: m[3]!.trim(), ms, left: max, due: false };
+			st = { prompt: promptRaw.trim(), ms, left: max, timer: undefined, due: false };
 			const effectiveMs = effectiveLoopDelayMs(ms, 0);
 			const spacing =
 				effectiveMs !== ms

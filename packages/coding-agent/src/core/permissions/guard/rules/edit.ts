@@ -112,21 +112,18 @@ function isClaudeCredentialsFile(p: string, hs: string[]): boolean {
 	return false;
 }
 
-function sensitiveFile(path: string, bypass: boolean): Finding | undefined {
-	const hs = homes();
-	const base = basename(path);
-
-	// 1. Hard deny (immune to bypass): agent control/auth files, managed policy, secrets, private keys.
+/** Hard deny: the managed policy files and the agent's own control and auth files. */
+function controlFileFinding(path: string): Finding | undefined {
 	if (isManagedControlPath(path)) return ["deny", `arquivo de política administrada protegido: ${path}`];
 	if (agentDirs().some((dir) => AGENT_DENY_FILES.some((f) => join(dir, f) === path))) {
 		return ["deny", `arquivo crítico do agente protegido: ${path}`];
 	}
-	if (base === "auth.json" || base === ".credentials.json") {
-		return ["deny", `arquivo de credenciais protegido: ${path}`];
-	}
-	if (KEY_FILE_SUFFIXES.some((s) => base.endsWith(s)) || KEY_NAME_RE.test(base)) {
-		return ["deny", `chave/certificado protegido: ${base}`];
-	}
+	return undefined;
+}
+
+/** Hard deny: credential files and folders at fixed places (the home's `.ssh`, `.aws`, ...). */
+function credentialPlaceFinding(path: string): Finding | undefined {
+	const hs = homes();
 	if (
 		isClaudeCredentialsFile(path, hs) ||
 		hs.some((h) => HARD_DENY_HOME_FILES.some((n) => join(h, n) === path)) ||
@@ -134,6 +131,33 @@ function sensitiveFile(path: string, bypass: boolean): Finding | undefined {
 	) {
 		return ["deny", `arquivo de credenciais/segredos protegido: ${path}`];
 	}
+	return undefined;
+}
+
+/**
+ * The hard denies that name a fixed place (managed policy, agent control files, credential folders). A Bash command
+ * that writes there is denied as the Edit tool is; the by-name rules (`*.key`, `.env`) are left out because they
+ * would catch ordinary project files written by a shell redirect.
+ */
+export function protectedPlaceFinding(path: string): Finding | undefined {
+	return controlFileFinding(path) ?? credentialPlaceFinding(path);
+}
+
+function sensitiveFile(path: string, bypass: boolean): Finding | undefined {
+	const hs = homes();
+	const base = basename(path);
+
+	// 1. Hard deny (immune to bypass): agent control/auth files, managed policy, secrets, private keys.
+	const control = controlFileFinding(path);
+	if (control) return control;
+	if (base === "auth.json" || base === ".credentials.json") {
+		return ["deny", `arquivo de credenciais protegido: ${path}`];
+	}
+	if (KEY_FILE_SUFFIXES.some((s) => base.endsWith(s)) || KEY_NAME_RE.test(base)) {
+		return ["deny", `chave/certificado protegido: ${base}`];
+	}
+	const credential = credentialPlaceFinding(path);
+	if (credential) return credential;
 
 	// 2. Project `.env` / `.env.*` (non-example): denied under bypass, interactive ask otherwise.
 	if ((base === ".env" || base.startsWith(".env.")) && !ENV_SAFE_SUFFIXES.some((s) => base.endsWith(s))) {

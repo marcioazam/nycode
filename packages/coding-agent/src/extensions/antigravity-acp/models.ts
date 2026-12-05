@@ -116,9 +116,9 @@ export function projectModels(models: readonly AcpModelInfo[]): Model<typeof API
 		const parsed = effortFromName(candidate.name) ?? effortFromId(id);
 		const key = parsed?.baseName.toLowerCase();
 		const group = key ? groups.get(key) : undefined;
-		if (group && Object.keys(group.variants).length >= 2) {
-			if (emittedGroups.has(key!)) continue;
-			emittedGroups.add(key!);
+		if (key && group && Object.keys(group.variants).length >= 2) {
+			if (emittedGroups.has(key)) continue;
+			emittedGroups.add(key);
 			for (const member of group.members) emittedIds.add(member.modelId.trim());
 			projected.push(reasoningModel(canonicalId(group.name, group.variants), group.name, group.variants));
 			continue;
@@ -289,7 +289,8 @@ function canonicalId(name: string, variants: Variants): string {
 	const bases = Object.values(variants)
 		.filter((value): value is string => typeof value === "string")
 		.map((value) => splitEffortSuffix(value)?.base ?? value);
-	if (bases.length > 0 && bases.every((value) => value === bases[0])) return bases[0]!;
+	const firstBase = bases[0];
+	if (firstBase !== undefined && bases.every((value) => value === firstBase)) return firstBase;
 	return name
 		.toLowerCase()
 		.replace(/[^a-z0-9.]+/gu, "-")

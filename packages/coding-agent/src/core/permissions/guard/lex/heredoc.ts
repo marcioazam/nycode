@@ -5,7 +5,12 @@ const HEREDOC_HEAD_RE = /<<[-~]?[ \t]*(['"]?)([\p{L}\p{N}_]+)\1/uy;
 const SHELL_WORD_RE =
 	/(?<![\p{L}\p{N}_.-])(?:(?:ba|z|da|k|fi)?sh|source|eval)(?![\p{L}\p{N}_])(?!\.)|(?<![\p{L}\p{N}_.-])\.(?![\p{L}\p{N}_.-])/gu;
 const BOMB_OPEN_RE = /\(\)\s*\{/g;
-const BOMB_BODY_RE = /\s*(\S{1,64}?)\s*\|\s*(\S{1,64}?)\s*&\s*\}/uy;
+const BOMB_KEYWORD_RE = /\bfunction\s+([^\s(){};&|]{1,64})\s*(?:\(\)\s*)?\{/g;
+const BOMB_NAME_AT_END_RE = /([^\s(){};&|]{1,64})$/;
+/** A job-control `&`: not `&&`, `>&`, `&>` or `|&`. */
+const BACKGROUND_AMP_RE = /(?<![&>|])&(?![&>])/;
+/** How far into a function body the fork bomb check looks. */
+const BOMB_WINDOW = 256;
 const WORD_START = " \t\n;&|(";
 
 export const commentStart = (cmd: string, i: number): boolean => i === 0 || WORD_START.includes(cmd[i - 1]);
@@ -220,15 +225,39 @@ export function maskText(cmd: string): string {
 	return out.join("");
 }
 
-/** `name(){ name|name& }` for any name. One pass: each `(){` looks at a short window only. */
+/** The text of the function body that opens at `from` (just after its `{`), up to the matching `}` or the window. */
+function functionBody(text: string, from: number): string {
+	let depth = 0;
+	const end = Math.min(text.length, from + BOMB_WINDOW);
+	for (let i = from; i < end; i++) {
+		if (text[i] === "{") depth++;
+		else if (text[i] === "}" && depth-- === 0) return text.slice(from, i);
+	}
+	return text.slice(from, end);
+}
+
+/** A body that calls its own function twice and puts a call in the background doubles the processes on every call. */
+function recursesInBackground(body: string, name: string): boolean {
+	const calls = body.split(/[\s;&|()<>]+/).filter((word) => word === name).length;
+	return calls >= 2 && BACKGROUND_AMP_RE.test(body);
+}
+
+/**
+ * A function that calls itself at least twice with a background job in its body: the classic colon bomb, `f(){ f&f& }`,
+ * `function f { f|f& }`, `f(){ true; f|f& }`. One pass: each opening looks at a short window only.
+ */
 export function forkBomb(text: string): boolean {
 	BOMB_OPEN_RE.lastIndex = 0;
 	for (let m = BOMB_OPEN_RE.exec(text); m !== null; m = BOMB_OPEN_RE.exec(text)) {
 		let j = m.index;
 		while (j > 0 && " \t\n\r\f\v".includes(text[j - 1])) j--;
-		BOMB_BODY_RE.lastIndex = m.index + m[0].length;
-		const b = BOMB_BODY_RE.exec(text);
-		if (b && b[1] === b[2] && text.slice(0, j).endsWith(b[1])) return true;
+		const name = BOMB_NAME_AT_END_RE.exec(text.slice(Math.max(0, j - 65), j))?.[1];
+		if (name !== undefined && recursesInBackground(functionBody(text, m.index + m[0].length), name)) return true;
+	}
+	BOMB_KEYWORD_RE.lastIndex = 0;
+	for (let m = BOMB_KEYWORD_RE.exec(text); m !== null; m = BOMB_KEYWORD_RE.exec(text)) {
+		const name = m[1];
+		if (name !== undefined && recursesInBackground(functionBody(text, m.index + m[0].length), name)) return true;
 	}
 	return false;
 }

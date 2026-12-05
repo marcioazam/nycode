@@ -1,5 +1,5 @@
-import type { Component } from "../tui.ts";
-import { truncateToWidth, visibleWidth } from "../utils.ts";
+import { truncateToWidth, visibleWidth } from "../ansi-text/ansi-text.ts";
+import type { Component } from "../tui/component.ts";
 
 /**
  * Text component that truncates to fit viewport width
@@ -30,8 +30,9 @@ export class TruncatedText implements Component {
 			result.push(emptyLine);
 		}
 
-		// Calculate available width after horizontal padding
-		const availableWidth = Math.max(1, width - this.paddingX * 2);
+		// Reduce the padding when necessary so the text and padding fit within the width (same rule as Text).
+		const paddingX = Math.min(this.paddingX, Math.max(0, Math.floor((width - 1) / 2)));
+		const availableWidth = Math.max(1, width - paddingX * 2);
 
 		// Take only the first line (stop at newline)
 		let singleLineText = this.text;
@@ -44,8 +45,8 @@ export class TruncatedText implements Component {
 		const displayText = truncateToWidth(singleLineText, availableWidth);
 
 		// Add horizontal padding
-		const leftPadding = " ".repeat(this.paddingX);
-		const rightPadding = " ".repeat(this.paddingX);
+		const leftPadding = " ".repeat(paddingX);
+		const rightPadding = " ".repeat(paddingX);
 		const lineWithPadding = leftPadding + displayText + rightPadding;
 
 		// Pad line to exactly width characters

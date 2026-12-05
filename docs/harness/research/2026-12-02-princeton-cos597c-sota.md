@@ -160,7 +160,7 @@ Status: **T** = texto completo, **A** = só abstract, **R** = repetido de outra 
 ## Registro de decisões
 
 - 2026-12-02, tarefa 3 (**cancelada**): não criar `NYCODE_OBS_MASK`. Seria uma quinta poda, sobreposta às que já
-  existem em `core/compaction/microcompact.ts`, todas desligadas (AC4):
+  existem em `core/compaction/pruning/microcompact.ts`, todas desligadas (AC4):
   - Passe determinístico (`NYCODE_MICROCOMPACT=1`). Troca resultados antigos de `read`, `bash` e afins pelo marcador
     `[Old tool result content cleared]` e mantém intactos os 5 grupos de chamadas mais recentes. Roda só com o cache
     frio (pausa maior que o TTL) ou a 90% do limiar de compactação. É o mascaramento do Complexity Trap (AC3), com
@@ -316,7 +316,7 @@ A única troca foi `impeccable-1` → `web-ui-craft`, e a precisão é 1,0 em qu
 chegam ao catálogo só com o nome (ver tarefa 9), 15 têm recall 0.
 
 **Catálogo truncado.** O orçamento do catálogo é `min(janela × 0,01; 8.000)` caracteres para nomes e descrições
-(`core/skills.ts`, `formatSkillsForPrompt`). Com 43 skills e descrições de cerca de 207 caracteres, o total seria
+(`core/prompts/skills.ts`, `formatSkillsForPrompt`). Com 43 skills e descrições de cerca de 207 caracteres, o total seria
 12.922. Por isso as descrições finais caem, de `ci-pipeline-design` em diante, o que inclui `tdd`, `pr-review`,
 `security-audit`, `diagnose` e `git-workflow`. Uma réplica do cálculo em Python bate com a lista que o próprio
 modelo relatou do seu prompt. A tarefa 9 testou se essa é a causa do recall baixo: não é.

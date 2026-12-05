@@ -1,6 +1,7 @@
 /** Board, task queue (exclusive claims) and roster. Contract: types.ts. */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isRecord } from "../../_shared/util/values.ts";
 import { appendJsonl, readJsonl, readRecords } from "../fleet/store.ts";
 import { teamDir } from "./store.ts";
 import {
@@ -16,6 +17,10 @@ import {
 } from "./types.ts";
 
 const NO_DIR = { ok: false, error: "team: no fleet directory" } as const;
+
+function errnoCode(error: unknown): string | undefined {
+	return isRecord(error) && typeof error.code === "string" ? error.code : undefined;
+}
 
 // ---- board -------------------------------------------------------------------------
 
@@ -72,7 +77,11 @@ export function listTasks(dir: string): TeamTask[] {
 		if (!task) continue;
 		const claim = readJson<{ by: string; agent: string }>(path.join(td, `claim-${m[1]}.json`));
 		const done = readJson<{ by: string; note: string }>(path.join(td, `done-${m[1]}.json`));
-		out.push({ ...task, claimedBy: claim?.by, claimedAgent: claim?.agent, done });
+		out.push({
+			...task,
+			...(claim ? { claimedBy: claim.by, claimedAgent: claim.agent } : {}),
+			...(done ? { done } : {}),
+		});
 	}
 	return out.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
 }
@@ -82,7 +91,7 @@ const exclusive = (file: string, data: unknown): boolean => {
 		fs.writeFileSync(file, JSON.stringify(data), { flag: "wx", mode: 0o600 });
 		return true;
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+		if (errnoCode(error) === "EEXIST") return false;
 		throw error;
 	}
 };
@@ -210,8 +219,12 @@ export function updateTask(
 	const updated = { ...stored, title, revision: next, blockedBy };
 	const file = path.join(td, `task-${n}.json`);
 	const tmp = `${file}.${process.pid}.${next}.tmp`;
-	fs.writeFileSync(tmp, JSON.stringify(updated), { mode: 0o600 });
-	fs.renameSync(tmp, file);
+	try {
+		fs.writeFileSync(tmp, JSON.stringify(updated), { mode: 0o600 });
+		fs.renameSync(tmp, file);
+	} finally {
+		fs.rmSync(tmp, { force: true });
+	}
 	return { ok: true, revision: next };
 }
 
@@ -240,7 +253,7 @@ function isPidAlive(pid: number): boolean {
 		process.kill(pid, 0);
 		return true;
 	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "EPERM";
+		return errnoCode(error) === "EPERM";
 	}
 }
 
@@ -407,13 +420,16 @@ export function roster(dir: string): RosterEntry[] {
 	const tasks = listTasks(dir);
 	return readRecords(dir)
 		.sort((a, b) => a.startedAt - b.startedAt)
-		.map((r) => ({
-			id: r.id,
-			agent: r.agent,
-			depth: r.depth,
-			parent: r.parentId ?? "main",
-			state: r.state,
-			task: r.task.slice(0, 120),
-			claimed: tasks.find((t) => open(t) && t.claimedBy === r.id)?.id,
-		}));
+		.map((r) => {
+			const claimed = tasks.find((t) => open(t) && t.claimedBy === r.id)?.id;
+			return {
+				id: r.id,
+				agent: r.agent,
+				depth: r.depth,
+				parent: r.parentId ?? "main",
+				state: r.state,
+				task: r.task.slice(0, 120),
+				...(claimed !== undefined ? { claimed } : {}),
+			};
+		});
 }

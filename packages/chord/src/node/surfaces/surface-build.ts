@@ -10,9 +10,9 @@ import type { FollowAttach, FollowObserver } from "../../host/index.ts";
 import type { ScriptSet, ScriptsState } from "../../surfaces/index.ts";
 import type { HttpResponse } from "../http/index.ts";
 import type { BaseInputs, Built, Plugins, RolloutStep } from "../plugins/index.ts";
-import { type BaseBundle, type BasePlatform, type BaseResolution, buildBase } from "./bundle.ts";
-import { PublishedScripts } from "./published.ts";
-import { served } from "./served.ts";
+import { type BaseBundle, type BasePlatform, type BaseResolution, buildBase } from "./serving/bundle.ts";
+import { PublishedScripts } from "./serving/published.ts";
+import { served } from "./serving/served.ts";
 
 /** How a surface's build ended: built (its base bundle's hash and inputs), or failed (esbuild's failure). */
 export type SurfaceBuilt =

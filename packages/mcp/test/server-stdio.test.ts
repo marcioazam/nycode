@@ -1,5 +1,5 @@
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createStdioMcpServer, LATEST_PROTOCOL_VERSION, McpClient, PipeTransport } from "../src/index.ts";
 
 describe("StdioMcpServer", () => {
@@ -111,6 +111,57 @@ describe("StdioMcpServer", () => {
 		clientToServer.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params })}\n`);
 		const response = JSON.parse(await firstLine) as { result?: { protocolVersion?: string } };
 		expect(response.result?.protocolVersion).toBe("2025-11-25");
+		await server.stop();
+	});
+});
+
+describe("StdioMcpServer framing", () => {
+	function startEchoServer() {
+		const input = new PassThrough();
+		const output = new PassThrough();
+		const server = createStdioMcpServer({
+			serverInfo: { name: "framing", version: "1.0.0" },
+			input,
+			output,
+			tools: [
+				{
+					name: "echo",
+					inputSchema: { type: "object" },
+					execute: async (args) => ({ content: [{ type: "text", text: String(args.text) }] }),
+				},
+			],
+		});
+		server.start();
+		const replies: unknown[] = [];
+		let text = "";
+		output.on("data", (chunk: Buffer) => {
+			text += chunk.toString("utf8");
+			const lines = text.split("\n");
+			text = lines.pop() ?? "";
+			for (const line of lines) replies.push(JSON.parse(line));
+		});
+		return { input, server, replies };
+	}
+
+	it("decodes a multibyte character split across two chunks", async () => {
+		const { input, server, replies } = startEchoServer();
+		const line = Buffer.from(
+			`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "echo", arguments: { text: "é" } } })}\n`,
+		);
+		const split = line.indexOf(Buffer.from("é")) + 1;
+		input.write(line.subarray(0, split));
+		input.write(line.subarray(split));
+		await vi.waitFor(() => expect(replies).toHaveLength(1));
+		expect(replies[0]).toEqual({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "é" }] } });
+		await server.stop();
+	});
+
+	it("answers valid JSON that is not a JSON-RPC message with Invalid Request, and bad JSON with Parse error", async () => {
+		const { input, server, replies } = startEchoServer();
+		input.write('{"jsonrpc":"2.0","id":1}\n');
+		input.write("{not json\n");
+		await vi.waitFor(() => expect(replies).toHaveLength(2));
+		expect(replies.map((reply) => (reply as { error: { code: number } }).error.code)).toEqual([-32600, -32700]);
 		await server.stop();
 	});
 });

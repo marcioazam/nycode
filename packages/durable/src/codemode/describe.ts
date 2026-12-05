@@ -6,10 +6,15 @@
  * (with its description) whether or not it has tools yet, so the section stays the same when an extension's deferred
  * tools come and go (an MCP server connecting); the tool's description never changes.
  */
+import type { JsonValue } from "@nycode/chord/json";
 import type { CodemodeJsonSchema } from "@nycode/codemode";
 import { renderToolSample, toCodemodeIdentifier } from "@nycode/codemode/declarations";
-import type { Extension, ToolNamespace, ToolRegistration } from "../harness/types.ts";
+import type { CodemodeHostCall } from "@nycode/codemode/portable";
+import type { Extension, ToolNamespace } from "../harness/extensions/types.ts";
+import type { ToolRegistration } from "../harness/types.ts";
+import { rankDocuments } from "../tool-search/ranking.ts";
 import { MODELS_DESCRIPTION } from "./models.ts";
+import { DEFAULT_SEARCH_LIMIT, type Start } from "./records.ts";
 
 /** Default token budget of the tool declarations in the `codemode` section, as in the coding agent. */
 export const DEFAULT_CODEMODE_INLINE_BUDGET = 3000;
@@ -150,4 +155,53 @@ export function codemodeSection(
 		for (const entry of entries) if (shown.has(entry.name)) toolSections.push(entry.section);
 	}
 	return toolSections.join("\n\n");
+}
+
+/** `searchTools()`, `describeTool()`, `describeNamespace()`: answered from the start data. */
+export function discover(start: Start, call: CodemodeHostCall): JsonValue | undefined {
+	const args = Array.isArray(call.args) ? call.args : [];
+	const { namespaces } = start;
+	const tools = start.tools.filter((tool) => tool.hidden !== true);
+	const namespaceOfTool = (name: string) => namespaces.find((namespace) => namespace.tools.includes(name));
+	const matchesNamespace = (namespace: Start["namespaces"][number], query: string) =>
+		namespace.name === query || toCodemodeIdentifier(namespace.name) === toCodemodeIdentifier(query);
+	if (call.name === "describeTool") {
+		const [name] = args;
+		if (typeof name !== "string") throw new Error("describeTool() expects a tool name");
+		return tools.find((tool) => tool.name === name || tool.jsName === name)?.description;
+	}
+	if (call.name === "describeNamespace") {
+		const [name] = args;
+		if (typeof name !== "string") throw new Error("describeNamespace() expects a namespace name");
+		const namespace = namespaces.find((candidate) => matchesNamespace(candidate, name));
+		if (namespace === undefined) return undefined;
+		return {
+			name: namespace.name,
+			...(namespace.description === undefined ? {} : { description: namespace.description }),
+			...(namespace.instructions === undefined ? {} : { instructions: namespace.instructions }),
+			tools: namespace.tools.map((tool) => toCodemodeIdentifier(tool)),
+		};
+	}
+	const [query, options] = args as [unknown, { limit?: unknown; namespace?: unknown } | undefined];
+	if (typeof query !== "string") throw new Error("searchTools() expects a query string");
+	const limit = options?.limit ?? DEFAULT_SEARCH_LIMIT;
+	if (typeof limit !== "number" || !Number.isInteger(limit) || limit <= 0) {
+		throw new Error("searchTools() limit must be a positive integer");
+	}
+	const namespace = options?.namespace;
+	if (namespace !== undefined && namespace !== null && typeof namespace !== "string") {
+		throw new Error("searchTools() namespace must be a string");
+	}
+	const documents = tools.flatMap((tool) => {
+		const own = namespaceOfTool(tool.name);
+		if (typeof namespace === "string" && (own === undefined || !matchesNamespace(own, namespace))) return [];
+		const namespaceText =
+			own === undefined ? "" : [own.name, own.description ?? "", own.instructions ?? ""].join(" ");
+		// `description` is the tool's sample: its description and declaration, with the parameters' names and descriptions.
+		return [{ name: tool.name, text: tool.description, namespaceText }];
+	});
+	return rankDocuments(query, documents, limit).map((name) => {
+		const tool = tools.find((candidate) => candidate.name === name)!;
+		return { name: tool.jsName, description: tool.description };
+	});
 }

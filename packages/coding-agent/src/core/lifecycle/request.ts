@@ -81,6 +81,9 @@ export function readRequest(file: string, launch: LaunchState, uid: number | und
 	} catch {
 		return { kind: "invalid" };
 	}
+	if (typeof json !== "object" || json === null || Array.isArray(json)) {
+		return { kind: "invalid" };
+	}
 	const req = json as {
 		v?: unknown;
 		sessionFile?: unknown;

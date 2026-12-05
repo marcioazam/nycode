@@ -2,9 +2,9 @@
 // without waiting for `ready`), a ready one by what it said it runs (`PluginRuntime.runs`). The workers component's
 // rollouts decide with these, and so does an app's own runner (ERNDL-1309).
 
-import type { BuiltFacet } from "../plugins/build.ts";
 import type { PluginScript } from "../plugins/runtime.ts";
-import type { Runs } from "./control.ts";
+import type { BuiltFacet } from "../plugins/scripts/build.ts";
+import type { Runs } from "./coordination/control.ts";
 
 /**
  * A start message's set as a decision reads it: each script's digest by plugin and each failed build (by identity),

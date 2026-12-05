@@ -9,10 +9,10 @@ import { setFlagsFromString } from "node:v8";
 import type { Context } from "../../context/index.ts";
 import type { Principal } from "../../data/index.ts";
 import type { Host, LoadReport, PluginFacet, PluginFailure, ReloadReport } from "../../host/index.ts";
-import { LoadedFacets, type Prepared, type SetEntry } from "../../surfaces/loaded.ts";
-import type { BuiltFacet } from "./build.ts";
-import type { DiscoveryProblem, Plugin } from "./discover.ts";
-import { evaluateFacet, type HostPackages } from "./evaluate.ts";
+import { LoadedFacets, type Prepared, type SetEntry } from "../../surfaces/plugin-scripts/loaded.ts";
+import type { BuiltFacet } from "./scripts/build.ts";
+import { evaluateFacet, type HostPackages } from "./scripts/evaluate.ts";
+import type { DiscoveryProblem, Plugin } from "./sources/discover.ts";
 
 /** One plugin's facet of a kind as shipped to a host (plain data): its build and its plugin record. */
 export type PluginScript = { readonly plugin: Plugin; readonly built: BuiltFacet };

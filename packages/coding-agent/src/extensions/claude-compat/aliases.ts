@@ -89,7 +89,7 @@ export const ALIASES: Readonly<Record<string, AliasRule>> = {
 
 export type Resolved =
 	| { kind: "pass" }
-	| { kind: "rewrite"; text: string; notice?: string }
+	| { kind: "rewrite"; text: string; notice?: string | undefined }
 	| { kind: "refuse"; notice: string };
 
 const SLASH = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/;
@@ -98,8 +98,9 @@ const SLASH = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/;
 export function resolveAlias(text: string, has: (name: string) => boolean = () => false): Resolved {
 	const m = SLASH.exec(text.trim());
 	if (!m) return { kind: "pass" };
-	const name = m[1]!;
-	const rule = Object.hasOwn(ALIASES, name) ? ALIASES[name]! : undefined;
+	const name = m[1];
+	if (!name) return { kind: "pass" };
+	const rule = Object.hasOwn(ALIASES, name) ? ALIASES[name] : undefined;
 	if (!rule || has(name)) return { kind: "pass" };
 	const args = (m[2] ?? "").trim();
 	if (!args && rule.passBare) return { kind: "pass" };

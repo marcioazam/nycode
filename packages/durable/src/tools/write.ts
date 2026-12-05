@@ -1,10 +1,10 @@
 import { obj, type Static, str } from "@nycode/schema";
 import { getOrThrow } from "../env/index.ts";
-import { defineTool } from "../harness/define.ts";
+import { defineTool } from "../harness/extensions/define.ts";
 import type { ToolRegistration } from "../harness/types.ts";
 import { requireEnv } from "./env.ts";
-import { withFileMutationQueue } from "./file-mutation-queue.ts";
-import { resolveToolPath } from "./path-utils.ts";
+import { withFileMutationQueue } from "./file-operations/file-mutation-queue.ts";
+import { resolveToolPath } from "./file-operations/path-utils.ts";
 
 const writeSchema = obj(
 	{

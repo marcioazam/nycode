@@ -2,6 +2,7 @@
 // sandbox's output however it chunks them, each message checked, and anything malformed or oversized refused, so the
 // sandbox ends and the launcher goes on (Opus E3).
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { FrameReader, launcherFrame, MAX_PIPE_FRAME } from "../../../src/node/tui/pipe.ts";
 
@@ -56,5 +57,45 @@ describe("reading the sandbox's frames", () => {
 		const headerLength = input.readUInt32BE(4);
 		expect(JSON.parse(input.toString("utf8", 8, 8 + headerLength))).toEqual({ kind: "input" });
 		expect(input.toString("utf8", 8 + headerLength)).toBe("y");
+	});
+});
+
+describe("properties", () => {
+	it("reads the same messages however the bytes are chunked (fast-check)", () => {
+		const message = fc.oneof(
+			fc.string({ unit: fc.constantFrom(..."abcé x1"), maxLength: 30 }).map((data) => ({
+				header: { kind: "write" as const },
+				body: Buffer.from(data),
+			})),
+			fc.tuple(fc.integer({ min: 0, max: 100 }), fc.uint8Array({ maxLength: 30 })).map(([socket, bytes]) => ({
+				header: { kind: "socket_send" as const, socket },
+				body: Buffer.from(bytes.buffer),
+			})),
+		);
+		fc.assert(
+			fc.property(
+				fc.array(message, { maxLength: 6 }),
+				fc.array(fc.integer({ min: 1, max: 40 }), { minLength: 1, maxLength: 200 }),
+				(frames, sizes) => {
+					const bytes = Buffer.concat(frames.map(({ header, body }) => frame(header, body)));
+					const chunks: Buffer[] = [];
+					let at = 0;
+					for (let index = 0; at < bytes.length; index++) {
+						const size = sizes[index % sizes.length]!;
+						chunks.push(bytes.subarray(at, at + size));
+						at += size;
+					}
+					const reader = new FrameReader();
+					const read = chunks.flatMap((chunk) => reader.push(chunk));
+					expect(read).toEqual(
+						frames.map(({ header, body }) =>
+							header.kind === "write"
+								? { kind: "write", data: body.toString("utf8") }
+								: { kind: "socket_send", socket: header.socket, bytes: new Uint8Array(body) },
+						),
+					);
+				},
+			),
+		);
 	});
 });

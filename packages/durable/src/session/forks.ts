@@ -1,18 +1,10 @@
 import type { Context } from "@nycode/chord/context";
-import { addressId } from "../documents.ts";
-import type {
-	ConversationId,
-	Cursor,
-	DocumentCopySource,
-	DocumentCreate,
-	DocumentId,
-	DocumentPoint,
-	DocumentRecord,
-	EntryId,
-	Storage,
-} from "../types.ts";
+import { addressId } from "../definitions/documents.ts";
+import type { Cursor, DocumentCopySource, DocumentPoint, Storage } from "../storage/types.ts";
+import type { ConversationId, DocumentCreate, DocumentId, DocumentRecord, EntryId } from "../types.ts";
 
-const SCAN_PAGE_SIZE = 256;
+/** Records read per page when the Session scans documents for itself. */
+export const SCAN_PAGE_SIZE = 256;
 
 type ForkPolicy = "asOf" | "current";
 

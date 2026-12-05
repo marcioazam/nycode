@@ -1,4 +1,4 @@
-// Nycode's footer (coding-agent interactive/components/footer.ts) on p2 data, registered as the runtime's `footer` slot.
+// Nycode's footer (coding-agent interactive/components/input-area/footer.ts) on p2 data, registered as the runtime's `footer` slot.
 // Provenance (p2-tui-port.md section 1.16): token and cost stats are the viewed conversation's (`nycode.usage`), the cache
 // hit rate is its latest committed response's, context tokens are its active-context estimate, and the context window
 // comes from the owner's model catalog, else from the conversation's guest-safe model metadata (`Chat.model`, P3);

@@ -19,9 +19,9 @@
 // members: `properties`, then `patternProperties`, then `additionalProperties` for keys neither names; tuple items by
 // `prefixItems` (or a draft-7 `items` array), the rest by `items`. Draft 7's `additionalItems` is not coerced.
 
-import type { Compiler } from "./compiler.ts";
-import { isSchemaObject } from "./resolver.ts";
-import { sharedRegex } from "./shared.ts";
+import type { Compiler } from "./compile/compiler.ts";
+import { sharedRegex } from "./compile/regex-cache.ts";
+import { isSchemaObject } from "./compile/resolver.ts";
 import type { SchemaObject } from "./types.ts";
 
 /** Coerces values for one compiled schema. */
@@ -398,7 +398,8 @@ export class Coercer {
 			out[key] = next;
 		};
 		for (const [key, property] of Object.entries(properties)) {
-			if (key in value) set(key, this.coerceTypes(value[key], property, base));
+			// Own keys only: `in` would read an inherited `__proto__` and write it back as the copy's prototype.
+			if (Object.hasOwn(value, key)) set(key, this.coerceTypes(value[key], property, base));
 		}
 		for (const key of Object.keys(value)) {
 			let matched = Object.hasOwn(properties, key);
@@ -499,7 +500,7 @@ function tryNumber(value: unknown): Converted<number> {
 /** TypeBox's TryBigInt of a string: `12n`, `12.5` (truncated) or `12`; true and false are not reached from tryNumber. */
 function bigIntOfString(value: string): bigint | undefined {
 	if (/^-?(0|[1-9]\d*)n$/.test(value)) return BigInt(value.slice(0, -1));
-	if (/^-?(0|[1-9]\d*)\.\d+$/.test(value)) return BigInt(value.split(".")[0]);
+	if (/^-?(0|[1-9]\d*)\.\d+$/.test(value)) return BigInt(value.slice(0, value.indexOf(".")));
 	if (/^-?(0|[1-9]\d*)$/.test(value)) return BigInt(value);
 	return undefined;
 }

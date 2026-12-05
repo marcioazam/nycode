@@ -1,10 +1,10 @@
 /**
- * Clicar numa imagem do transcript (Image do @nycode/tui: resultado de tool, screenshot, MCP) abre o arquivo no
- * visualizador do sistema. Define Image.prototype.handleMouse; só o clique esquerdo
- * simples (release sem arrasto, sem modificadores) age, o resto devolve undefined (seleção e rolagem intactas).
- * Override do abridor: NYCODE_IMAGE_OPENER (testes). Temporários em os.tmpdir()/nycode-images-<uid>-<pid> (0700), apagados no exit.
- * Também pinta o fundo da tool atrás da imagem (fundo.ts).
- * Reverter: apagar este diretório (e o link em ~/.nycode/agent/extensions).
+ * Clicking an image in the transcript (@nycode/tui Image: tool result, screenshot, MCP) opens the
+ * file in the system viewer. Defines Image.prototype.handleMouse; only a plain left click
+ * (release without drag or modifiers) acts, everything else returns undefined so selection and
+ * scrolling stay intact.
+ * Opener override: NYCODE_IMAGE_OPENER (tests). Temp files live in os.tmpdir()/nycode-images-<uid>-<pid>
+ * (mode 0700) and are removed on exit. Also paints the tool background behind the image (image-background.ts).
  */
 
 import { spawn } from "node:child_process";
@@ -14,25 +14,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Image, type TuiMouseEvent, type TuiMouseEventResult } from "@nycode/tui";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { ToolExecutionComponent } from "../../modes/interactive/components/tool-execution.ts";
-import { instalarFundo } from "./fundo.ts";
+import { ToolExecutionComponent } from "../../modes/interactive/components/tool-output/tool-execution.ts";
+import { errorMessage } from "../_shared/util/values.ts";
+import { instalarFundo } from "./image-background.ts";
 
-const EXT: Record<string, string> = {
-	"image/png": "png",
-	"image/jpeg": "jpg",
-	"image/jpg": "jpg",
-	"image/gif": "gif",
-	"image/webp": "webp",
-};
+const EXT = new Map<string, string>([
+	["image/png", "png"],
+	["image/jpeg", "jpg"],
+	["image/jpg", "jpg"],
+	["image/gif", "gif"],
+	["image/webp", "webp"],
+]);
 type ImagemClicavel = { base64Data: string; mimeType: string };
 export const MAX_BYTES = 50 * 1024 * 1024;
-// Um diretório por processo (antes nycode-images-<uid> compartilhado, que a saída de uma sessão apagava inteiro).
+// One temp directory per process so another exiting session never deletes this session's files.
 const dir = () => join(tmpdir(), `nycode-images-${process.getuid?.() ?? 0}-${process.pid}`);
 let cleanup = false;
 
-/** Grava a imagem (nome por hash) e devolve o caminho; undefined se base64 vazio/inválido, mime desconhecido ou grande demais; lança se o diretório/arquivo temporário não for nosso. */
+/** Writes the image (content-hashed filename) and returns its path; returns undefined on empty/invalid
+ * base64, unknown MIME type, or oversized payload; throws if the temp directory/file is unsafe. */
 export function writeTemp(base64: string, mime: string, d = dir()): string | undefined {
-	const ext = EXT[mime?.toLowerCase()];
+	const ext = typeof mime === "string" ? EXT.get(mime.toLowerCase()) : undefined;
 	if (
 		!ext ||
 		typeof base64 !== "string" ||
@@ -44,7 +46,7 @@ export function writeTemp(base64: string, mime: string, d = dir()): string | und
 	if (bytes.length === 0 || bytes.length > MAX_BYTES) return undefined;
 	mkdirSync(d, { recursive: true, mode: 0o700 });
 	const uid = process.getuid?.() ?? 0;
-	const sd = lstatSync(d); // /tmp é compartilhado: só diretório real, nosso e 0700 (sem chmod: recusa em vez de adotar)
+	const sd = lstatSync(d); // /tmp is shared: require a real, user-owned 0700 directory (refuse rather than chmod)
 	if (!sd.isDirectory() || sd.uid !== uid || (sd.mode & 0o777) !== 0o700)
 		throw new Error(`diretório temporário inseguro: ${d}`);
 	const file = join(d, `${createHash("sha256").update(bytes).digest("hex").slice(0, 24)}.${ext}`);
@@ -52,7 +54,7 @@ export function writeTemp(base64: string, mime: string, d = dir()): string | und
 		writeFileSync(file, bytes, { mode: 0o600, flag: "wx" });
 	} catch (e) {
 		if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-		const sf = lstatSync(file); // já existe: só reutiliza arquivo regular nosso (nunca symlink)
+		const sf = lstatSync(file); // already exists: only reuse a regular user-owned file (never a symlink)
 		if (!sf.isFile() || sf.uid !== uid) throw new Error(`arquivo temporário inseguro: ${file}`);
 	}
 	if (!cleanup) {
@@ -70,29 +72,38 @@ export function openFile(file: string, onError: (m: string) => void): void {
 	const opener = process.env.NYCODE_IMAGE_OPENER || (process.platform === "darwin" ? "open" : "xdg-open");
 	try {
 		const child = spawn(opener, [file], { detached: true, stdio: "ignore" });
-		child.on("error", (e) => onError(`não abriu a imagem: ${e.message}`));
+		child.on("error", (e) => onError(`não abriu a imagem: ${errorMessage(e)}`));
 		child.unref();
 	} catch (e) {
-		onError(`não abriu a imagem: ${(e as Error).message}`);
+		onError(`não abriu a imagem: ${errorMessage(e)}`);
 	}
 }
 
 let notify: (m: string) => void = () => {};
 
-// Clique repetido na mesma imagem não decodifica nem hasheia de novo (até 70 MB): caminho por base64Data.
+// Repeated clicks on the same image avoid re-decoding and re-hashing (up to 70 MB), keyed by base64Data.
 const CACHE_MAX = 8;
 const cache = new Map<string, { mime: string; dir: string; file: string }>();
 
-/** Triagem barata no clique (sem varrer os até 70 MB): o que a validação completa de writeTemp rejeitaria de cara. */
+function cacheSet(base64: string, entry: { mime: string; dir: string; file: string }): void {
+	if (cache.size >= CACHE_MAX) {
+		const oldest = cache.keys().next().value;
+		if (oldest !== undefined) cache.delete(oldest);
+	}
+	cache.set(base64, entry);
+}
+
+/** Cheap click-time pre-check (without scanning up to 70 MB) matching what writeTemp rejects upfront. */
 const plausible = (base64: unknown, mime: string): base64 is string =>
 	typeof base64 === "string" &&
 	base64.length > 0 &&
 	base64.length <= MAX_BYTES * 1.4 &&
-	!!EXT[mime?.toLowerCase()] &&
+	typeof mime === "string" &&
+	EXT.has(mime.toLowerCase()) &&
 	/^[A-Za-z0-9+/]+={0,2}$/.test(base64.slice(0, 256)) &&
 	/^[A-Za-z0-9+/=]+$/.test(base64.slice(-256));
 
-/** Ainda é arquivo regular nosso? (o /tmp é compartilhado: nunca abrir symlink nem arquivo de outro uid) */
+/** Verifies the cached path is still a regular file owned by this user (never follow symlinks in /tmp). */
 function cachedFile(base64: string, mime: string, d: string): string | undefined {
 	const hit = cache.get(base64);
 	if (!hit || hit.mime !== mime || hit.dir !== d) return undefined;
@@ -100,7 +111,7 @@ function cachedFile(base64: string, mime: string, d: string): string | undefined
 		const st = lstatSync(hit.file);
 		if (st.isFile() && st.uid === (process.getuid?.() ?? 0)) return hit.file;
 	} catch {
-		/* apagado */
+		/* deleted */
 	}
 	cache.delete(base64);
 	return undefined;
@@ -108,16 +119,13 @@ function cachedFile(base64: string, mime: string, d: string): string | undefined
 
 let ultima: { base64: string; mime: string } | undefined;
 
-/** Abre a última imagem pelo mesmo caminho do clique (gravação, cache e abridor). */
+/** Opens the most recently clicked image through the same write, cache, and opener path. */
 export function abrirUltima(): boolean {
 	if (!ultima || !plausible(ultima.base64, ultima.mime)) return false;
 	const d = dir();
 	const file = cachedFile(ultima.base64, ultima.mime, d) ?? writeTemp(ultima.base64, ultima.mime, d);
 	if (!file) return false;
-	if (!cache.has(ultima.base64)) {
-		if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
-		cache.set(ultima.base64, { mime: ultima.mime, dir: d, file });
-	}
+	if (!cache.has(ultima.base64)) cacheSet(ultima.base64, { mime: ultima.mime, dir: d, file });
 	openFile(file, notify);
 	return true;
 }
@@ -127,21 +135,19 @@ export function handleMouse(this: ImagemClicavel, event: TuiMouseEvent): TuiMous
 	const { base64Data, mimeType } = this;
 	if (!plausible(base64Data, mimeType)) return undefined;
 	ultima = { base64: base64Data, mime: mimeType };
-	const d = dir(); // fixado no clique
+	const d = dir(); // pinned at click time
 	const cached = cachedFile(base64Data, mimeType, d);
 	if (cached) openFile(cached, notify);
 	else {
-		// O trabalho pesado (validação completa, decodificação, hash, gravação) sai do tratador do mouse: o clique só agenda.
-		// ponytail: a CPU continua no laço principal, só adiada; Worker/stream se uma imagem de 50 MB ainda incomodar.
+		// Defer heavy work (full validation, decoding, hashing, writing) out of the mouse handler.
 		setImmediate(() => {
 			try {
 				const file = writeTemp(base64Data, mimeType, d);
 				if (!file) return;
-				if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
-				cache.set(base64Data, { mime: mimeType, dir: d, file });
+				cacheSet(base64Data, { mime: mimeType, dir: d, file });
 				openFile(file, notify);
 			} catch (e) {
-				notify(`não abriu a imagem: ${(e as Error).message}`);
+				notify(`não abriu a imagem: ${errorMessage(e)}`);
 			}
 		});
 	}
@@ -149,7 +155,7 @@ export function handleMouse(this: ImagemClicavel, event: TuiMouseEvent): TuiMous
 }
 
 type Peca = { render(w: number): string[]; handleMouse?: (e: TuiMouseEvent) => TuiMouseEventResult | undefined };
-/** Parte privada do ToolExecutionComponent que o roteamento lê (o core não a exporta). */
+/** Private slice of ToolExecutionComponent read by routing (core does not export it). */
 type Corpo = {
 	getRenderShell?(): string;
 	imageComponents?: Peca[];
@@ -158,11 +164,11 @@ type Corpo = {
 };
 type Rotavel = { handleMouse?: (this: Corpo, event: TuiMouseEvent) => TuiMouseEventResult | undefined };
 const rotas = new WeakSet<object>();
-/** No core o ToolExecutionComponent com renderShell 'self' (todos os blocos do Nycode) só repassa o clique ao próprio
- * conteúdo; as imagens vêm depois (linha vazia, conteúdo, e por imagem um espaço e a imagem). Aqui o clique abaixo do
- * conteúdo é levado à imagem, com y local, espelhando o render de tool-execution.js. */
+/** In core, ToolExecutionComponent with renderShell 'self' only forwards clicks to its own content;
+ * images render below it (blank line, content, then spacer + image per attachment). Route clicks
+ * below the content to the matching image with local y, mirroring tool-execution.ts render order. */
 export function rotearImagens(proto: Rotavel): void {
-	// Marca na função, não no protótipo: o chat-margin restaura o handleMouse original no /reload e aí reembrulhamos.
+	// Track on the wrapper function rather than the prototype so /reload restores and re-wraps cleanly.
 	if (proto.handleMouse && rotas.has(proto.handleMouse)) return;
 	const orig = proto.handleMouse;
 	const rota = function (this: Corpo, event: TuiMouseEvent) {
@@ -171,8 +177,9 @@ export function rotearImagens(proto: Rotavel): void {
 		const alto = this.selfRenderHeight ?? 0;
 		let y = alto > 0 ? alto + 1 : 0;
 		for (let i = 0; i < this.imageComponents.length; i++) {
-			y += (this.imageSpacers?.[i] as Peca | undefined)?.render(event.width).length ?? 0;
-			const img = this.imageComponents[i] as Peca;
+			y += this.imageSpacers?.[i]?.render(event.width).length ?? 0;
+			const img = this.imageComponents[i];
+			if (!img) continue;
 			const h = img.render(event.width).length;
 			if (event.y >= y && event.y < y + h) return img.handleMouse?.({ ...event, y: event.y - y, height: h });
 			y += h;

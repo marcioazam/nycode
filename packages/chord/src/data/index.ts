@@ -10,6 +10,6 @@ export {
 	invalid,
 	isChordError,
 	PluginError,
-} from "./errors.ts";
-export { broken, type FailureCause } from "./failure.ts";
+} from "./errors/chord-error.ts";
+export { broken, type FailureCause } from "./errors/failure.ts";
 export type { Principal, PrincipalKeyFunction } from "./principal.ts";

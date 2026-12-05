@@ -23,8 +23,8 @@ import {
 	originPart,
 	type Part,
 } from "../link/internal.ts";
-import { ConsumerSide } from "./consumer.ts";
-import { ProviderSide } from "./provider.ts";
+import { ConsumerSide } from "./consumer/consumer.ts";
+import { ProviderSide } from "./provider/provider.ts";
 
 /**
  * How a link was made: `parent` by `connect` (holds arriving on it may name whom they act for), `child` by `accept`,

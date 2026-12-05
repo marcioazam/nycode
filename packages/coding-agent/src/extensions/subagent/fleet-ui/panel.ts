@@ -56,11 +56,16 @@ export function formatStats(row: Pick<FleetRow, "elapsedMs" | "contextTokens" | 
 	};
 }
 
-/** Colunas de stats da direita, da mais larga à mais estreita (cai custo, depois tokens): linhas dos agentes e o main alinham. */
+interface StatVariant {
+	w: number;
+	text: string;
+}
+
+/** Right-side stat columns from widest to narrowest (drop cost, then tokens): agent rows and main align. */
 function statVariants(
 	st: { elapsed: string; tokens: string; cost: string },
 	theme: UiTheme,
-): Array<{ w: number; text: string }> {
+): [StatVariant, StatVariant, StatVariant] {
 	const sep = theme.fg("dim", STAT_SEP);
 	return [
 		{
@@ -75,7 +80,7 @@ function statVariants(
 	];
 }
 
-/** Estado vivo da sessão principal; campo ausente = valor indisponível (coluna em branco, nunca um número errado). */
+/** Live state of the main session; an omitted field means unavailable (blank column, never a bogus value). */
 export interface MainStats {
 	state: "idle" | "thinking" | "working";
 	elapsedMs?: number;
@@ -102,8 +107,8 @@ const MAIN_STATE: Record<MainStats["state"], { text: string; color: string }> = 
 	working: { text: "working", color: "success" },
 };
 
-/** Linha do main, raiz da árvore: estado e dica à esquerda (a dica só se couber), stats nas mesmas colunas dos agentes.
- * Devolve a dica não encaixada para a linha própria; os stats nunca caem antes dela. */
+/** Main session root row: state and hint on the left (hint only when it fits), stats in the same columns as agents.
+ * Returns whether the hint spilled onto its own line; stats never drop before the hint does. */
 function layoutMain(
 	view: PanelView,
 	mainLeft: string,
@@ -112,7 +117,7 @@ function layoutMain(
 ): { line: string; hintOnOwnLine: boolean } {
 	const mainSelected = view.focused && view.selectedId === null;
 	const head = theme.fg(mainSelected ? "accent" : "text", mainLeft);
-	const v = statVariants(mainStats(view.main), theme)[0]!;
+	const [v] = statVariants(mainStats(view.main), theme);
 	const stats = view.main ? v : undefined;
 	const statW = stats ? stats.w : 0;
 	const state = view.main ? MAIN_STATE[view.main.state] : undefined;
@@ -188,7 +193,13 @@ function layoutRow(row: FleetRow, selected: boolean, theme: UiTheme, width: numb
 	const spinning = !finished && frame !== undefined;
 	// Column 0 like the status line below: the selection shows as ❯ in the glyph slot, not as a gutter.
 	const quiet = isQuiet(row);
-	const glyph = selected ? "❯" : quiet ? "◌" : spinning ? SPINNER[frame % SPINNER.length]! : style.glyph;
+	const glyph = selected
+		? "❯"
+		: quiet
+			? "◌"
+			: spinning
+				? (SPINNER[frame % SPINNER.length] ?? style.glyph)
+				: style.glyph;
 	const glyphColor = selected ? "accent" : quiet ? "warning" : spinning ? "success" : nameColor;
 	const safeAgent = singleLine(row.agent);
 	const safeTask = singleLine(row.task);
@@ -238,7 +249,7 @@ function layoutRow(row: FleetRow, selected: boolean, theme: UiTheme, width: numb
 			}
 			return undefined;
 		}
-		const last = variants[2]!;
+		const last = variants[2];
 		if (mode === "last")
 			return taskW > 0 && room(last) >= minLast
 				? finish(`${h} ${theme.fg("task", truncateToWidth(safeTask, room(last), ELLIPSIS))}`, last)
@@ -288,7 +299,7 @@ export interface PanelView {
 	selectedId: string | null;
 	/** Live state and stats of the main session; absent when the source is unknown. */
 	main?: MainStats;
-	/** Dica do main: na linha dele quando cabe, senão numa linha própria. */
+	/** Main row hint: inline when it fits, otherwise rendered on its own line below main. */
 	hint: string;
 	hintColor: "muted" | "dim" | "warning";
 	running: number;
@@ -338,7 +349,7 @@ export interface KeyEnv {
 export interface ControllerDeps {
 	getSource: () => FleetSource | undefined;
 	now: () => number;
-	/** Estado e stats do main para a linha raiz; ausente = linha sem estado nem colunas. */
+	/** Main session state and stats for the root row; omitted = no state or stat columns. */
 	getMain?: (now: number) => MainStats | undefined;
 }
 
@@ -356,10 +367,18 @@ export function focusHint(row: FleetRow | undefined): string {
 		.join(" · ");
 }
 
-/** Every record below `id`, any depth (the stop key acts on one run: this is what stays under it). */
+/** Every record below `id`, any depth (the stop key acts on one run: this is what stays under it). Cycle-safe. */
 export function descendantCount(records: ReadonlyArray<{ id: string; parentId: string | null }>, id: string): number {
-	const kids = (of: string): number =>
-		records.filter((r) => r.parentId === of).reduce((n, r) => n + 1 + kids(r.id), 0);
+	const seen = new Set<string>([id]);
+	const kids = (of: string): number => {
+		let total = 0;
+		for (const r of records) {
+			if (r.parentId !== of || seen.has(r.id)) continue;
+			seen.add(r.id);
+			total += 1 + kids(r.id);
+		}
+		return total;
+	};
 	return kids(id);
 }
 
@@ -425,8 +444,11 @@ export class PanelController {
 				failed: rows.filter((r) => r.state === "failed").length,
 				done: source ? finishedCount(source.list(), now) : 0,
 			},
-			frame: motionEnabled() ? spinnerAt(now) : undefined,
-			main: this.deps.getMain?.(now),
+			...(motionEnabled() ? { frame: spinnerAt(now) } : {}),
+			...(() => {
+				const main = this.deps.getMain?.(now);
+				return main ? { main } : {};
+			})(),
 			collapsed: this.sectionCollapsed,
 		};
 	}
@@ -440,9 +462,10 @@ export class PanelController {
 	/** Enter on the group title (section-nav): the keyboard goes to the first row (the root row when folded). False when there are no rows. */
 	enterBody(): boolean {
 		const rows = this.rows();
-		if (rows.length === 0) return false;
+		const firstRow = rows[0];
+		if (!firstRow) return false;
 		this.focused = true;
-		this.select(rows, this.sectionCollapsed ? null : rows[0]!.id);
+		this.select(rows, this.sectionCollapsed ? null : firstRow.id);
 		return true;
 	}
 

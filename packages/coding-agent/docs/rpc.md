@@ -86,6 +86,8 @@ Malformed JSON produces a parse response without a request ID:
 {"type":"response","command":"parse","success":false,"error":"Failed to parse command: Unexpected token..."}
 ```
 
+An input line longer than 134,217,728 characters (128 Mi) is dropped up to its next newline and answered with the same parse response: `Command line exceeds 134217728 characters and was dropped`.
+
 A success response only covers command handling. Provider failures and aborts after a prompt is accepted appear in the message and event stream.
 
 Clients must also handle child-process startup failures, unexpected exits, stderr diagnostics, cancellation, and their own deadlines. Do not parse stderr as protocol data.
@@ -137,7 +139,7 @@ For maintained TypeScript clients, use the checked [RPC client example](../examp
 
 ## Wire contract golden
 
-The command, response and control types of [`rpc-types.ts`](../src/modes/rpc/rpc-types.ts) (type names and field names) are serialized into the committed snapshot `test/rpc-golden/rpc-types.snap.txt`, and `test/rpc-golden.test.ts` fails when they change. Changing the snapshot (`vitest --run -u test/rpc-golden.test.ts`) needs a `CHANGELOG.md` entry in the same change. Changes stay additive ([ADR-0005](../../../docs/ADR.md)).
+The command, response and control types of [`rpc-types.ts`](../src/modes/rpc/rpc-types.ts) (type names and field names) are serialized into the committed snapshot `test/modes/rpc/wire-contract/rpc-golden/rpc-types.snap.txt`, and `test/modes/rpc/wire-contract/rpc-golden.test.ts` fails when they change. Changing the snapshot (`vitest --run -u test/modes/rpc/wire-contract/rpc-golden.test.ts`) needs a `CHANGELOG.md` entry in the same change. Changes stay additive ([ADR-0005](../../../docs/ADR.md)).
 
 ## Reference
 
@@ -147,7 +149,7 @@ The command, response and control types of [`rpc-types.ts`](../src/modes/rpc/rpc
 - [Message Types](message-types.md): messages and content blocks used by responses and events
 - [Session File Format](session-format.md): entries returned by session commands
 - [`rpc-types.ts`](../src/modes/rpc/rpc-types.ts): exported TypeScript protocol definitions
-- [`RpcClient`](../src/modes/rpc/rpc-client.ts): subprocess client implementation
+- [`RpcClient`](../src/modes/rpc/client/rpc-client.ts): subprocess client implementation
 
 ## Moved reference anchors
 

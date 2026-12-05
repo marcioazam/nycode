@@ -21,7 +21,7 @@ geometric mean).
 
 ## Regra de afirmação e poder
 
-- **À frente** numa métrica: P(Nycode pré-migração melhor que a referência | dados) ≥ `stats.AHEAD_P` = 0,90 (0,80 até
+- **À frente** numa métrica: P(braço em foco melhor que a referência | dados) ≥ `stats.AHEAD_P` = 0,90 (0,80 até
   2026-12-01; RUNBOOK "Regra de 90% pré-registrada"). P vem de `stats.prob_superior`:
   bootstrap pareado agrupado por tarefa (reamostra tarefas; dentro da tarefa vale a média das k repetições),
   semente fixa, 10 000 reamostras. Só médias estritamente melhores contam: empate vale 0, não 0,5 (com meio
@@ -30,7 +30,7 @@ geometric mean).
   (`scoreboard`, Markdown e JSON: `p_rate`, `p_cost`, `p_wall`), coluna "à frente (P≥0,90)?" sim/não demonstrado/–.
   Em custo, tempo, tokens, falso sucesso e erro de ferramenta menor é melhor (razões entram como log). Métricas
   neutras (desistência honesta, pergunta ao usuário) não têm veredito (–).
-- **Multiplicidade**: com dezenas de métricas a 80% cada, algumas passam por acaso. Pré-registradas, as únicas com
+- **Multiplicidade**: com dezenas de métricas no mesmo limite de P, algumas passam por acaso. Pré-registradas, as únicas com
   sim/não: primária = acerto; co-primárias = custo por tarefa e tempo; "afirmou concluir e reprovou" (`claimed_failed`) para as rodadas que avaliam mudança de trava (`stats.PREREGISTERED`). As demais mostram P
   mas a coluna diz "exploratório". O placar (`scoreboard`) mostra só acerto, custo e parede.
 - **Pareamento e descartes**: uma tarefa com qualquer run de erro de infraestrutura em um dos braços sai do
@@ -41,10 +41,11 @@ geometric mean).
   inferior do IC90 > 0.
 - **Poder**: `python3 bench/run.py power --ny <dir> --ref <dir> [--deltas 0.03,0.05,0.08] [--ks 1,2,3]
   [--ns 24,49,73] [--sims 2000] [--json out]` (deltas padrão `0,0.03,0.05,0.08`) simula rodadas a partir das taxas por tarefa observadas (encolhidas
-  Beta(0,5; 0,5), ny deslocado até a diferença Δ, n tarefas sorteadas com reposição, k Bernoulli por braço) e dá a
-  fração com P ≥ 0,80 e com IC90 > 0. Δ = 0 mostra a taxa de falso positivo. A tabela traz Δ alvo e Δ efetivo
+  por um prior Beta ajustado por máxima verossimilhança às tarefas de cada braço, `gate_sim.fit_prior`, RUNBOOK
+  2026-11-18; `eb=False` volta ao Beta(0,5; 0,5); ny deslocado até a diferença Δ, n tarefas sorteadas com
+  reposição, k Bernoulli por braço) e dá a fração com P ≥ `stats.AHEAD_P` (0,90) e com IC90 > 0. Δ = 0 mostra a taxa de falso positivo. A tabela traz Δ alvo e Δ efetivo
   (o corte em [0, 1] pode impedir o alvo; aviso se |efetivo − alvo| > 0,005). P usa a regra real
-  (`prob_superior`, 100 reamostras por rodada simulada, ruído ~0,04 perto de 0,80); IC90 > 0 usa a aproximação
+  (`prob_superior`, 100 reamostras por rodada simulada, ruído ~0,04 perto do limite); IC90 > 0 usa a aproximação
   normal do bootstrap (a normal superestima P em dados esparsos: 0,84 contra 0,64 em 1 vitória entre 41 empates). Só acerto; n maior que
   as tarefas observadas repete tarefas observadas, então supõe a mesma distribuição de dificuldade.
   `python3 bench/run.py select-midrange [--runs dir...] [--arm nycode] [--model M] [--lo 0.30 --hi 0.70] [--min-runs 6]` lista as tarefas cuja taxa agregada nas rodadas guardadas está em [lo, hi] (sem API; só ordena braços, nunca é gate).
@@ -144,6 +145,17 @@ bound. The first audit's rows (K3) are superseded by this table.
 - `tokens`, `turns` and `first_request_tokens` null in `runs.jsonl` are filled from the transcript by
   `evidence.collect`; a run with none stays out of the cache and token columns.
 - Claude Code headless runs outside Harbor keep no timestamps: boot, model and tool time are `n/a` for them.
+- Units: times in seconds (transcript `timestamp` and `durationMs` are epoch milliseconds; ISO timestamps without a
+  zone are UTC), tokens and counts as integers.
+- Missing events: no timestamps give no speed numbers; no Harbor window and no `session` event leave `boot` out (never 0);
+  a tool result with no matching call, or a call with no result (`error` None), is not counted as an error or a recovery;
+  a Claude Code session with a different number of `api-request` and assistant events gives no `model_s`.
+- Duplicated events count once: a `tool_execution_end` by `toolCallId`, an assistant `message_end` by (timestamp,
+  duration), a Claude Code message by its id, a tool call by its id. Identical run lines in several `runs.jsonl` files
+  (bench worktrees keep copies of old rounds) are one run in `select-midrange`.
+- Out-of-order events: model replies are sorted by time before boot, model time and the gaps that cap tool time are
+  computed; the counters (calls, errors, turns) follow arrival order, which is the order of the transcript.
+- A line that is not a JSON object, or an event whose `message` is not an object, is skipped.
 - Idle turns are rare by design in headless runs (one prompt, no user turn), so they read near zero.
 
 ## Todo and MCP hybrid A/B (2026-11-25)

@@ -5,22 +5,19 @@
 mod agent;
 mod decode;
 mod errors;
-mod exec;
+mod files;
 mod frame;
-mod fs;
-mod list;
 mod output;
-mod process;
-mod pty;
-mod scan;
+mod programs;
 mod sys;
 mod watch;
-mod window;
 
 use errors::Failure;
-use exec::Control;
+use files::{line_scan, list, operations};
 use frame::{CANCEL, ERROR, Frame, PING, REQUEST, RESULT};
 use output::Output;
+use programs::exec::{self, Control};
+use programs::{process, pty};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::env;
@@ -167,12 +164,12 @@ impl Server {
                     None => FEATURES.to_vec(),
                 },
             }))),
-            "lstat" => plain(fs::lstat(field(json, "path")?)),
-            "realpath" => plain(fs::realpath(field(json, "path")?)),
+            "lstat" => plain(operations::lstat(field(json, "path")?)),
+            "realpath" => plain(operations::realpath(field(json, "path")?)),
             "write" => {
                 let path = field(json, "path")?;
                 let parents = json["parents"].as_bool().unwrap_or(true);
-                let file = fs::write(path, flag(json, "append"), parents, &payload)?;
+                let file = operations::write(path, flag(json, "append"), parents, &payload)?;
                 if !flag(json, "keep") {
                     return plain(Ok(json!({})));
                 }
@@ -189,17 +186,23 @@ impl Server {
                 })?;
                 plain(Ok(json!({})))
             }
-            "truncate" => plain(fs::truncate(field(json, "path")?, number(json, "size")?)),
-            "fsync" => plain(fs::fsync(field(json, "path")?)),
-            "fsyncdir" => plain(fs::fsync_dir(field(json, "path")?)),
-            "rename" => plain(fs::rename(field(json, "path")?, field(json, "to")?)),
-            "mkdir" => plain(fs::mkdir(field(json, "path")?, flag(json, "recursive"))),
-            "rm" => plain(fs::rm(
+            "truncate" => plain(operations::truncate(
+                field(json, "path")?,
+                number(json, "size")?,
+            )),
+            "fsync" => plain(operations::fsync(field(json, "path")?)),
+            "fsyncdir" => plain(operations::fsync_dir(field(json, "path")?)),
+            "rename" => plain(operations::rename(field(json, "path")?, field(json, "to")?)),
+            "mkdir" => plain(operations::mkdir(
+                field(json, "path")?,
+                flag(json, "recursive"),
+            )),
+            "rm" => plain(operations::rm(
                 field(json, "path")?,
                 flag(json, "recursive"),
                 flag(json, "force"),
             )),
-            "mkdtemp" => plain(fs::mkdtemp(field(json, "path")?)),
+            "mkdtemp" => plain(operations::mkdtemp(field(json, "path")?)),
             "open" => {
                 let path = field(json, "path")?;
                 if json["mode"].as_str() == Some("read") {
@@ -207,7 +210,7 @@ impl Server {
                     let file = sys::open(path, sys::OpenMode::Read)
                         .map_err(|error| Failure::io(&error, "open", path))?;
                     let stat = match file.metadata() {
-                        Ok(metadata) => json!({ "stat": fs::info(path, &metadata) }),
+                        Ok(metadata) => json!({ "stat": operations::info(path, &metadata) }),
                         Err(error) => {
                             json!({ "statError": Failure::io(&error, "fstat", path).to_json() })
                         }
@@ -216,7 +219,7 @@ impl Server {
                     result["handle"] = json!(self.insert_file(file, path)?);
                     return plain(Ok(result));
                 }
-                let (file, info) = fs::open_reader(path, flag(json, "noFollow"))?;
+                let (file, info) = operations::open_reader(path, flag(json, "noFollow"))?;
                 plain(Ok(
                     json!({ "handle": self.insert_file(file, path)?, "info": info }),
                 ))
@@ -225,8 +228,8 @@ impl Server {
                 let handle = self.file(json)?;
                 let length = (number(json, "length")? as usize).min(frame::MAX_PAYLOAD);
                 let bytes = match json["offset"].as_u64() {
-                    Some(offset) => fs::pread(&handle.file, &handle.path, offset, length)?,
-                    None => fs::read(&handle.file, &handle.path, length)?,
+                    Some(offset) => operations::pread(&handle.file, &handle.path, offset, length)?,
+                    None => operations::read(&handle.file, &handle.path, length)?,
                 };
                 Ok((json!({}), bytes))
             }
@@ -236,7 +239,7 @@ impl Server {
                     .file
                     .metadata()
                     .map_err(|error| Failure::io(&error, "fstat", &handle.path))?;
-                plain(Ok(fs::info(&handle.path, &metadata)))
+                plain(Ok(operations::info(&handle.path, &metadata)))
             }
             "scanLines" => {
                 let handle = self.file(json)?;
@@ -301,19 +304,8 @@ impl Server {
             _ => return Err(Failure::new("EBADF", "not a directory handle")),
         };
         let mut dir = dir.lock().unwrap();
-        let mut entries = Vec::new();
-        let mut done = false;
-        while entries.len() < max {
-            match dir.entries.next() {
-                None => {
-                    done = true;
-                    break;
-                }
-                Some(Err(error)) => return Err(Failure::io(&error, "readdir", &dir.path)),
-                Some(Ok(entry)) => entries.push(fs::dir_entry(&dir.path, &entry.file_name())),
-            }
-        }
-        Ok(json!({ "entries": entries, "done": done }))
+        let DirHandle { entries, path } = &mut *dir;
+        operations::dir_page(path, entries, max)
     }
 }
 
@@ -323,7 +315,7 @@ fn scan_lines(file: &File, path: &str, json: &Value, control: &Control) -> Resul
     if end_line.is_some_and(|end| end <= start_line) {
         return Err(Failure::new("EINVAL", "Invalid line range"));
     }
-    let mut scanner = scan::LineScanner::new(start_line, end_line);
+    let mut scanner = line_scan::LineScanner::new(start_line, end_line);
     let mut buffer = vec![0u8; SCAN_CHUNK];
     let mut position = 0u64;
     loop {

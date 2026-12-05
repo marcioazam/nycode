@@ -17,13 +17,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import type { ExtensionAPI } from "../../core/extensions/types.ts";
 import { CONTEXT_FILE_CANDIDATES } from "../_shared/project/context-files.ts";
+import { checkoutRoot } from "../_shared/project/project-root.ts";
 
 export { CONTEXT_FILE_CANDIDATES };
-
-import type { ExtensionAPI } from "../../core/extensions/types.ts";
-
-import { checkoutRoot } from "../_shared/project/project-root.ts";
 
 function statOf(target: string): fs.Stats | undefined {
 	try {

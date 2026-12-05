@@ -1,7 +1,5 @@
 /**
- * Detection of processes the agent drops into the background with the bash tool (local patch).
- *
- * Supported form: ONE unquoted separator `&` in a single-line command (`nohup x > f 2>&1 &`, `cmd &`,
+ * Detects background launches in a bash tool call (`cmd &`, `cmd > log 2>&1 &`, `a; b &`,
  * `a && b &`, `systemd-run --user --scope -- x &`, `setsid x &`, `nohup x & sleep 1; tail f`). The command gets
  *   \n__nycode_rc=$?; echo "__NYCODE_RUN_PID=$!"; (exit $__nycode_rc)
  * appended: `$!` is the pid of that last background job and the exit status of the command is kept. tool_result
@@ -28,6 +26,11 @@ function issueNonce(): string {
 		if (oldest !== undefined) activeNonces.delete(oldest);
 	}
 	return nonce;
+}
+
+/** Releases an issued nonce when its bash call finishes without emitting the marker (or on shutdown). */
+export function releaseNonce(nonce: string): void {
+	activeNonces.delete(nonce);
 }
 
 export interface Instrumented {
@@ -63,7 +66,8 @@ function scan(cmd: string): Scan {
 		word = "";
 	};
 	for (let i = 0; i < cmd.length; i++) {
-		const c = cmd[i]!;
+		const c = cmd[i];
+		if (c === undefined) break;
 		if (quote === "'") {
 			if (c === "'") quote = "";
 			word += c;
@@ -100,7 +104,7 @@ function scan(cmd: string): Scan {
 				wordStart = true;
 				continue;
 			}
-			if (prev === ">" || prev === "<" || next === ">") continue; // `2>&1`, `>&2`, `&>file`
+			if (prev === ">" || prev === "<" || prev === "|" || next === ">") continue; // `2>&1`, `>&2`, `|&`, `&>file`
 			count += 1;
 			amps = i;
 			endWord();
@@ -129,7 +133,9 @@ function words(text: string): string[] {
 function redirectTarget(list: string, cwd: string, hasCd: boolean): string | undefined {
 	const ws = words(list);
 	for (let i = 0; i < ws.length; i++) {
-		const m = /^(?:1|&)?>>?(.*)$/.exec(ws[i]!);
+		const token = ws[i];
+		if (token === undefined) continue;
+		const m = /^(?:1|&)?>>?(.*)$/.exec(token);
 		if (!m) continue;
 		let target = m[1] || ws[i + 1] || "";
 		if (!target || target.startsWith("&") || target === "/dev/null" || /[$*?[\]`]/.test(target)) return undefined;
@@ -155,35 +161,45 @@ export function instrument(command: string, cwd: string): Instrumented | undefin
 	const list = before.slice(semi + 1).trim();
 	if (!list) return undefined;
 	const nonce = issueNonce();
+	const logPath = redirectTarget(list, cwd, s.hasCd);
 	return {
 		command: `${cmd}\n__nycode_rc=$?; echo "${PID_MARK}${nonce}:$!"; (exit $__nycode_rc)`,
 		nonce,
 		display: list,
-		logPath: redirectTarget(list, cwd, s.hasCd),
+		...(logPath !== undefined ? { logPath } : {}),
 		trailing: cmd.slice(s.amp + 1).trim() === "",
 	};
 }
 
 function lastTopLevel(text: string, ch: string): number {
-	let quote = "";
+	let quote: "" | "'" | '"' = "";
 	let at = -1;
 	for (let i = 0; i < text.length; i++) {
-		const c = text[i]!;
-		if (quote) {
-			if (c === quote) quote = "";
-		} else if (c === "\\") i += 1;
-		else if (c === "'" || c === '"') quote = c;
-		else if (c === ch) at = i;
+		const c = text[i];
+		if (c === undefined) break;
+		if (quote === "'") {
+			if (c === "'") quote = "";
+		} else if (quote === '"') {
+			if (c === "\\") i += 1;
+			else if (c === '"') quote = "";
+		} else if (c === "\\") {
+			i += 1;
+		} else if (c === "'" || c === '"') {
+			quote = c;
+		} else if (c === ch) {
+			at = i;
+		}
 	}
 	return at;
 }
 
 /** Pid from the authenticated marker line (0 or absent = none) and the output without that line. */
-export function extractPid(text: string, nonce?: string): { pid?: number; text: string } {
+export function extractPid(text: string, nonce?: string): { pid?: number | undefined; text: string } {
 	const re = new RegExp(`^${PID_MARK}([0-9a-f]{24}):(\\d*)\\r?\\n?`, "gm");
 	let found: { index: number; length: number; nonce: string; rawPid: string } | undefined;
 	for (const m of text.matchAll(re)) {
-		const candidate = m[1]!;
+		const candidate = m[1];
+		if (candidate === undefined) continue;
 		const allowed = nonce !== undefined ? candidate === nonce : activeNonces.has(candidate);
 		if (allowed) {
 			found = { index: m.index, length: m[0].length, nonce: candidate, rawPid: m[2] ?? "" };

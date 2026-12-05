@@ -4,9 +4,10 @@
  * Modified to remove Zod/CORS shims and enforce authorization-server issuer validation.
  */
 
-import type { McpFetch } from "../auth-provider.ts";
 import { LATEST_PROTOCOL_VERSION } from "../protocol/types.ts";
-import { createSameOriginFetch } from "../transports/redirect.ts";
+import type { McpFetch } from "../transports/http/auth-provider.ts";
+import { discardBody } from "../transports/http/response-body.ts";
+import { createSameOriginFetch } from "../transports/http/same-origin-fetch.ts";
 import { OAuthIssuerMismatchError } from "./errors.ts";
 import {
 	type AuthorizationServerMetadata,
@@ -15,11 +16,8 @@ import {
 	type OAuthServerInfo,
 	parseAuthorizationServerMetadata,
 	parseProtectedResourceMetadata,
+	readOAuthJson,
 } from "./types.ts";
-
-function discard(response: Response | undefined): void {
-	void response?.body?.cancel().catch(() => {});
-}
 
 /** 4xx and 502 mean "not here", so discovery tries the next candidate URL. */
 function isDiscoveryMiss(status: number): boolean {
@@ -42,12 +40,9 @@ export function parseWwwAuthenticate(header: string | null): OAuthChallenge {
 	const scheme = header.trimStart().split(/\s+/, 1)[0]?.toLowerCase();
 	if (scheme !== "bearer" && scheme !== "dpop") return {};
 	const resourceMetadata = field(header, "resource_metadata");
-	let resourceMetadataUrl: URL | undefined;
-	if (resourceMetadata) {
-		try {
-			resourceMetadataUrl = new URL(resourceMetadata);
-		} catch {}
-	}
+	// A value that is not a URL is ignored, like an absent one.
+	const resourceMetadataUrl =
+		resourceMetadata && URL.canParse(resourceMetadata) ? new URL(resourceMetadata) : undefined;
 	return {
 		resourceMetadataUrl,
 		scope: field(header, "scope"),
@@ -64,17 +59,17 @@ async function fetchMetadata(
 ): Promise<Response> {
 	return fetch(url, {
 		headers: { Accept: "application/json", "MCP-Protocol-Version": protocolVersion },
-		signal,
+		signal: signal ?? null,
 	});
 }
 
 export async function discoverProtectedResourceMetadata(
 	serverUrl: string | URL,
 	options: {
-		resourceMetadataUrl?: string | URL;
-		protocolVersion?: string;
-		fetch?: McpFetch;
-		signal?: AbortSignal;
+		resourceMetadataUrl?: string | URL | undefined;
+		protocolVersion?: string | undefined;
+		fetch?: McpFetch | undefined;
+		signal?: AbortSignal | undefined;
 	} = {},
 ): Promise<OAuthProtectedResourceMetadata> {
 	const server = new URL(serverUrl);
@@ -89,7 +84,7 @@ export async function discoverProtectedResourceMetadata(
 		options.signal,
 	);
 	if (!options.resourceMetadataUrl && server.pathname !== "/" && isDiscoveryMiss(response.status)) {
-		discard(response);
+		void discardBody(response);
 		response = await fetchMetadata(
 			new URL("/.well-known/oauth-protected-resource", server.origin),
 			fetch,
@@ -98,10 +93,10 @@ export async function discoverProtectedResourceMetadata(
 		);
 	}
 	if (!response.ok) {
-		discard(response);
+		void discardBody(response);
 		throw new Error(`HTTP ${response.status} loading OAuth protected resource metadata`);
 	}
-	return parseProtectedResourceMetadata(await response.json());
+	return parseProtectedResourceMetadata(await readOAuthJson(response));
 }
 
 export function buildAuthorizationServerDiscoveryUrls(
@@ -119,7 +114,12 @@ export function buildAuthorizationServerDiscoveryUrls(
 
 export async function discoverAuthorizationServerMetadata(
 	authorizationServerUrl: string | URL,
-	options: { fetch?: McpFetch; protocolVersion?: string; skipIssuerValidation?: boolean; signal?: AbortSignal } = {},
+	options: {
+		fetch?: McpFetch | undefined;
+		protocolVersion?: string | undefined;
+		skipIssuerValidation?: boolean | undefined;
+		signal?: AbortSignal | undefined;
+	} = {},
 ): Promise<AuthorizationServerMetadata | undefined> {
 	const fetch = createSameOriginFetch(options.fetch ?? globalThis.fetch);
 	for (const { url } of buildAuthorizationServerDiscoveryUrls(authorizationServerUrl)) {
@@ -130,11 +130,11 @@ export async function discoverAuthorizationServerMetadata(
 			options.signal,
 		);
 		if (!response.ok) {
-			discard(response);
+			void discardBody(response);
 			if (isDiscoveryMiss(response.status)) continue;
 			throw new Error(`HTTP ${response.status} loading authorization server metadata from ${url}`);
 		}
-		const metadata = parseAuthorizationServerMetadata(await response.json());
+		const metadata = parseAuthorizationServerMetadata(await readOAuthJson(response));
 		if (!options.skipIssuerValidation) {
 			const expected = String(authorizationServerUrl);
 			// URL parsing adds a trailing slash to bare origins, so compare without one on either side.
@@ -149,12 +149,12 @@ export async function discoverAuthorizationServerMetadata(
 export async function discoverOAuthServerInfo(
 	serverUrl: string | URL,
 	options: {
-		resourceMetadataUrl?: URL;
+		resourceMetadataUrl?: URL | undefined;
 		/** Metadata document to use instead of discovery. It is trusted as configured, so its issuer is not checked. */
-		authorizationServerMetadataUrl?: URL;
-		fetch?: McpFetch;
-		skipIssuerValidation?: boolean;
-		signal?: AbortSignal;
+		authorizationServerMetadataUrl?: URL | undefined;
+		fetch?: McpFetch | undefined;
+		skipIssuerValidation?: boolean | undefined;
+		signal?: AbortSignal | undefined;
 	} = {},
 ): Promise<OAuthServerInfo> {
 	const safeFetch = createSameOriginFetch(options.fetch ?? globalThis.fetch);
@@ -173,10 +173,10 @@ export async function discoverOAuthServerInfo(
 		const url = options.authorizationServerMetadataUrl;
 		const response = await fetchMetadata(url, safeFetch, LATEST_PROTOCOL_VERSION, options.signal);
 		if (!response.ok) {
-			discard(response);
+			void discardBody(response);
 			throw new Error(`HTTP ${response.status} loading authorization server metadata from ${url}`);
 		}
-		const metadata = parseAuthorizationServerMetadata(await response.json());
+		const metadata = parseAuthorizationServerMetadata(await readOAuthJson(response));
 		return { authorizationServerUrl: metadata.issuer, authorizationServerMetadata: metadata, resourceMetadata };
 	}
 	const authorizationServerUrl = resourceMetadata?.authorization_servers?.[0] ?? String(new URL("/", serverUrl));

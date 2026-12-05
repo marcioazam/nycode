@@ -419,7 +419,7 @@ each and are not listed.</p>
 </thead>
 <tbody><tr>
 <td>export the types <code>Method</code>, <code>LiteralsSchema</code>, <code>HostKeyed</code> (decision F)</td>
-<td><code>src/contracts/index.ts</code> (+3), README (+4), CHANGELOG, <code>test/contracts/schema.test.ts</code> (+77)</td>
+<td><code>src/contracts/index.ts</code> (+3), README (+4), CHANGELOG, <code>test/contracts/schema/constructors.test.ts</code> (+77)</td>
 <td>a plugin that emits declarations for its contracts must be able to name them</td>
 </tr>
 <tr>
@@ -1992,7 +1992,7 @@ declarations would hit the same error in an install. The fix is in Chord (decisi
 <p><code>HostKeyed</code> (a keyed member with a host kind) was found by Chord&#39;s own new test, which writes a contract with every
 member kind into a temporary directory, emits its declaration with <code>tsc</code> and checks that it names <code>Method&lt;</code> and no
 path into <code>node_modules</code>: &quot;are all exported, so a contract&#39;s emitted declaration names them through Chord&#39;s entry
-point&quot; (<code>test/contracts/schema.test.ts</code>). <code>declaration: false</code> is gone from p3&#39;s <code>tsconfig.json</code>, so <code>npm run check</code>
+point&quot; (<code>test/contracts/schema/constructors.test.ts</code>). <code>declaration: false</code> is gone from p3&#39;s <code>tsconfig.json</code>, so <code>npm run check</code>
 now fails for any exported contract whose type cannot be named.</p>
 <h3 id="the-acceptance-test">The acceptance test</h3>
 <p><code>test/release/release.test.ts</code> writes a plugin into a directory under <code>/tmp</code>, whose <code>node_modules</code> is the install&#39;s,

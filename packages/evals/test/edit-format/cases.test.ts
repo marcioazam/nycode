@@ -1,6 +1,16 @@
 // Offline checks of the edit-format eval's extra cases (OpenCode audit findings 11 and 17): no model is called.
 import { describe, expect, it } from "vitest";
-import { MISS_HINT_CASES, MULTI_FILE_CASES, readsAfterEditError } from "../../src/edit-format-cases.ts";
+import { EDIT_CASES, MISS_HINT_CASES, MULTI_FILE_CASES, readsAfterEditError } from "../../src/edit-format/cases.ts";
+
+describe("single-file cases", () => {
+	it.each(EDIT_CASES)("$name plants one bug in the file the task names", ({ path, buggy, fixed, task }) => {
+		const before = buggy.split("\n");
+		const after = fixed.split("\n");
+		expect(after).toHaveLength(before.length);
+		expect(after.filter((line, index) => line !== before[index])).toHaveLength(1);
+		expect(task).toContain(path);
+	});
+});
 
 describe("multi-file cases", () => {
 	it.each(MULTI_FILE_CASES)("$name changes every file and names it in the task", ({ files, task }) => {

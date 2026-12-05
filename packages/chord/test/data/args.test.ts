@@ -15,7 +15,8 @@ import {
 } from "../../src/contracts/index.ts";
 import { isChordError } from "../../src/data/index.ts";
 import { bindProvider, type CheckedArgs, checkArgs, type Value } from "../../src/data/internal.ts";
-import { counted, expectCollected, Server } from "../support.ts";
+import { Server } from "../support/hosts.ts";
+import { counted, expectCollected } from "../support/observation.ts";
 
 const Note = obj({ text: str() });
 const NoteV2 = obj({ text: str(), tag: str() });

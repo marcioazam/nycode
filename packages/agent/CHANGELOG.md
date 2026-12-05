@@ -20,6 +20,11 @@
 - Isolated per-tool `AbortController` instances linked one-way from the turn signal in `executeToolCallsParallel()` so a single tool failure or local timeout no longer aborts sibling parallel tool calls
 - An exception in the middle of a tool batch no longer leaves tool calls without results: every unsettled call gets an error result
 - The output-token continuation counter resets on any stop that is not `length`, so the cap counts only consecutive truncated replies (OpenCode audit finding 09)
+- When an event listener throws in the middle of a tool batch, calls that already ran keep their real result (with the listener error appended) instead of being reported as not run
+- `toolExecution: "sequential"` runs one call at a time also with `mixedBatchGrouping: false`
+- Each failure message the `Agent` synthesizes gets its own usage record, so a host that adds costs up in place no longer changes later failure messages
+- `streamProxy` validates every proxy event and ends the response with an explicit error for a malformed one (not an object, missing or wrong-typed fields, an unknown stop reason, a negative content index or one that skips a block, an incomplete tool call) and for a successful response without a body; unknown event types are still skipped with a warning
+- `streamProxy` falls back to the HTTP status line when an error body carries no error text, and cancels the response body on every way out
 
 ## [2.0.3] - 2026-11-26
 

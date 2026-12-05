@@ -3,7 +3,7 @@
 import { compile, type JsonSchema, type Validator } from "@nycode/schema";
 import type { Context } from "../context/index.ts";
 import { chordMetrics } from "../telemetry.ts";
-import { type ChordError, invalid } from "./errors.ts";
+import { type ChordError, invalid } from "./errors/chord-error.ts";
 
 /** A Chord-owned record holding a schema: a snapshot, or a contract's params. */
 type SchemaOwner = { readonly schema: JsonSchema };

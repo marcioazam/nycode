@@ -6,7 +6,7 @@
  * - Only the public CA cert (`ca.pem`, mode 0600) is written to `<runDir>/ca.pem` and exported
  *   to the sandboxed child via standard CA bundle environment variables.
  * - Dynamic per-host Leaf Certs include SAN (`dNSName` or `iPAddress`), `CA:FALSE`, and
- *   `EKU: serverAuth`, cached in memory up to 256 hosts.
+ *   `EKU: serverAuth`, cached in memory up to 256 hosts and reissued before they expire.
  */
 
 import { createHash, createPrivateKey, generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto";
@@ -16,6 +16,12 @@ import * as path from "node:path";
 import * as tls from "node:tls";
 
 const MAX_LEAF_CACHE = 256;
+const HOUR_MS = 60 * 60 * 1000;
+// The CA lives as long as the session (its key never leaves this process), which may run for days.
+const CA_VALIDITY_MS = 365 * 24 * HOUR_MS;
+const LEAF_VALIDITY_MS = 24 * HOUR_MS;
+// A cached leaf is reissued at half its life, so a long session never serves an expired one.
+const LEAF_REISSUE_AFTER_MS = LEAF_VALIDITY_MS / 2;
 
 // OIDs
 const OID_ECDSA_WITH_SHA256 = "1.2.840.10045.4.3.2";
@@ -75,7 +81,7 @@ function derInteger(raw: Buffer | number): Buffer {
 		while (start < raw.length - 1 && raw[start] === 0) start++;
 		buf = raw.subarray(start);
 	}
-	if (buf.length > 0 && (buf[0] & 0x80) !== 0) {
+	if (buf.length > 0 && (buf.readUInt8(0) & 0x80) !== 0) {
 		buf = Buffer.concat([Buffer.from([0x00]), buf]);
 	}
 	return derTag(0x02, buf);
@@ -94,10 +100,9 @@ function derUtf8String(text: string): Buffer {
 }
 
 function derOid(dotted: string): Buffer {
-	const parts = dotted.split(".").map((s) => Number.parseInt(s, 10));
-	const out: number[] = [parts[0] * 40 + parts[1]];
-	for (let i = 2; i < parts.length; i++) {
-		let val = parts[i];
+	const [first = 0, second = 0, ...rest] = dotted.split(".").map((s) => Number.parseInt(s, 10));
+	const out: number[] = [first * 40 + second];
+	for (let val of rest) {
 		if (val < 128) {
 			out.push(val);
 		} else {
@@ -158,15 +163,15 @@ function toPem(der: Buffer, label: string): string {
 
 function randomSerial(): Buffer {
 	const buf = randomBytes(16);
-	buf[0] = (buf[0] & 0x7f) | 0x01; // strictly positive, non-zero MSB
+	buf.writeUInt8((buf.readUInt8(0) & 0x7f) | 0x01, 0); // strictly positive, non-zero MSB
 	return buf;
 }
 
 function parseIpv6Bytes(ip: string): Buffer {
-	const clean = ip.replace(/^\[|\]$/g, "").split("%")[0];
-	const halves = clean.split("::");
-	const left = halves[0] ? halves[0].split(":").filter(Boolean) : [];
-	const right = halves[1] ? halves[1].split(":").filter(Boolean) : [];
+	const [clean = ""] = ip.replace(/^\[|\]$/g, "").split("%");
+	const [leftText = "", rightText = ""] = clean.split("::");
+	const left = leftText.split(":").filter(Boolean);
+	const right = rightText.split(":").filter(Boolean);
 	const missing = 8 - left.length - right.length;
 	const groups = [...left, ...Array<string>(Math.max(0, missing)).fill("0"), ...right];
 	const buf = Buffer.alloc(16);
@@ -217,7 +222,7 @@ export function createSelfSignedCa(commonName = "Nycode Sandbox Ephemeral CA"): 
 
 	const now = Date.now();
 	const notBefore = new Date(now - 5 * 60 * 1000);
-	const notAfter = new Date(now + 24 * 60 * 60 * 1000);
+	const notAfter = new Date(now + CA_VALIDITY_MS);
 	const sigAlg = derSeq(derOid(OID_ECDSA_WITH_SHA256));
 
 	const extensions = derSeq(
@@ -258,7 +263,7 @@ export function issueSignedLeafCert(ca: CaIdentity, host: string): { certPem: st
 
 	const now = Date.now();
 	const notBefore = new Date(now - 5 * 60 * 1000);
-	const notAfter = new Date(now + 24 * 60 * 60 * 1000);
+	const notAfter = new Date(now + LEAF_VALIDITY_MS);
 	const sigAlg = derSeq(derOid(OID_ECDSA_WITH_SHA256));
 
 	const extensions = derSeq(
@@ -291,20 +296,42 @@ export function issueSignedLeafCert(ca: CaIdentity, host: string): { certPem: st
 }
 
 /**
- * Extract the Subject DER bytes from an existing X.509 certificate DER (used when a user
- * supplies custom `caCertPath` + `caKeyPath`). Walks the outer Certificate -> TBSCertificate
- * TLV headers in ~25 lines with zero external parsers.
+ * One DER element's bounds: used to read the Subject and key identifier of a user-supplied CA (`caCertPath` +
+ * `caKeyPath`) without an external parser. A truncated certificate throws a RangeError from `readUInt8`.
  */
 function readDerElement(buf: Buffer, offset: number): { start: number; contentStart: number; end: number } {
 	let pos = offset + 1;
-	const firstLen = buf[pos++];
+	const firstLen = buf.readUInt8(pos++);
 	let length = firstLen;
 	if ((firstLen & 0x80) !== 0) {
 		const numBytes = firstLen & 0x7f;
 		length = 0;
-		for (let i = 0; i < numBytes; i++) length = (length << 8) | buf[pos++];
+		for (let i = 0; i < numBytes; i++) length = length * 256 + buf.readUInt8(pos++);
 	}
+	if (pos + length > buf.length) throw new RangeError("Truncated DER element in CA certificate");
 	return { start: offset, contentStart: pos, end: pos + length };
+}
+
+/**
+ * The keyIdentifier of the certificate's SubjectKeyIdentifier extension, searched from `pos` (after the SPKI) to
+ * `tbsEnd`. Leaves must carry the CA's own identifier as their AuthorityKeyIdentifier: OpenSSL rejects an issuer
+ * whose SKI differs from the leaf's AKI, and a CA made elsewhere computes it its own way (usually SHA-1).
+ */
+function findSubjectKeyId(certDer: Buffer, pos: number, tbsEnd: number): Buffer | undefined {
+	const skiOid = derOid(OID_SUBJECT_KEY_ID);
+	for (let at = pos; at < tbsEnd; at = readDerElement(certDer, at).end) {
+		if (certDer.readUInt8(at) !== 0xa3) continue; // [3] extensions; [1] and [2] unique IDs are skipped
+		const extensions = readDerElement(certDer, readDerElement(certDer, at).contentStart);
+		for (let ext = extensions.contentStart; ext < extensions.end; ext = readDerElement(certDer, ext).end) {
+			const oid = readDerElement(certDer, readDerElement(certDer, ext).contentStart);
+			if (!certDer.subarray(oid.start, oid.end).equals(skiOid)) continue;
+			let field = readDerElement(certDer, oid.end);
+			if (certDer.readUInt8(field.start) === 0x01) field = readDerElement(certDer, field.end); // critical flag
+			const keyId = readDerElement(certDer, field.contentStart); // extnValue holds an OCTET STRING
+			return certDer.subarray(keyId.contentStart, keyId.end);
+		}
+	}
+	return undefined;
 }
 
 function extractSubjectAndSkiFromPem(certPem: string): { certDer: Buffer; subjectDer: Buffer; ski: Buffer } {
@@ -327,21 +354,25 @@ function extractSubjectAndSkiFromPem(certPem: string): { certDer: Buffer; subjec
 	return {
 		certDer,
 		subjectDer: certDer.subarray(subject.start, subject.end),
-		ski: keyIdentifierFromSpki(certDer.subarray(spki.start, spki.end)),
+		ski:
+			findSubjectKeyId(certDer, spki.end, tbs.end) ?? keyIdentifierFromSpki(certDer.subarray(spki.start, spki.end)),
 	};
 }
 
 export class EphemeralTlsCa {
 	private readonly ca: CaIdentity;
 	private readonly certPath: string;
-	private readonly leafCache = new Map<string, tls.SecureContext>();
+	private readonly leafCache = new Map<string, { context: tls.SecureContext; issuedAt: number }>();
 
 	private constructor(ca: CaIdentity, certPath: string) {
 		this.ca = ca;
 		this.certPath = certPath;
 	}
 
-	static create(runDir: string, options?: { caCertPath?: string; caKeyPath?: string }): EphemeralTlsCa {
+	static create(
+		runDir: string,
+		options?: { caCertPath?: string | undefined; caKeyPath?: string | undefined },
+	): EphemeralTlsCa {
 		const certPath = path.join(runDir, "ca.pem");
 		if (options?.caCertPath && options?.caKeyPath) {
 			const certPem = fs.readFileSync(options.caCertPath, "utf-8");
@@ -388,17 +419,19 @@ export class EphemeralTlsCa {
 			.toLowerCase()
 			.replace(/^\[|\]$/g, "");
 		const cached = this.leafCache.get(key);
-		if (cached) return cached;
+		if (cached && Date.now() - cached.issuedAt < LEAF_REISSUE_AFTER_MS) return cached.context;
+		this.leafCache.delete(key);
 		if (this.leafCache.size >= MAX_LEAF_CACHE) {
 			const oldest = this.leafCache.keys().next().value;
 			if (oldest !== undefined) this.leafCache.delete(oldest);
 		}
+		const issuedAt = Date.now();
 		const { certPem, keyPem } = this.issueLeafCert(key);
-		const ctx = tls.createSecureContext({
+		const context = tls.createSecureContext({
 			cert: `${certPem}${this.ca.certPem}`,
 			key: keyPem,
 		});
-		this.leafCache.set(key, ctx);
-		return ctx;
+		this.leafCache.set(key, { context, issuedAt });
+		return context;
 	}
 }

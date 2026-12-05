@@ -162,7 +162,8 @@ export function analyze(id: TargetId, text: string, toml: TomlParse = pythonToml
 
 /** Texto TOML + bloco `[[keyboard.bindings]]` no fim (separador por linha em branco). */
 export function appendToml(old: string): { text: string; block: string } {
-	const block = entryFor("alacritty").toml!;
+	const block = entryFor("alacritty").toml;
+	if (!block) throw new Error("alacritty toml entry missing");
 	const sep = old && !old.endsWith("\n") ? "\n\n" : old ? "\n" : "";
 	return { text: `${old}${sep}${block}\n`, block };
 }

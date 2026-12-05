@@ -18,19 +18,22 @@ export function parseUsageQuota(text: string, now = Date.now()): AntigravityQuot
 	let notice: string | undefined;
 	for (const line of section.split("\n")) {
 		const group = GROUP.exec(line);
-		if (group) {
-			groups.push({ displayName: group[1]!, buckets: [] });
+		if (group?.[1] !== undefined) {
+			groups.push({ displayName: group[1], buckets: [] });
 			continue;
 		}
 		const bucket = BUCKET.exec(line);
-		if (bucket && groups.length) {
+		const currentGroup = groups.at(-1);
+		if (bucket && currentGroup) {
 			const [, label, percent, reset] = bucket;
-			const resetTime = reset ? resetIso(reset) : undefined;
-			groups.at(-1)!.buckets.push({
-				window: /weekly/iu.test(label!) ? "weekly" : /five hour/iu.test(label!) ? "5h" : label!,
-				remainingFraction: Number(percent) / 100,
-				...(resetTime ? { resetTime } : {}),
-			});
+			if (label !== undefined && percent !== undefined) {
+				const resetTime = reset ? resetIso(reset) : undefined;
+				currentGroup.buckets.push({
+					window: /weekly/iu.test(label) ? "weekly" : /five hour/iu.test(label) ? "5h" : label,
+					remainingFraction: Number(percent) / 100,
+					...(resetTime ? { resetTime } : {}),
+				});
+			}
 			continue;
 		}
 		if (line.startsWith("- ")) notice ??= line.slice(2);
@@ -44,8 +47,26 @@ export function parseUsageQuota(text: string, now = Date.now()): AntigravityQuot
 function resetIso(text: string): string | undefined {
 	const match = RESET.exec(text);
 	if (!match) return undefined;
-	const [, month, day, year, hours, minutes] = match;
-	return new Date(
-		Date.UTC(Number(year), MONTHS.indexOf(month!), Number(day), Number(hours), Number(minutes)),
-	).toISOString();
+	const [, month, dayText, yearText, hoursText, minutesText] = match;
+	if (month === undefined) return undefined;
+	const monthIndex = MONTHS.indexOf(month);
+	if (monthIndex < 0) return undefined;
+	const year = Number(yearText);
+	const day = Number(dayText);
+	const hours = Number(hoursText);
+	const minutes = Number(minutesText);
+	const timestamp = Date.UTC(year, monthIndex, day, hours, minutes);
+	if (!Number.isFinite(timestamp)) return undefined;
+	const date = new Date(timestamp);
+	if (
+		Number.isNaN(date.getTime()) ||
+		date.getUTCFullYear() !== year ||
+		date.getUTCMonth() !== monthIndex ||
+		date.getUTCDate() !== day ||
+		date.getUTCHours() !== hours ||
+		date.getUTCMinutes() !== minutes
+	) {
+		return undefined;
+	}
+	return date.toISOString();
 }

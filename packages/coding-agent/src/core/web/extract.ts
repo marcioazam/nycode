@@ -32,7 +32,7 @@ export function extractDocument(raw: string, contentType: string): ExtractedDocu
 		return { kind: "plain-text", text: raw };
 	return {
 		kind: "binary",
-		text: `(binary content, ${type.split(";")[0]}, ${raw.length} bytes: not shown; fetch a text or PDF URL instead)`,
+		text: `(binary content, ${type.split(";")[0] ?? type}, ${raw.length} bytes: not shown; fetch a text or PDF URL instead)`,
 	};
 }
 

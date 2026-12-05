@@ -6,22 +6,23 @@
  */
 
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@nycode/agent-core";
-import type { RetryCallbacks, RetryPolicy } from "@nycode/ai";
+import type { Api, RetryCallbacks, RetryPolicy } from "@nycode/ai";
 import { contentText, normalizeContext } from "@nycode/ai";
-import type { Model, SimpleStreamOptions, Usage } from "@nycode/ai/compat";
+import type { Model, Usage } from "@nycode/ai/compat";
 import {
 	convertToLlm,
 	createBranchSummaryMessage,
 	createCompactionSummaryMessage,
 	createCustomMessage,
-} from "../messages.ts";
+} from "../session/messages.ts";
 import {
 	type ContextEditEntry,
 	projectContextEntry,
 	type ReadonlySessionManager,
 	type SessionEntry,
-} from "../session-manager.ts";
-import { completeSummarization, estimateTokens, getSummarizationFailure } from "./compaction.ts";
+} from "../session/session-manager.ts";
+import { estimateTokens } from "./estimation/message-tokens.ts";
+import { completeSummarization, createSummarizationOptions, getSummarizationFailure } from "./summary/llm-summary.ts";
 import {
 	computeFileLists,
 	createFileOps,
@@ -31,7 +32,7 @@ import {
 	redactSecrets,
 	SUMMARIZATION_SYSTEM_PROMPT,
 	serializeConversation,
-} from "./utils.ts";
+} from "./summary/summarization-input.ts";
 
 // ============================================================================
 // Types
@@ -52,7 +53,7 @@ export interface BranchSummaryDetails {
 	modifiedFiles: string[];
 }
 
-export type { FileOperations } from "./utils.ts";
+export type { FileOperations } from "./summary/summarization-input.ts";
 
 export interface BranchPreparation {
 	/** Messages extracted for summarization, in chronological order */
@@ -72,7 +73,7 @@ export interface CollectEntriesResult {
 
 export interface GenerateBranchSummaryOptions {
 	/** Model to use for summarization */
-	model: Model<any>;
+	model: Model<Api>;
 	/** API key for the model */
 	apiKey?: string;
 	/** Request headers for the model */
@@ -130,9 +131,9 @@ export function collectEntriesForBranchSummary(
 
 	// newLeafPath is root-first, so iterate backwards to find deepest common ancestor
 	let commonAncestorId: string | null = null;
-	for (let i = newLeafPath.length - 1; i >= 0; i--) {
-		if (oldPath.has(newLeafPath[i].id)) {
-			commonAncestorId = newLeafPath[i].id;
+	for (const entry of newLeafPath.toReversed()) {
+		if (oldPath.has(entry.id)) {
+			commonAncestorId = entry.id;
 			break;
 		}
 	}
@@ -185,6 +186,8 @@ function getMessageFromEntry(entry: SessionEntry, edit?: ContextEditEntry): Agen
 		case "custom":
 		case "label":
 		case "session_info":
+		case "context_edit":
+		case "usage":
 			return undefined;
 	}
 }
@@ -212,7 +215,7 @@ export function prepareBranchEntries(entries: SessionEntry[], tokenBudget: numbe
 	// Only extract from nycode-generated summaries (fromHook !== true), not extension-generated ones
 	for (const entry of entries) {
 		if (entry.type === "branch_summary" && !entry.fromHook && entry.details) {
-			const details = entry.details as BranchSummaryDetails;
+			const details = entry.details as Partial<BranchSummaryDetails>;
 			if (Array.isArray(details.readFiles)) {
 				for (const f of details.readFiles) fileOps.read.add(f);
 			}
@@ -232,8 +235,7 @@ export function prepareBranchEntries(entries: SessionEntry[], tokenBudget: numbe
 	}
 
 	// Second pass: walk from newest to oldest, adding messages until token budget
-	for (let i = entries.length - 1; i >= 0; i--) {
-		const entry = entries[i];
+	for (const entry of entries.toReversed()) {
 		const edit = edits.get(entry.id);
 		if (entry.type === "message" && entry.message.role === "toolResult") {
 			// Tool results are omitted from serialized branch messages, but still carry
@@ -333,9 +335,10 @@ export async function generateBranchSummary(
 		callbacks,
 	} = options;
 
-	// Token budget = context window minus reserved space for prompt + response
+	// Token budget = context window minus reserved space for prompt + response, clamped >= 1 so
+	// reserveTokens >= contextWindow does not fall into prepareBranchEntries's 0=unlimited mode.
 	const contextWindow = model.contextWindow || 128000;
-	const tokenBudget = contextWindow - reserveTokens;
+	const tokenBudget = Math.max(1, contextWindow - reserveTokens);
 
 	const { messages, fileOps } = prepareBranchEntries(entries, tokenBudget);
 
@@ -372,14 +375,11 @@ export async function generateBranchSummary(
 	// without running through agent state/events. Retried via completeSummarization
 	// so transient stream drops reuse the configured retry policy.
 	const context = normalizeContext({ systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, messages: summarizationMessages });
-	const requestOptions: SimpleStreamOptions = { apiKey, headers, env, signal };
-	if (model.reasoning && thinkingLevel && thinkingLevel !== "off") {
-		requestOptions.reasoning = thinkingLevel;
-	}
+	const requestOptions = createSummarizationOptions(model, { apiKey, headers, env, signal }, thinkingLevel);
 	const response = await completeSummarization(model, context, requestOptions, streamFn, retry, callbacks);
 
 	// Check if aborted or errored
-	if (response.stopReason === "aborted") {
+	if (signal.aborted || response.stopReason === "aborted") {
 		return { aborted: true };
 	}
 	const failure = getSummarizationFailure(response, "Branch summarization");
@@ -390,17 +390,20 @@ export async function generateBranchSummary(
 		return { error: "Branch summarization attempted to call a tool" };
 	}
 
-	let summary = redactSecrets(contentText(response.content));
+	const rawSummary = redactSecrets(contentText(response.content)).trim();
+	if (rawSummary.length === 0) {
+		return { error: "Branch summarization failed: empty summary response" };
+	}
 
 	// Prepend preamble to provide context about the branch summary
-	summary = BRANCH_SUMMARY_PREAMBLE + summary;
+	let summary = BRANCH_SUMMARY_PREAMBLE + rawSummary;
 
 	// Compute file lists and append to summary
 	const { readFiles, modifiedFiles } = computeFileLists(fileOps);
 	summary += formatFileOperations(readFiles, modifiedFiles);
 
 	return {
-		summary: summary || "No summary generated",
+		summary,
 		usage: response.usage,
 		readFiles,
 		modifiedFiles,

@@ -6,49 +6,26 @@
  */
 
 import type { AgentMessage, StreamFn, ThinkingLevel } from "@nycode/agent-core";
+import type { Api, RetryCallbacks, RetryPolicy } from "@nycode/ai";
+import type { Model, Usage } from "@nycode/ai/compat";
+import { buildSessionProjection, type ProjectedSessionEntry, type SessionEntry } from "../session/session-manager.ts";
+import { combineUsage } from "../session/usage-totals.ts";
+import { itemAt } from "./cut-point/cut-point.ts";
 import {
-	contentText,
-	getCurrentSystemMessage,
-	isContextOverflow,
-	type Message,
-	normalizeContext,
-	type RetryCallbacks,
-	type RetryPolicy,
-	retryAssistantCall,
-	uuidv7,
-} from "@nycode/ai";
-import type {
-	AssistantMessage,
-	Model,
-	SimpleStreamOptions,
-	SystemMessage,
-	TranscriptContext,
-	Usage,
-} from "@nycode/ai/compat";
-import { completeSimple } from "@nycode/ai/compat";
-import { convertToLlm } from "../messages.ts";
+	findProjectedCutPoint,
+	findProjectedTurnStartIndex,
+	isProjectedTurnStart,
+} from "./cut-point/projected-cut-point.ts";
+import { estimateProjectedContextTokens } from "./estimation/context-tokens.ts";
+import { estimateMessageChars } from "./estimation/message-tokens.ts";
 import {
-	buildSessionProjection,
-	type CompactionEntry,
-	type ProjectedSessionEntry,
-	type SessionEntry,
-	type SessionProjection,
-	sessionEntryToContextMessages,
-} from "../session-manager.ts";
-import { sliceHead } from "../tools/truncate.ts";
-import { combineUsage } from "../usage-totals.ts";
-import {
+	type AlgorithmicSummaryOptions,
 	buildAlgorithmicSummary,
 	DEFAULT_CHARS_PER_TOKEN,
 	estimateCalibratedCharsPerToken,
-	estimateTokensCalibrated,
 	isRecoverableCompactionError,
-} from "./algorithmic-summary.ts";
-import {
-	extractSummaryCheckpoint,
-	HISTORY_CHECKPOINT_HEADINGS,
-	TURN_PREFIX_CHECKPOINT_HEADINGS,
-} from "./summary-checkpoint.ts";
+} from "./summary/algorithmic-summary.ts";
+import { generateSummaryWithUsage, generateTurnPrefixSummary } from "./summary/llm-summary.ts";
 import {
 	computeFileLists,
 	createFileOps,
@@ -56,12 +33,10 @@ import {
 	type FileOperations,
 	formatFileOperations,
 	redactSecrets,
-	SUMMARIZATION_SYSTEM_PROMPT,
-	serializeConversation,
-} from "./utils.ts";
+} from "./summary/summarization-input.ts";
 
 // ============================================================================
-// File Operation Tracking
+// Types & Settings
 // ============================================================================
 
 export type CompactionExecutionMode = "llm" | "algorithmic" | "algorithmic-fallback";
@@ -80,53 +55,6 @@ export interface CompactionDetails {
 	cacheReuseFallback?: string;
 }
 
-/**
- * Extract file operations from messages and previous compaction entries.
- */
-function extractFileOperations(
-	messages: AgentMessage[],
-	entries: SessionEntry[],
-	prevCompactionIndex: number,
-): FileOperations {
-	const fileOps = createFileOps();
-
-	// Collect from previous compaction's details (if nycode-generated)
-	if (prevCompactionIndex >= 0) {
-		const prevCompaction = entries[prevCompactionIndex] as CompactionEntry;
-		if (!prevCompaction.fromHook && prevCompaction.details) {
-			// fromHook field kept for session file compatibility
-			const details = prevCompaction.details as CompactionDetails;
-			if (Array.isArray(details.readFiles)) {
-				for (const f of details.readFiles) fileOps.read.add(f);
-			}
-			if (Array.isArray(details.modifiedFiles)) {
-				for (const f of details.modifiedFiles) fileOps.edited.add(f);
-			}
-		}
-	}
-
-	// Extract from tool calls in messages
-	for (const msg of messages) {
-		extractFileOpsFromMessage(msg, fileOps);
-	}
-
-	return fileOps;
-}
-
-// ============================================================================
-// Message Extraction
-// ============================================================================
-
-/**
- * Extract AgentMessage from an entry if it produces one.
- * Returns undefined for entries that don't contribute to LLM context.
- */
-function getMessagesFromProjectedEntryForCompaction(entry: ProjectedSessionEntry): AgentMessage[] {
-	if (entry.sourceEntry.type === "compaction") return [];
-	// System messages are prompt state, not conversation; the compaction entry carries their replay.
-	return entry.messages.filter((message) => message.role !== "system");
-}
-
 /** Result from compact() - SessionManager adds uuid/parentUuid when saving */
 export interface CompactionResult<T = unknown> {
 	summary: string;
@@ -138,10 +66,6 @@ export interface CompactionResult<T = unknown> {
 	/** Extension-specific data (e.g., ArtifactIndex, version markers for structured compaction) */
 	details?: T;
 }
-
-// ============================================================================
-// Types
-// ============================================================================
 
 export interface CompactionSettings {
 	enabled: boolean;
@@ -160,797 +84,6 @@ export const DEFAULT_COMPACTION_SETTINGS: CompactionSettings = {
 	reserveTokens: 16384,
 	keepRecentTokens: 20000,
 };
-
-// ============================================================================
-// Token calculation
-// ============================================================================
-
-/**
- * Calculate total context tokens from usage.
- * Uses the native totalTokens field when available, falls back to computing from components.
- */
-export function calculateContextTokens(usage: Usage): number {
-	return usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
-}
-
-/**
- * Get usage from an assistant message if available.
- * Skips aborted, error, and all-zero usage messages as they don't have valid usage data.
- */
-function getAssistantUsage(msg: AgentMessage): Usage | undefined {
-	if (msg.role === "assistant" && "usage" in msg) {
-		const assistantMsg = msg as AssistantMessage;
-		if (
-			assistantMsg.stopReason !== "aborted" &&
-			assistantMsg.stopReason !== "error" &&
-			assistantMsg.usage &&
-			calculateContextTokens(assistantMsg.usage) > 0
-		) {
-			return assistantMsg.usage;
-		}
-	}
-	return undefined;
-}
-
-/**
- * Find the last valid assistant message usage from session entries.
- */
-export function getLastAssistantUsage(entries: SessionEntry[]): Usage | undefined {
-	for (let i = entries.length - 1; i >= 0; i--) {
-		const entry = entries[i];
-		if (entry.type === "message") {
-			const usage = getAssistantUsage(entry.message);
-			if (usage) return usage;
-		}
-	}
-	return undefined;
-}
-
-export interface ContextUsageEstimate {
-	tokens: number;
-	usageTokens: number;
-	trailingTokens: number;
-	lastUsageIndex: number | null;
-}
-
-function getLastAssistantUsageInfo(messages: AgentMessage[]): { usage: Usage; index: number } | undefined {
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const usage = getAssistantUsage(messages[i]);
-		if (usage) return { usage, index: i };
-	}
-	return undefined;
-}
-
-/**
- * Estimate context tokens from messages, using the last assistant usage when available.
- * If there are messages after the last usage, estimate their tokens with estimateTokens.
- */
-export function estimateContextTokens(messages: AgentMessage[]): ContextUsageEstimate {
-	const usageInfo = getLastAssistantUsageInfo(messages);
-
-	if (!usageInfo) {
-		let estimated = 0;
-		for (const message of messages) {
-			estimated += estimateTokens(message);
-		}
-		return {
-			tokens: estimated,
-			usageTokens: 0,
-			trailingTokens: estimated,
-			lastUsageIndex: null,
-		};
-	}
-
-	const usageTokens = calculateContextTokens(usageInfo.usage);
-	let trailingTokens = 0;
-	for (let i = usageInfo.index + 1; i < messages.length; i++) {
-		trailingTokens += estimateTokens(messages[i]);
-	}
-
-	return {
-		tokens: usageTokens + trailingTokens,
-		usageTokens,
-		trailingTokens,
-		lastUsageIndex: usageInfo.index,
-	};
-}
-
-/** Pure size estimate of a projection: the current system message plus every non-system message. */
-function estimateProjectionMessages(messages: AgentMessage[]): number {
-	const currentSystem = getCurrentSystemMessage(messages);
-	let tokens = currentSystem ? estimateTokens(currentSystem) : 0;
-	for (const message of messages) {
-		if (message.role !== "system") tokens += estimateTokens(message);
-	}
-	return tokens;
-}
-
-/**
- * Anchor on the last provider-reported usage on the branch, even when a later compaction or context edit
- * invalidated it, and add the signed estimate delta between the projection the provider saw then and the
- * projection now. A compaction that shrank the context by ~N estimated tokens moves the figure down by ~N
- * instead of switching to a raw estimate with a different bias. Undefined when the branch has no usage.
- */
-export function estimateAnchoredContextTokens(
-	projection: SessionProjection,
-	branchEntries: SessionEntry[],
-): ContextUsageEstimate | undefined {
-	for (let i = branchEntries.length - 1; i >= 0; i--) {
-		const entry = branchEntries[i];
-		if (entry.type !== "message") continue;
-		const usage = getAssistantUsage(entry.message);
-		if (!usage) continue;
-		const usageTokens = calculateContextTokens(usage);
-		const atUsage = buildSessionProjection(branchEntries, entry.id);
-		const delta = estimateProjectionMessages(projection.messages) - estimateProjectionMessages(atUsage.messages);
-		return { tokens: Math.max(0, usageTokens + delta), usageTokens, trailingTokens: delta, lastUsageIndex: null };
-	}
-	return undefined;
-}
-
-/** Estimate projected context without trusting usage captured before a later edit or compaction. */
-export function estimateProjectedContextTokens(
-	projection: SessionProjection,
-	branchEntries: SessionEntry[],
-	options: { anchored?: boolean } = {},
-): ContextUsageEstimate {
-	const estimate = estimateContextTokens(projection.messages);
-	if (estimate.lastUsageIndex !== null) {
-		let projectedMessageIndex = 0;
-		let usageEntryId: string | undefined;
-		for (const entry of projection.entries) {
-			const nextMessageIndex = projectedMessageIndex + entry.messages.length;
-			if (estimate.lastUsageIndex < nextMessageIndex) {
-				usageEntryId = entry.sourceEntry.id;
-				break;
-			}
-			projectedMessageIndex = nextMessageIndex;
-		}
-
-		const usageEntryIndex = usageEntryId ? branchEntries.findIndex((entry) => entry.id === usageEntryId) : -1;
-		let latestInvalidatingEntryIndex = -1;
-		for (let i = branchEntries.length - 1; i >= 0; i--) {
-			const entry = branchEntries[i];
-			if (entry.type === "context_edit" || entry.type === "compaction") {
-				latestInvalidatingEntryIndex = i;
-				break;
-			}
-		}
-		if (usageEntryIndex > latestInvalidatingEntryIndex) return estimate;
-	}
-
-	if (options.anchored) {
-		const anchored = estimateAnchoredContextTokens(projection, branchEntries);
-		if (anchored) return anchored;
-	}
-	const tokens = estimateProjectionMessages(projection.messages);
-	return { tokens, usageTokens: 0, trailingTokens: tokens, lastUsageIndex: null };
-}
-
-/**
- * Check if compaction should trigger based on context usage.
- */
-export function shouldCompact(contextTokens: number, contextWindow: number, settings: CompactionSettings): boolean {
-	if (!settings.enabled) return false;
-	return contextTokens > contextWindow - settings.reserveTokens;
-}
-
-// ============================================================================
-// Cut point detection
-// ============================================================================
-
-const ESTIMATED_IMAGE_CHARS = 4800;
-
-function estimateTextAndImageContentChars(content: string | Array<{ type: string; text?: string }>): number {
-	if (typeof content === "string") {
-		return content.length;
-	}
-
-	let chars = 0;
-	for (const block of content) {
-		if (block.type === "text" && block.text) {
-			chars += block.text.length;
-		} else if (block.type === "image") {
-			chars += ESTIMATED_IMAGE_CHARS;
-		}
-	}
-	return chars;
-}
-
-/** Estimate total character length contributed by a message for token budgeting and calibration. */
-export function estimateMessageChars(message: AgentMessage): number {
-	switch (message.role) {
-		case "system": {
-			const system = message as SystemMessage;
-			let chars = estimateTextAndImageContentChars(system.content);
-			if (system.sections) {
-				for (const section of Object.values(system.sections)) {
-					if (section) chars += section.length;
-				}
-			}
-			if (system.toolsAdded) chars += JSON.stringify(system.toolsAdded).length;
-			return chars;
-		}
-		case "user":
-			return estimateTextAndImageContentChars(
-				(message as { content: string | Array<{ type: string; text?: string }> }).content,
-			);
-		case "assistant": {
-			const assistant = message as AssistantMessage;
-			let chars = 0;
-			for (const block of assistant.content) {
-				if (block.type === "text") {
-					chars += block.text.length;
-				} else if (block.type === "thinking") {
-					chars += block.thinking.length;
-				} else if (block.type === "toolCall") {
-					chars += block.name.length + (JSON.stringify(block.arguments ?? {}) ?? "{}").length;
-				}
-			}
-			return chars;
-		}
-		case "custom":
-		case "toolResult":
-			return estimateTextAndImageContentChars(message.content);
-		case "bashExecution":
-			// !! output is excluded from the LLM context (see convertToLlm)
-			if (message.excludeFromContext) return 0;
-			return message.command.length + message.output.length;
-		case "branchSummary":
-		case "compactionSummary":
-			return message.summary.length;
-	}
-
-	return 0;
-}
-
-/**
- * Estimate token count for a message using `chars / charsPerToken` (defaults to 4).
- * When calibrated against observed provider usage, `charsPerToken` is clamped to `[2, 6]`.
- */
-export function estimateTokens(message: AgentMessage, charsPerToken = DEFAULT_CHARS_PER_TOKEN): number {
-	const chars = estimateMessageChars(message);
-	if (chars === 0) return 0;
-	return estimateTokensCalibrated(chars, charsPerToken);
-}
-
-function isCutPointMessage(message: AgentMessage): boolean {
-	switch (message.role) {
-		case "user":
-		case "assistant":
-		case "bashExecution":
-		case "custom":
-		case "branchSummary":
-		case "compactionSummary":
-			return true;
-		case "toolResult":
-			return false;
-	}
-	return false;
-}
-
-function isTurnStartMessage(message: AgentMessage): boolean {
-	switch (message.role) {
-		case "user":
-		case "bashExecution":
-		case "custom":
-		case "branchSummary":
-		case "compactionSummary":
-			return true;
-		case "assistant":
-		case "toolResult":
-			return false;
-	}
-	return false;
-}
-
-function isTurnStartEntry(entry: SessionEntry): boolean {
-	if (entry.type === "compaction") {
-		return false;
-	}
-	return sessionEntryToContextMessages(entry).some(isTurnStartMessage);
-}
-
-/**
- * Find valid cut points: indices of context-visible user-like or assistant messages.
- * Never cut at tool results (they must follow their tool call).
- * When we cut at an assistant message with tool calls, its tool results follow it
- * and will be kept.
- */
-function findValidCutPoints(entries: SessionEntry[], startIndex: number, endIndex: number): number[] {
-	const cutPoints: number[] = [];
-	for (let i = startIndex; i < endIndex; i++) {
-		const entry = entries[i];
-		if (entry.type === "compaction") {
-			continue;
-		}
-		if (sessionEntryToContextMessages(entry).some(isCutPointMessage)) {
-			cutPoints.push(i);
-		}
-	}
-	return cutPoints;
-}
-
-/**
- * Find the context-visible user-role message that starts the turn containing the given entry index.
- * Returns -1 if no turn start found before the index.
- */
-export function findTurnStartIndex(entries: SessionEntry[], entryIndex: number, startIndex: number): number {
-	for (let i = entryIndex; i >= startIndex; i--) {
-		if (isTurnStartEntry(entries[i])) {
-			return i;
-		}
-	}
-	return -1;
-}
-
-export interface CutPointResult {
-	/** Index of first entry to keep */
-	firstKeptEntryIndex: number;
-	/** Index of user message that starts the turn being split, or -1 if not splitting */
-	turnStartIndex: number;
-	/** Whether this cut splits a turn (cut point is not a user message) */
-	isSplitTurn: boolean;
-}
-
-/**
- * Find the cut point in session entries that keeps approximately `keepRecentTokens`.
- *
- * Algorithm: Walk backwards from newest, accumulating estimated message sizes.
- * Stop when we've accumulated >= keepRecentTokens. Cut at that point.
- *
- * Can cut at user OR assistant messages (never tool results). When cutting at an
- * assistant message with tool calls, its tool results come after and will be kept.
- *
- * Returns CutPointResult with:
- * - firstKeptEntryIndex: the entry index to start keeping from
- * - turnStartIndex: if cutting mid-turn, the user message that started that turn
- * - isSplitTurn: whether we're cutting in the middle of a turn
- *
- * Only considers entries between `startIndex` and `endIndex` (exclusive).
- */
-export function findCutPoint(
-	entries: SessionEntry[],
-	startIndex: number,
-	endIndex: number,
-	keepRecentTokens: number,
-): CutPointResult {
-	const cutPoints = findValidCutPoints(entries, startIndex, endIndex);
-
-	if (cutPoints.length === 0) {
-		return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
-	}
-
-	// Walk backwards from newest, accumulating estimated message sizes
-	let accumulatedTokens = 0;
-	let cutIndex = cutPoints[0]; // Default: keep from first message (not header)
-
-	for (let i = endIndex - 1; i >= startIndex; i--) {
-		const entry = entries[i];
-		const messageTokens = sessionEntryToContextMessages(entry).reduce(
-			(sum, message) => sum + estimateTokens(message),
-			0,
-		);
-		if (messageTokens === 0) continue;
-		accumulatedTokens += messageTokens;
-
-		// Check if we've exceeded the budget
-		if (accumulatedTokens >= keepRecentTokens) {
-			// Prefer the closest valid cut point at or after this entry. If trailing
-			// tool results exceed the budget by themselves, keep their preceding
-			// assistant tool call instead of falling back to the first message.
-			cutIndex = cutPoints.find((candidate) => candidate >= i) ?? cutPoints[cutPoints.length - 1];
-			break;
-		}
-	}
-
-	// Scan backwards from cutIndex to include adjacent metadata entries that do not affect context.
-	while (cutIndex > startIndex) {
-		const prevEntry = entries[cutIndex - 1];
-		// Stop at compaction boundaries or context-visible entries.
-		if (prevEntry.type === "compaction" || sessionEntryToContextMessages(prevEntry).length > 0) {
-			break;
-		}
-		cutIndex--;
-	}
-
-	// Determine if this is a split turn
-	const cutEntry = entries[cutIndex];
-	const startsTurn = isTurnStartEntry(cutEntry);
-	const turnStartIndex = startsTurn ? -1 : findTurnStartIndex(entries, cutIndex, startIndex);
-
-	return {
-		firstKeptEntryIndex: cutIndex,
-		turnStartIndex,
-		isSplitTurn: !startsTurn && turnStartIndex !== -1,
-	};
-}
-
-// ============================================================================
-// Summarization
-// ============================================================================
-
-export const SUMMARIZATION_PROMPT = `The messages above are a conversation to summarize. Create a structured context checkpoint summary that another LLM will use to continue the work.
-
-Use this EXACT format:
-
-## Goal
-[What is the user trying to accomplish? Can be multiple items if the session covers different tasks.]
-
-## Constraints & Preferences
-- [Any constraints, preferences, or requirements mentioned by user]
-- [Or "(none)" if none were mentioned]
-
-## Progress
-### Done
-- [x] [Completed tasks/changes]
-
-### In Progress
-- [ ] [Current work]
-
-### Blocked
-- [Issues preventing progress, if any]
-
-## Key Decisions
-- **[Decision]**: [Brief rationale]
-
-## Next Steps
-1. [Ordered list of what should happen next]
-
-## Critical Context
-- [Any data, examples, or references needed to continue]
-- [Or "(none)" if not applicable]
-
-Keep each section concise. Preserve exact file paths, function names, and error messages. Reference plans, specs, ADRs, commits, and diffs by path or SHA instead of duplicating their contents. Never include API keys, tokens, passwords, or secrets.`;
-
-const UPDATE_SUMMARIZATION_INSTRUCTIONS = `Update the existing structured summary with new information. RULES:
-- PRESERVE all existing information from the previous summary
-- ADD new progress, decisions, and context from the new messages
-- UPDATE the Progress section: move items from "In Progress" to "Done" when completed
-- UPDATE "Next Steps" based on what was accomplished
-- PRESERVE exact file paths, function names, and error messages
-- If something is no longer relevant, you may remove it
-
-Use this EXACT format:
-
-## Goal
-[Preserve existing goals, add new ones if the task expanded]
-
-## Constraints & Preferences
-- [Preserve existing, add new ones discovered]
-
-## Progress
-### Done
-- [x] [Include previously done items AND newly completed items]
-
-### In Progress
-- [ ] [Current work - update based on progress]
-
-### Blocked
-- [Current blockers - remove if resolved]
-
-## Key Decisions
-- **[Decision]**: [Brief rationale] (preserve all previous, add new)
-
-## Next Steps
-1. [Update based on current state]
-
-## Critical Context
-- [Preserve important context, add new if needed]
-
-Keep each section concise. Preserve exact file paths, function names, and error messages. Reference plans, specs, ADRs, commits, and diffs by path or SHA instead of duplicating their contents. Never include API keys, tokens, passwords, or secrets.`;
-
-const UPDATE_SUMMARIZATION_PROMPT = `The messages above are NEW conversation messages to incorporate into the existing summary provided in <previous-summary> tags.
-
-${UPDATE_SUMMARIZATION_INSTRUCTIONS}`;
-
-/** A summary request that overflowed the model's context window; callers may retry with less history. */
-export class SummarizationOverflowError extends Error {}
-
-/**
- * Returns an error message when a summarization response cannot safely be persisted.
- * A length stop contains partial text and must not become a session checkpoint.
- */
-export function getSummarizationFailure(response: AssistantMessage, label: string): string | undefined {
-	if (response.stopReason === "error") {
-		return `${label} failed: ${response.errorMessage || "Unknown error"}`;
-	}
-	if (response.stopReason === "length") {
-		return `${label} failed: generation hit the token cap and the summary is incomplete`;
-	}
-	return undefined;
-}
-
-function createSummarizationOptions(
-	model: Model<any>,
-	apiKey: string | undefined,
-	headers: Record<string, string> | undefined,
-	env: Record<string, string> | undefined,
-	signal: AbortSignal | undefined,
-	thinkingLevel: ThinkingLevel | undefined,
-	sessionId: string | undefined,
-): SimpleStreamOptions {
-	const options: SimpleStreamOptions = { signal, apiKey, headers, env, sessionId };
-	if (model.reasoning && thinkingLevel && thinkingLevel !== "off") {
-		options.reasoning = thinkingLevel;
-	}
-	return options;
-}
-
-/**
- * Shared choke point for every compaction/branch-summary summarization call. Wraps the
- * single LLM call in {@link retryAssistantCall} so transient stream drops (e.g.
- * `terminated`, socket close) honor the configured retry policy instead of failing
- * the whole compaction on the first attempt. Deterministic errors and aborts return
- * immediately (see {@link retryAssistantCall}).
- */
-export async function completeSummarization(
-	model: Model<any>,
-	context: TranscriptContext,
-	options: SimpleStreamOptions,
-	streamFn?: StreamFn,
-	retry?: RetryPolicy,
-	callbacks?: RetryCallbacks,
-): Promise<AssistantMessage> {
-	// Avoid cache writes for one-off summaries. Reuse caller-supplied routing when available;
-	// callers without a session ID, including branch summaries, receive a fresh routing ID.
-	const requestOptions: SimpleStreamOptions = {
-		...options,
-		cacheRetention: "none",
-		sessionId: options.sessionId ?? uuidv7(),
-	};
-	const produce = async (): Promise<AssistantMessage> =>
-		streamFn
-			? (await streamFn(model, context, requestOptions)).result()
-			: completeSimple(model, context, requestOptions);
-	return retryAssistantCall(produce, retry, requestOptions.signal, callbacks);
-}
-
-/**
- * Generate a summary of the conversation using the LLM.
- * If previousSummary is provided, uses the update prompt to merge.
- */
-export async function generateSummary(
-	currentMessages: AgentMessage[],
-	model: Model<any>,
-	// Unused. Kept for existing callers; summaries use the model's output limit (#9512).
-	_reserveTokens: number | undefined,
-	apiKey: string | undefined,
-	headers?: Record<string, string>,
-	signal?: AbortSignal,
-	customInstructions?: string,
-	previousSummary?: string,
-	thinkingLevel?: ThinkingLevel,
-	streamFn?: StreamFn,
-	env?: Record<string, string>,
-	retry?: RetryPolicy,
-	callbacks?: RetryCallbacks,
-	sessionId?: string,
-): Promise<string> {
-	return (
-		await generateSummaryWithUsage(
-			currentMessages,
-			model,
-			_reserveTokens,
-			apiKey,
-			headers,
-			signal,
-			customInstructions,
-			previousSummary,
-			thinkingLevel,
-			streamFn,
-			env,
-			retry,
-			callbacks,
-			sessionId,
-		)
-	).text;
-}
-
-/** Build the provider context for a standalone summary request. */
-function buildSummarizationContext(promptText: string): TranscriptContext {
-	return normalizeContext({
-		systemPrompt: SUMMARIZATION_SYSTEM_PROMPT,
-		messages: [
-			{
-				role: "user",
-				content: [{ type: "text", text: promptText }],
-				timestamp: Date.now(),
-			},
-		],
-	});
-}
-
-export const AUTO_COMPACT_MAX_CONSECUTIVE_FAILURES = 3;
-
-export interface SummarizationRecoveryOptions {
-	/** Enable 3-strike recovery on length/empty/413 overflow. Defaults to true when `retry?.enabled` is true. */
-	enabled?: boolean;
-	/** Maximum total summarization attempts (default 3). */
-	maxAttempts?: number;
-}
-
-/** Whether consecutive auto-compaction failures have reached the 3-strike circuit breaker threshold. */
-export function shouldTripAutoCompactCircuitBreaker(consecutiveFailures: number): boolean {
-	return consecutiveFailures >= AUTO_COMPACT_MAX_CONSECUTIVE_FAILURES;
-}
-
-const MAX_RECOVERY_OUTPUT_TOKENS = 24_576;
-const DEFAULT_TOOL_RESULT_CHARS = 2000;
-const RECOVERY_DIRECTIVE_STRIKE_2 =
-	"Output ONLY the structured markdown summary immediately; keep thinking minimal and be concise.";
-const RECOVERY_DIRECTIVE_STRIKE_3 =
-	"CRITICAL: Output ONLY an ultra-concise structured markdown summary (under 800 tokens) covering only goal, current state, modified files, and next steps. Keep thinking minimal.";
-
-function truncateLlmToolResults(messages: Message[], maxChars: number): Message[] {
-	if (maxChars >= DEFAULT_TOOL_RESULT_CHARS) return messages;
-	return messages.map((msg) => {
-		if (msg.role !== "toolResult") return msg;
-		const text = contentText(msg.content, "");
-		if (text.length <= maxChars) return msg;
-		return {
-			...msg,
-			content: [
-				{ type: "text", text: `${sliceHead(text, maxChars)}\n\n[... ${text.length - maxChars} chars omitted]` },
-			],
-		};
-	});
-}
-
-async function runSummarizationWithRecovery(params: {
-	messages: AgentMessage[];
-	model: Model<any>;
-	label: string;
-	buildPrompt: (conversationText: string, directive?: string) => string;
-	completionOptions: SimpleStreamOptions;
-	streamFn?: StreamFn;
-	retry?: RetryPolicy;
-	callbacks?: RetryCallbacks;
-	recovery?: SummarizationRecoveryOptions;
-	/** Headings the summary must start at; a conversational preamble before the first one is dropped. */
-	checkpointHeadings: readonly string[];
-}): Promise<{ text: string; usage: Usage }> {
-	const recoveryEnabled = params.recovery?.enabled ?? Boolean(params.retry?.enabled && params.retry.maxRetries > 0);
-	const maxAttempts = recoveryEnabled ? Math.max(1, params.recovery?.maxAttempts ?? 3) : 1;
-
-	let workingMessages = params.messages;
-	let toolResultMaxChars = DEFAULT_TOOL_RESULT_CHARS;
-	let maxTokensOverride = params.completionOptions.maxTokens;
-	let directive: string | undefined;
-	let totalUsage: Usage | undefined;
-	let lastFailure: string | undefined;
-
-	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-		const llmMessages = truncateLlmToolResults(convertToLlm(workingMessages), toolResultMaxChars);
-		const conversationText = serializeConversation(llmMessages);
-		const promptText = params.buildPrompt(conversationText, directive);
-		const attemptOptions: SimpleStreamOptions =
-			maxTokensOverride !== undefined
-				? { ...params.completionOptions, maxTokens: maxTokensOverride }
-				: params.completionOptions;
-
-		let response: AssistantMessage;
-		try {
-			response = await completeSummarization(
-				params.model,
-				buildSummarizationContext(promptText),
-				attemptOptions,
-				params.streamFn,
-				params.retry,
-				params.callbacks,
-			);
-		} catch (retryErr) {
-			if (lastFailure && !params.completionOptions.signal?.aborted) {
-				throw new Error(lastFailure);
-			}
-			throw retryErr;
-		}
-		totalUsage = totalUsage ? combineUsage(totalUsage, response.usage) : response.usage;
-
-		if (params.completionOptions.signal?.aborted || response.stopReason === "aborted") {
-			throw new Error(`${params.label} aborted`);
-		}
-		if (response.content.some((block) => block.type === "toolCall")) {
-			throw new Error(`${params.label} attempted to call a tool`);
-		}
-
-		// 413 / prompt overflow recovery: drop oldest 25% of messages and halve tool result cap.
-		if (
-			response.stopReason === "error" &&
-			attempt < maxAttempts &&
-			isContextOverflow(response, params.model.contextWindow)
-		) {
-			lastFailure = getSummarizationFailure(response, params.label);
-			if (workingMessages.length > 1) {
-				const dropCount = Math.max(1, Math.floor(workingMessages.length * 0.25));
-				workingMessages = workingMessages.slice(dropCount);
-			}
-			toolResultMaxChars = Math.max(250, Math.floor(toolResultMaxChars / 2));
-			continue;
-		}
-
-		const failure = getSummarizationFailure(response, params.label);
-		const textContent = contentText(response.content);
-		const isEmpty = !failure && textContent.trim().length === 0;
-		const isLength = response.stopReason === "length";
-
-		if ((isLength || isEmpty) && attempt < maxAttempts) {
-			lastFailure = failure ?? `${params.label} failed: empty summary response`;
-			const baseMaxTokens = maxTokensOverride ?? params.model.maxTokens;
-			maxTokensOverride = Math.min(Math.floor(baseMaxTokens * 1.5), MAX_RECOVERY_OUTPUT_TOKENS);
-			directive = attempt + 1 >= maxAttempts ? RECOVERY_DIRECTIVE_STRIKE_3 : RECOVERY_DIRECTIVE_STRIKE_2;
-			continue;
-		}
-
-		if (failure) {
-			const message =
-				lastFailure && response.errorMessage?.includes("No more faux responses") ? lastFailure : failure;
-			// An overflow the in-loop recovery could not absorb goes to summary-recovery, which trims history and retries.
-			throw isContextOverflow(response) ? new SummarizationOverflowError(message) : new Error(message);
-		}
-		if (isEmpty) {
-			throw new Error(`${params.label} failed: empty summary response`);
-		}
-
-		return { text: extractSummaryCheckpoint(textContent, params.checkpointHeadings), usage: totalUsage };
-	}
-
-	throw new Error(`${params.label} failed after ${maxAttempts} attempts`);
-}
-
-/** Generate or update a conversation summary and return its provider usage. */
-export async function generateSummaryWithUsage(
-	currentMessages: AgentMessage[],
-	model: Model<any>,
-	// Unused. Kept for existing callers; summaries use the model's output limit (#9512).
-	_reserveTokens: number | undefined,
-	apiKey: string | undefined,
-	headers?: Record<string, string>,
-	signal?: AbortSignal,
-	customInstructions?: string,
-	previousSummary?: string,
-	thinkingLevel?: ThinkingLevel,
-	streamFn?: StreamFn,
-	env?: Record<string, string>,
-	retry?: RetryPolicy,
-	callbacks?: RetryCallbacks,
-	sessionId?: string,
-	recovery?: SummarizationRecoveryOptions,
-): Promise<{ text: string; usage: Usage }> {
-	// Use update prompt if we have a previous summary, otherwise initial prompt
-	let basePrompt = previousSummary ? UPDATE_SUMMARIZATION_PROMPT : SUMMARIZATION_PROMPT;
-	if (customInstructions) {
-		basePrompt = `${basePrompt}\n\nAdditional focus: ${customInstructions}`;
-	}
-
-	const completionOptions = createSummarizationOptions(model, apiKey, headers, env, signal, thinkingLevel, sessionId);
-	return runSummarizationWithRecovery({
-		messages: currentMessages,
-		model,
-		label: "Summarization",
-		buildPrompt: (conversationText, directive) => {
-			let promptText = `<conversation>\n${conversationText}\n</conversation>\n\n`;
-			if (previousSummary) {
-				promptText += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
-			}
-			promptText += basePrompt;
-			if (directive) {
-				promptText += `\n\n${directive}`;
-			}
-			return promptText;
-		},
-		completionOptions,
-		streamFn,
-		retry,
-		callbacks,
-		recovery,
-		checkpointHeadings: HISTORY_CHECKPOINT_HEADINGS,
-	});
-}
-
-// ============================================================================
-// Compaction Preparation (for extensions)
-// ============================================================================
 
 export interface CompactionPreparation {
 	/** UUID of first entry to keep */
@@ -972,97 +105,76 @@ export interface CompactionPreparation {
 	charsPerToken?: number;
 }
 
-function isProjectedTurnStart(entry: ProjectedSessionEntry): boolean {
-	if (entry.sourceEntry.type === "compaction") return false;
-	return entry.messages.some(isTurnStartMessage);
+export const AUTO_COMPACT_MAX_CONSECUTIVE_FAILURES = 3;
+
+/**
+ * Pure circuit-breaker decision for auto-compaction.
+ * Trips after `AUTO_COMPACT_MAX_CONSECUTIVE_FAILURES` consecutive failures to prevent infinite retry loops.
+ */
+export function shouldTripAutoCompactCircuitBreaker(consecutiveFailures: number): boolean {
+	return consecutiveFailures >= AUTO_COMPACT_MAX_CONSECUTIVE_FAILURES;
 }
 
-function findProjectedTurnStartIndex(entries: ProjectedSessionEntry[], entryIndex: number, startIndex: number): number {
-	for (let i = entryIndex; i >= startIndex; i--) {
-		if (isProjectedTurnStart(entries[i])) return i;
-	}
-	return -1;
+/**
+ * Check if compaction should trigger based on context usage.
+ */
+export function shouldCompact(contextTokens: number, contextWindow: number, settings: CompactionSettings): boolean {
+	if (!settings.enabled) return false;
+	return contextTokens > contextWindow - settings.reserveTokens;
 }
 
-function findProjectedCutPoint(
-	entries: ProjectedSessionEntry[],
-	startIndex: number,
-	endIndex: number,
-	keepRecentTokens: number,
-	charsPerToken = DEFAULT_CHARS_PER_TOKEN,
-): CutPointResult {
-	const cutPoints: number[] = [];
-	for (let i = startIndex; i < endIndex; i++) {
-		const entry = entries[i];
-		if (entry.sourceEntry.type !== "compaction" && entry.messages.some(isCutPointMessage)) cutPoints.push(i);
-	}
-	if (cutPoints.length === 0) {
-		return { firstKeptEntryIndex: startIndex, turnStartIndex: -1, isSplitTurn: false };
-	}
+// ============================================================================
+// File Operation & Message Extraction
+// ============================================================================
 
-	let accumulatedTokens = 0;
-	let exceededBudget = false;
-	let cutIndex = cutPoints[0];
-	for (let i = endIndex - 1; i >= startIndex; i--) {
-		const messageTokens = entries[i].messages.reduce(
-			(sum, message) => sum + estimateTokens(message, charsPerToken),
-			0,
-		);
-		if (messageTokens === 0) continue;
-		accumulatedTokens += messageTokens;
-		if (accumulatedTokens >= keepRecentTokens) {
-			exceededBudget = true;
-			cutIndex = cutPoints.find((candidate) => candidate >= i) ?? cutPoints[cutPoints.length - 1];
-			break;
+/**
+ * Extract file operations from messages and previous compaction entries.
+ */
+function extractFileOperations(
+	messages: AgentMessage[],
+	entries: SessionEntry[],
+	prevCompactionIndex: number,
+): FileOperations {
+	const fileOps = createFileOps();
+
+	// Collect from previous compaction's details (if nycode-generated)
+	if (prevCompactionIndex >= 0) {
+		const prevEntry = entries[prevCompactionIndex];
+		if (prevEntry?.type === "compaction" && !prevEntry.fromHook && prevEntry.details) {
+			// fromHook field kept for session file compatibility
+			const details = prevEntry.details as Partial<CompactionDetails>;
+			if (Array.isArray(details.readFiles)) {
+				for (const f of details.readFiles) fileOps.read.add(f);
+			}
+			if (Array.isArray(details.modifiedFiles)) {
+				for (const f of details.modifiedFiles) fileOps.edited.add(f);
+			}
 		}
 	}
 
-	// A recovery attempt and its omission edits are context-invisible after the last
-	// visible input. Advance only for a closed suffix containing an omitted assistant
-	// attempt; arbitrary metadata must not move the cut past unsent input.
-	const suffix = entries.slice(cutIndex + 1, endIndex);
-	const isIntrinsicallyVisible = (entry: ProjectedSessionEntry): boolean =>
-		entry.sourceEntry.type !== "context_edit" && sessionEntryToContextMessages(entry.sourceEntry).length > 0;
-	const isOmitted = (entry: ProjectedSessionEntry): boolean =>
-		isIntrinsicallyVisible(entry) && entry.messages.length === 0;
-	const omittedSuffixIds = new Set(suffix.filter(isOmitted).map((entry) => entry.sourceEntry.id));
-	const hasExternalReplacement = suffix.some(
-		(entry) =>
-			entry.sourceEntry.type === "context_edit" &&
-			entry.sourceEntry.replacement !== null &&
-			!omittedSuffixIds.has(entry.sourceEntry.targetId),
-	);
-	const isRecoveryOmissionSuffix =
-		exceededBudget &&
-		!hasExternalReplacement &&
-		suffix.some(
-			(entry) =>
-				entry.sourceEntry.type === "message" && entry.sourceEntry.message.role === "assistant" && isOmitted(entry),
-		) &&
-		suffix.every(
-			(entry) => entry.sourceEntry.type !== "compaction" && (!isIntrinsicallyVisible(entry) || isOmitted(entry)),
-		);
-	if (isRecoveryOmissionSuffix) cutIndex++;
-
-	while (cutIndex > startIndex) {
-		const previous = entries[cutIndex - 1];
-		if (previous.sourceEntry.type === "compaction" || previous.messages.length > 0) break;
-		cutIndex--;
+	// Extract from tool calls in messages
+	for (const msg of messages) {
+		extractFileOpsFromMessage(msg, fileOps);
 	}
-	const startsTurn = isProjectedTurnStart(entries[cutIndex]);
-	const turnStartIndex = startsTurn ? -1 : findProjectedTurnStartIndex(entries, cutIndex, startIndex);
-	return {
-		firstKeptEntryIndex: cutIndex,
-		turnStartIndex,
-		isSplitTurn: !startsTurn && turnStartIndex !== -1,
-	};
+
+	return fileOps;
 }
+
+function getMessagesFromProjectedEntryForCompaction(entry: ProjectedSessionEntry): AgentMessage[] {
+	if (entry.sourceEntry.type === "compaction") return [];
+	// System messages are prompt state, not conversation; the compaction entry carries their replay.
+	return entry.messages.filter((message) => message.role !== "system");
+}
+
+// ============================================================================
+// Compaction Preparation (for extensions)
+// ============================================================================
 
 export function prepareCompaction(
 	pathEntries: SessionEntry[],
 	settings: CompactionSettings,
 ): CompactionPreparation | undefined {
-	if (pathEntries.length > 0 && pathEntries[pathEntries.length - 1].type === "compaction") {
+	if (pathEntries.at(-1)?.type === "compaction") {
 		return undefined;
 	}
 
@@ -1078,7 +190,10 @@ export function prepareCompaction(
 	let previousSummary: string | undefined;
 	let boundaryStart = 0;
 	if (prevCompactionIndex >= 0) {
-		previousSummary = (projectedEntries[prevCompactionIndex].sourceEntry as CompactionEntry).summary;
+		const prevEntry = projectedEntries[prevCompactionIndex]?.sourceEntry;
+		if (prevEntry?.type === "compaction") {
+			previousSummary = prevEntry.summary;
+		}
 		// The canonical projection has already selected the previous compaction's retained tail.
 		boundaryStart = prevCompactionIndex + 1;
 	}
@@ -1088,8 +203,8 @@ export function prepareCompaction(
 	let charsPerToken = DEFAULT_CHARS_PER_TOKEN;
 	if (projectedUsage.usageTokens > 0 && projectedUsage.lastUsageIndex !== null) {
 		let sourceChars = 0;
-		for (let i = 0; i <= projectedUsage.lastUsageIndex && i < projection.messages.length; i++) {
-			sourceChars += estimateMessageChars(projection.messages[i]!);
+		for (const message of projection.messages.slice(0, projectedUsage.lastUsageIndex + 1)) {
+			sourceChars += estimateMessageChars(message);
 		}
 		charsPerToken = estimateCalibratedCharsPerToken(sourceChars, projectedUsage.usageTokens);
 	}
@@ -1133,7 +248,7 @@ export function prepareCompaction(
 		turnPrefixMessages,
 		isSplitTurn: cutPoint.isSplitTurn,
 		tokensBefore,
-		previousSummary,
+		...(previousSummary !== undefined ? { previousSummary } : {}),
 		fileOps,
 		settings,
 		charsPerToken,
@@ -1161,14 +276,17 @@ export function prepareCompactionUpTo(
 	let previousSummary: string | undefined;
 	let boundaryStart = 0;
 	if (prevCompactionIndex >= 0) {
-		previousSummary = (projectedEntries[prevCompactionIndex].sourceEntry as CompactionEntry).summary;
+		const prevEntry = projectedEntries[prevCompactionIndex]?.sourceEntry;
+		if (prevEntry?.type === "compaction") {
+			previousSummary = prevEntry.summary;
+		}
 		boundaryStart = prevCompactionIndex + 1;
 	}
 
 	const targetIndex = projectedEntries.findIndex((entry) => entry.sourceEntry.id === firstKeptEntryId);
 	if (targetIndex < 0 || targetIndex <= boundaryStart) return undefined;
 
-	const startsTurn = isProjectedTurnStart(projectedEntries[targetIndex]);
+	const startsTurn = isProjectedTurnStart(itemAt(projectedEntries, targetIndex));
 	const turnStartIndex = startsTurn ? -1 : findProjectedTurnStartIndex(projectedEntries, targetIndex, boundaryStart);
 	const isSplitTurn = !startsTurn && turnStartIndex !== -1;
 	const historyEnd = isSplitTurn ? turnStartIndex : targetIndex;
@@ -1196,7 +314,7 @@ export function prepareCompactionUpTo(
 		turnPrefixMessages,
 		isSplitTurn,
 		tokensBefore,
-		previousSummary,
+		...(previousSummary !== undefined ? { previousSummary } : {}),
 		fileOps,
 		settings,
 	};
@@ -1205,21 +323,6 @@ export function prepareCompactionUpTo(
 // ============================================================================
 // Main compaction function
 // ============================================================================
-
-const TURN_PREFIX_SUMMARIZATION_PROMPT = `The messages above are earlier context from an ongoing conversation. Later messages are stored separately and do not need to be reconstructed.
-
-Create a concise checkpoint of the user's request and the progress shown above. This checkpoint will be placed before the later messages so the conversation can continue with the necessary context.
-
-## Original Request
-[What did the user ask for?]
-
-## Progress So Far
-- [Key decisions and work completed in these messages]
-
-## Context Needed to Continue
-- [Information from these messages needed to understand the later work]
-
-Only summarize information explicitly present above. Do not infer or recreate later messages.`;
 
 /**
  * Generate summaries for compaction using prepared data.
@@ -1231,7 +334,7 @@ Only summarize information explicitly present above. Do not infer or recreate la
  */
 export async function compact(
 	preparation: CompactionPreparation,
-	model: Model<any>,
+	model: Model<Api>,
 	apiKey: string | undefined,
 	headers?: Record<string, string>,
 	customInstructions?: string,
@@ -1262,25 +365,26 @@ export async function compact(
 	// Compute file lists up front so both LLM and algorithmic paths append consistent file anchors
 	const { readFiles, modifiedFiles } = computeFileLists(fileOps);
 	const allSummarizedMessages = isSplitTurn ? [...messagesToSummarize, ...turnPrefixMessages] : messagesToSummarize;
+	const algorithmicOptions: AlgorithmicSummaryOptions = {
+		...(previousSummary !== undefined ? { previousSummary } : {}),
+		...(customInstructions !== undefined ? { customInstructions } : {}),
+	};
 
 	if (settings.mode === "algorithmic") {
 		const algorithmicText =
-			redactSecrets(
-				buildAlgorithmicSummary(allSummarizedMessages, {
-					previousSummary,
-					customInstructions,
-				}),
-			) + formatFileOperations(readFiles, modifiedFiles);
+			redactSecrets(buildAlgorithmicSummary(allSummarizedMessages, algorithmicOptions)) +
+			formatFileOperations(readFiles, modifiedFiles);
+		const details: CompactionDetails = {
+			readFiles,
+			modifiedFiles,
+			mode: "algorithmic",
+			...(charsPerToken !== undefined ? { charsPerToken } : {}),
+		};
 		return {
 			summary: algorithmicText,
 			firstKeptEntryId,
 			tokensBefore,
-			details: {
-				readFiles,
-				modifiedFiles,
-				mode: "algorithmic",
-				...(charsPerToken !== undefined ? { charsPerToken } : {}),
-			} as CompactionDetails,
+			details,
 		};
 	}
 
@@ -1356,10 +460,7 @@ export async function compact(
 		if (settings.algorithmicFallback === true && isRecoverableCompactionError(error, signal)) {
 			executionMode = "algorithmic-fallback";
 			fallbackReason = error instanceof Error ? error.message : String(error);
-			summary = buildAlgorithmicSummary(allSummarizedMessages, {
-				previousSummary,
-				customInstructions,
-			});
+			summary = buildAlgorithmicSummary(allSummarizedMessages, algorithmicOptions);
 		} else {
 			throw error;
 		}
@@ -1369,59 +470,19 @@ export async function compact(
 	summary = redactSecrets(summary);
 	summary += formatFileOperations(readFiles, modifiedFiles);
 
+	const details: CompactionDetails = {
+		readFiles,
+		modifiedFiles,
+		...(executionMode !== "llm" ? { mode: executionMode } : {}),
+		...(fallbackReason ? { fallbackReason } : {}),
+		...(charsPerToken !== undefined ? { charsPerToken } : {}),
+	};
+
 	return {
 		summary,
 		firstKeptEntryId,
 		tokensBefore,
 		...(summaryUsage ? { usage: summaryUsage } : {}),
-		details: {
-			readFiles,
-			modifiedFiles,
-			...(executionMode !== "llm" ? { mode: executionMode } : {}),
-			...(fallbackReason ? { fallbackReason } : {}),
-			...(charsPerToken !== undefined ? { charsPerToken } : {}),
-		} as CompactionDetails,
+		details,
 	};
-}
-
-/**
- * Generate a summary for a turn prefix (when splitting a turn).
- */
-async function generateTurnPrefixSummary(
-	messages: AgentMessage[],
-	model: Model<any>,
-	apiKey: string | undefined,
-	headers?: Record<string, string>,
-	env?: Record<string, string>,
-	signal?: AbortSignal,
-	thinkingLevel?: ThinkingLevel,
-	streamFn?: StreamFn,
-	retry?: RetryPolicy,
-	callbacks?: RetryCallbacks,
-	sessionId?: string,
-	customInstructions?: string,
-	recovery?: SummarizationRecoveryOptions,
-): Promise<{ text: string; usage: Usage }> {
-	const completionOptions = createSummarizationOptions(model, apiKey, headers, env, signal, thinkingLevel, sessionId);
-	return runSummarizationWithRecovery({
-		messages,
-		model,
-		label: "Turn prefix summarization",
-		buildPrompt: (conversationText, directive) => {
-			let promptText = `# Conversation\n${conversationText}\n\n# Instructions\n${TURN_PREFIX_SUMMARIZATION_PROMPT}`;
-			if (customInstructions) {
-				promptText = `${promptText}\n\nAdditional focus: ${customInstructions}`;
-			}
-			if (directive) {
-				promptText = `${promptText}\n\n${directive}`;
-			}
-			return promptText;
-		},
-		completionOptions,
-		streamFn,
-		retry,
-		callbacks,
-		recovery,
-		checkpointHeadings: TURN_PREFIX_CHECKPOINT_HEADINGS,
-	});
 }

@@ -1,4 +1,4 @@
-import type { Models, MutableModels } from "../models.ts";
+import type { Models, MutableModels } from "../models/models.ts";
 import { NYCODE_AI_VERSION } from "./version.ts";
 
 /**
@@ -30,14 +30,15 @@ export const NYCODE_ATTRIBUTION: ClientAttribution = {
 /**
  * How nycode-ai identifies the calling app to providers. Every field is optional; absent fields use nycode-ai's defaults:
  * a detailed `User-Agent` with nycode-ai's version and no attribution headers. Plain JSON, so it can be persisted.
+ * A field set to `undefined` counts as absent (`mergeClientIdentity` keeps the earlier value), as JSON drops it.
  */
 export interface ClientIdentity {
 	/** Default: `"detailed"`. */
-	userAgent?: UserAgentMode;
+	userAgent?: UserAgentMode | undefined;
 	/** Provider attribution headers. Absent or `null`: none; `null` also turns off attribution set by a merged identity. */
-	attribution?: ClientAttribution | null;
+	attribution?: ClientAttribution | null | undefined;
 	/** Version in the detailed `User-Agent`. Default: the nycode-ai version. */
-	version?: string;
+	version?: string | undefined;
 }
 
 /** The provider and endpoint a request goes to. */

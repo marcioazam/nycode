@@ -1,5 +1,20 @@
-import { Buffer } from "node:buffer";
-import { isReservedMcpName } from "./naming.ts";
+import { negotiateProtocol } from "./client/handshake.ts";
+import { runStatelessRequest } from "./client/stateless-helpers.ts";
+import {
+	type ClientState,
+	type CloseListener,
+	DEFAULT_MAX_LIST_ITEMS,
+	type ElicitationHandler,
+	type ErrorListener,
+	type McpClientOptions,
+	type McpExtensionResultHandler,
+	McpInitializeRejectedError,
+	type McpRequestOptions,
+	type McpSubscription,
+	type NotificationListener,
+	type PendingRequest,
+	type RequestHandler,
+} from "./client/types.ts";
 import type { CallToolResult } from "./protocol/content.ts";
 import { type ToolHeaderBinding, toolHeaderBindings, toolParamHeaders } from "./protocol/http-headers.ts";
 import {
@@ -22,13 +37,9 @@ import {
 } from "./protocol/jsonrpc.ts";
 import {
 	HEADER_MISMATCH_ERROR_CODE,
-	readStatelessResult,
 	readSubscriptionFilter,
-	STATELESS_ERROR_CODES,
 	type StatelessRequestMeta,
-	type StatelessResult,
 	subscriptionIdOf,
-	validateDiscoverResult,
 	withStatelessMeta,
 } from "./protocol/stateless.ts";
 import {
@@ -36,399 +47,51 @@ import {
 	type CreateTaskOptions,
 	type CreateTaskResult,
 	type ElicitationCreateParams,
-	type ElicitationResult,
 	type GetPromptResult,
 	type Implementation,
 	type InitializeResult,
-	type InputRequest,
-	LATEST_PROTOCOL_VERSION,
 	type ListResourcesResult,
 	type ListResourceTemplatesResult,
-	type LoggingLevel,
-	type McpProtocolMode,
 	type McpTask,
 	type ProgressNotification,
 	type Prompt,
 	type ReadResourceResult,
 	type Resource,
 	type ResourceTemplate,
-	type Root,
 	type ServerCapabilities,
 	STATELESS_PROTOCOL_VERSION,
-	SUPPORTED_PROTOCOL_VERSIONS,
 	type SubscriptionFilter,
-	type SupportedProtocolVersion,
 	type Tool,
 } from "./protocol/types.ts";
-import { jsonRpcErrorIn, McpHttpError } from "./transports/streamable-http.ts";
+import {
+	invalid,
+	isPrompt,
+	isResource,
+	isResourceTemplate,
+	isTool,
+	pageCursor,
+	toResource,
+	toResourceTemplate,
+	validateCallToolResult,
+	validateGetPromptResult,
+	validateListPage,
+	validateReadResourceResult,
+	validateTask,
+} from "./server-result-validation.ts";
 import type { McpTransport } from "./transports/transport.ts";
+
+export {
+	DEFAULT_MAX_LIST_ITEMS,
+	type ElicitationHandler,
+	type McpClientOptions,
+	type McpExtensionResultHandler,
+	McpInitializeRejectedError,
+	type McpRequestOptions,
+	type McpSubscription,
+};
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const MAX_LIST_PAGES = 1_000;
-export const MAX_MCP_STRUCTURED_CONTENT_BYTES = 1024 * 1024;
-export const MAX_MCP_META_BYTES = 1024 * 1024;
-export const MAX_MCP_TEXT_META_BYTES = 64 * 1024;
-export const MAX_MCP_TOTAL_TEXT_CHARS = 500_000;
-export const DEFAULT_MAX_LIST_ITEMS = 5_000;
-const MAX_CURSOR_BYTES = 64 * 1024;
-/**
- * Bounds `server/discover` after a rejected `initialize`. The server already answered once, so a
- * stateless server answers quickly; a legacy server that ignores the request must not hold up the error.
- */
-const DISCOVER_AFTER_INITIALIZE_TIMEOUT_MS = 10_000;
-/**
- * Rounds of input a server may ask for before one request completes. Servers may ask again until they
- * have what they need; this bounds a server that never does.
- */
-const MAX_INPUT_ROUNDS = 16;
-/** Methods whose results may ask for input in MCP 2026-07-28 (multi round-trip requests). */
-const INPUT_METHODS = new Set(["tools/call", "resources/read", "prompts/get"]);
-
-type ClientState = "idle" | "connecting" | "connected" | "closed";
-type NotificationListener = (params: unknown) => void;
-type ErrorListener = (error: Error) => void;
-type CloseListener = () => void;
-type RequestHandler = (params: unknown, context: { signal: AbortSignal }) => unknown | Promise<unknown>;
-
-export type ElicitationHandler = (
-	params: ElicitationCreateParams,
-	context: { signal: AbortSignal },
-) => ElicitationResult | Promise<ElicitationResult>;
-
-export interface McpClientOptions extends Implementation {
-	capabilities?: ClientCapabilities;
-	/** Version the `initialize` handshake asks for. Default: {@link LATEST_PROTOCOL_VERSION}. */
-	protocolVersion?: SupportedProtocolVersion;
-	/** How the protocol is picked (see {@link McpProtocolMode}). Default: `auto`. */
-	protocol?: McpProtocolMode;
-	/**
-	 * Servers on the stateless revision send log messages (`notifications/message`) only for requests
-	 * that name a level, so every such request names this one. Without it, they send none.
-	 */
-	logLevel?: LoggingLevel;
-	requestTimeoutMs?: number;
-	/** Maximum total items returned across all pages of a list request. Default: 5000. */
-	maxListItems?: number;
-	/** Timeout of the request that opens the connection (`initialize` or `server/discover`). Default: `requestTimeoutMs`. */
-	connectTimeoutMs?: number;
-	roots?: readonly Root[] | (() => readonly Root[] | Promise<readonly Root[]>);
-	onElicitation?: ElicitationHandler;
-}
-
-/**
- * Answers a result whose `resultType` an MCP extension defines (`upload_required`, say) and returns the
- * `requestState` to send the request again with. Throwing fails the request without sending it again.
- */
-export type McpExtensionResultHandler = (
-	/** The whole result, including `resultType`, as the server sent it (unchecked). */
-	result: Record<string, unknown>,
-	context: { signal: AbortSignal },
-) => Promise<{ requestState: string }>;
-
-export interface McpRequestOptions {
-	signal?: AbortSignal;
-	timeoutMs?: number;
-	/** Maximum total items returned across all pages of a paginated list request. */
-	maxItems?: number;
-	onProgress?: (progress: ProgressNotification) => void;
-	onExtensionResult?: McpExtensionResultHandler;
-}
-
-/** An open `subscriptions/listen` stream of a server on the stateless revision. */
-export interface McpSubscription {
-	/** The notification types the server agreed to send. */
-	readonly notifications: SubscriptionFilter;
-	/**
-	 * Settles when the subscription ends: resolves when the server ended it or `close()` was called,
-	 * rejects when the connection or the stream failed.
-	 */
-	readonly closed: Promise<void>;
-	close(): void;
-}
-
-/**
- * `connect()` failed after the server rejected `initialize`: `server/discover` on the same connection
- * failed too. Some stdio servers that only speak the stateless revision exit after rejecting
- * `initialize`, or refuse it on a process that saw `initialize`; a new process connected with
- * `protocol: "2026-07-28"` may still work.
- */
-export class McpInitializeRejectedError extends Error {
-	/** The server's answer to `initialize`. */
-	readonly rejection: unknown;
-	/** Why `server/discover` failed. */
-	readonly discoverError: unknown;
-
-	constructor(message: string, rejection: unknown, discoverError: unknown) {
-		super(message);
-		this.name = "McpInitializeRejectedError";
-		this.rejection = rejection;
-		this.discoverError = discoverError;
-	}
-}
-
-interface PendingRequest {
-	resolve: (value: unknown) => void;
-	reject: (reason: unknown) => void;
-	timeoutMs: number;
-	timer: ReturnType<typeof setTimeout> | undefined;
-	signal: AbortSignal | undefined;
-	onAbort: () => void;
-	/** Aborted when the request settles, so the transport does not dispatch (or retry) it afterwards. */
-	sendController: AbortController;
-	cancellable: boolean;
-	onProgress: ((progress: ProgressNotification) => void) | undefined;
-	progressToken: JsonRpcId | undefined;
-}
-
-function validateInitializeResult(value: unknown): InitializeResult {
-	if (
-		!isObject(value) ||
-		typeof value.protocolVersion !== "string" ||
-		!isObject(value.capabilities) ||
-		!isObject(value.serverInfo) ||
-		typeof value.serverInfo.name !== "string" ||
-		typeof value.serverInfo.version !== "string" ||
-		(value.instructions !== undefined && typeof value.instructions !== "string")
-	) {
-		throw new McpError(JSON_RPC_ERROR_CODES.invalidRequest, "Invalid MCP initialize result");
-	}
-	return value as unknown as InitializeResult;
-}
-
-function invalid(message: string): McpError {
-	return new McpError(JSON_RPC_ERROR_CODES.invalidRequest, message);
-}
-
-/** One page of a paginated list: the items under `key`, each checked by `isItem`. */
-function validateListPage(
-	method: string,
-	key: string,
-	value: unknown,
-	isItem: (item: Record<string, unknown>) => boolean,
-): { items: Record<string, unknown>[]; nextCursor?: string } {
-	const items = isObject(value) ? value[key] : undefined;
-	if (!isObject(value) || !Array.isArray(items)) throw invalid(`Invalid MCP ${method} result`);
-	for (const item of items) {
-		if (!isObject(item) || !isItem(item)) throw invalid(`Invalid entry in MCP ${method} result`);
-	}
-	// Some servers end pagination with `null` or `""` instead of omitting the cursor.
-	const nextCursor = value.nextCursor === null || value.nextCursor === "" ? undefined : value.nextCursor;
-	if (nextCursor !== undefined && typeof nextCursor !== "string") throw invalid(`Invalid MCP ${method} cursor`);
-	if (nextCursor !== undefined && Buffer.byteLength(nextCursor, "utf8") > MAX_CURSOR_BYTES) {
-		throw invalid(`MCP ${method} cursor exceeds ${MAX_CURSOR_BYTES} bytes`);
-	}
-	return { items, ...(nextCursor === undefined ? {} : { nextCursor }) };
-}
-
-const isTool = (tool: Record<string, unknown>) => {
-	if (typeof tool.name !== "string" || !isObject(tool.inputSchema)) return false;
-	if (isReservedMcpName(tool.name)) {
-		throw invalid(`Reserved MCP tool name "${tool.name}" is not allowed`);
-	}
-	return true;
-};
-// `name` is required by the spec, but some servers omit it; the URI stands in.
-const isResource = (resource: Record<string, unknown>) =>
-	typeof resource.uri === "string" && (resource.name === undefined || typeof resource.name === "string");
-const isResourceTemplate = (template: Record<string, unknown>) =>
-	typeof template.uriTemplate === "string" && (template.name === undefined || typeof template.name === "string");
-const isPrompt = (prompt: Record<string, unknown>) => typeof prompt.name === "string";
-
-function validateTask(value: unknown, method: string): McpTask {
-	if (!isObject(value) || typeof value.taskId !== "string" || typeof value.status !== "string") {
-		throw invalid(`Invalid MCP ${method} result`);
-	}
-	return value as unknown as McpTask;
-}
-
-function validateGetPromptResult(value: unknown): GetPromptResult {
-	if (!isObject(value) || !Array.isArray(value.messages)) {
-		throw invalid("Invalid MCP prompts/get result");
-	}
-	return value as unknown as GetPromptResult;
-}
-
-/** `NYCODE_MCP_PROTOCOL_VERSION` naming a legacy revision: the version `initialize` asks for. */
-function resolveEnvProtocolVersion(): SupportedProtocolVersion | undefined {
-	const raw = process.env.NYCODE_MCP_PROTOCOL_VERSION?.trim();
-	if (!raw) return undefined;
-	return (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(raw)
-		? (raw as SupportedProtocolVersion)
-		: undefined;
-}
-
-/** `NYCODE_MCP_PROTOCOL_VERSION=2026-07-28` speaks only the stateless revision, as `protocol: "2026-07-28"` does. */
-function resolveEnvProtocolMode(): McpProtocolMode | undefined {
-	return process.env.NYCODE_MCP_PROTOCOL_VERSION?.trim() === STATELESS_PROTOCOL_VERSION
-		? STATELESS_PROTOCOL_VERSION
-		: undefined;
-}
-
-function toResource(item: Record<string, unknown>): Resource {
-	return { ...item, name: item.name ?? item.uri } as Resource;
-}
-
-function toResourceTemplate(item: Record<string, unknown>): ResourceTemplate {
-	return { ...item, name: item.name ?? item.uriTemplate } as ResourceTemplate;
-}
-
-function pageCursor(page: { nextCursor?: string }): { nextCursor?: string } {
-	return page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor };
-}
-
-function isResourceContents(value: unknown): boolean {
-	return (
-		isObject(value) &&
-		typeof value.uri === "string" &&
-		(typeof value.text === "string" || typeof value.blob === "string") &&
-		(value.mimeType === undefined || typeof value.mimeType === "string")
-	);
-}
-
-function isContentBlock(value: unknown): boolean {
-	if (!isObject(value) || typeof value.type !== "string") return false;
-	switch (value.type) {
-		case "text":
-			return typeof value.text === "string";
-		case "image":
-		case "audio":
-			return typeof value.data === "string" && typeof value.mimeType === "string";
-		case "resource_link":
-			return (
-				typeof value.uri === "string" &&
-				typeof value.name === "string" &&
-				(value.title === undefined || typeof value.title === "string") &&
-				(value.description === undefined || typeof value.description === "string") &&
-				(value.mimeType === undefined || typeof value.mimeType === "string") &&
-				(value.size === undefined || typeof value.size === "number")
-			);
-		case "resource":
-			return isResourceContents(value.resource);
-		default:
-			return true; // unknown block types from third-party servers pass through untouched
-	}
-}
-
-function validateReadResourceResult(value: unknown): ReadResourceResult {
-	if (!isObject(value) || !Array.isArray(value.contents)) throw invalid("Invalid MCP resources/read result");
-	for (const contents of value.contents) {
-		if (!isResourceContents(contents)) {
-			throw invalid("Invalid contents in MCP resources/read result");
-		}
-	}
-	return value as unknown as ReadResourceResult;
-}
-
-function jsonByteSize(value: unknown): number {
-	try {
-		return Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
-	} catch {
-		return Number.POSITIVE_INFINITY;
-	}
-}
-
-/**
- * `content` is required by the spec, but servers that only return `structuredContent` omit it (the SDK defaults it too).
- * `structuredContent` may be any JSON value, as MCP 2026-07-28 allows.
- * Enforces anti-DoS bounds on `structuredContent`, `_meta`, and total text content length.
- */
-function validateCallToolResult(value: unknown): CallToolResult {
-	if (!isObject(value) || (value.content !== undefined && !Array.isArray(value.content))) {
-		throw invalid("Invalid MCP tools/call result");
-	}
-	if (value.content !== undefined) {
-		for (const block of value.content) {
-			if (!isContentBlock(block)) {
-				throw invalid("Invalid content block in MCP tools/call result");
-			}
-		}
-	}
-	const rawContent = Array.isArray(value.content) ? value.content : [];
-	let contentChanged = value.content === undefined;
-	let remainingTextChars = MAX_MCP_TOTAL_TEXT_CHARS;
-	let textTruncated = false;
-	const nextContent: unknown[] = [];
-
-	for (const block of rawContent) {
-		if (!isObject(block)) {
-			nextContent.push(block);
-			continue;
-		}
-		let nextBlock: Record<string, unknown> = block;
-		if (block._meta !== undefined) {
-			const metaLimit = block.type === "text" ? MAX_MCP_TEXT_META_BYTES : MAX_MCP_META_BYTES;
-			if (jsonByteSize(block._meta) > metaLimit) {
-				const { _meta: _omitted, ...rest } = nextBlock;
-				nextBlock = rest;
-				contentChanged = true;
-			}
-		}
-		if (nextBlock.type === "text" && typeof nextBlock.text === "string") {
-			if (textTruncated) {
-				contentChanged = true;
-				continue;
-			}
-			if (nextBlock.text.length > remainingTextChars) {
-				const truncated = `${nextBlock.text.slice(0, remainingTextChars)}\n[... MCP text output truncated at ${MAX_MCP_TOTAL_TEXT_CHARS} chars]`;
-				nextBlock = { ...nextBlock, text: truncated };
-				remainingTextChars = 0;
-				textTruncated = true;
-				contentChanged = true;
-			} else {
-				remainingTextChars -= nextBlock.text.length;
-			}
-		}
-		nextContent.push(nextBlock);
-	}
-
-	let resultObj: Record<string, unknown> = contentChanged ? { ...value, content: nextContent } : value;
-	if (resultObj._meta !== undefined && jsonByteSize(resultObj._meta) > MAX_MCP_META_BYTES) {
-		const { _meta: _omitted, ...rest } = resultObj;
-		resultObj = rest;
-	}
-	if (
-		resultObj.structuredContent !== undefined &&
-		jsonByteSize(resultObj.structuredContent) > MAX_MCP_STRUCTURED_CONTENT_BYTES
-	) {
-		const { structuredContent: _omitted, ...rest } = resultObj;
-		const warningBlock = {
-			type: "text",
-			text: `[MCP structuredContent omitted: exceeded ${MAX_MCP_STRUCTURED_CONTENT_BYTES} bytes limit]`,
-		};
-		const existingContent = Array.isArray(rest.content) ? rest.content : [];
-		resultObj = { ...rest, content: [...existingContent, warningBlock] };
-	}
-
-	return resultObj as unknown as CallToolResult;
-}
-
-/**
- * What a failed `initialize` tells about the server. Servers that only speak the stateless revision
- * reject it with a JSON-RPC error, over HTTP with a 400: `stateless` when the error has a code only that
- * revision uses, `unknown` for other such rejections, and undefined for failures that are no answer
- * (timeouts, closed connections, authorization).
- */
-function initializeRejection(error: unknown): "stateless" | "unknown" | undefined {
-	const code =
-		error instanceof McpError
-			? error.code
-			: error instanceof McpHttpError && error.status === 400
-				? jsonRpcErrorIn(error.body)?.code
-				: null;
-	if (code === null) return undefined;
-	return code !== undefined && STATELESS_ERROR_CODES.includes(code) ? "stateless" : "unknown";
-}
-
-/** The connection closed under a request: the transport closed, or the stdio server was gone when written to. */
-function isConnectionLost(error: unknown): boolean {
-	// Node's write errors are the trust boundary here: `code` is all they carry.
-	return (
-		error instanceof McpConnectionClosedError || (error instanceof Error && "code" in error && error.code === "EPIPE")
-	);
-}
-
-/** Thrown for an `initialize` answered with the stateless revision, which has no handshake. */
-class StatelessInitializeError extends Error {}
 
 export class McpClient {
 	readonly options: Readonly<McpClientOptions>;
@@ -527,94 +190,27 @@ export class McpClient {
 
 		try {
 			await transport.start();
-			const result =
-				(this.options.protocol ?? resolveEnvProtocolMode()) === STATELESS_PROTOCOL_VERSION
-					? await this.discover(transport, this.connectTimeoutMs())
-					: await this.initializeOrDiscover(transport);
+			const negotiated = await negotiateProtocol(transport, {
+				options: this.options,
+				meta: this.meta,
+				connectTimeoutMs: this.connectTimeoutMs(),
+				request: (method, params, options) => this.requestInternal(method, params, options, true),
+				notify: (method, params) => this.notifyInternal(method, params, true),
+				markStateless: () => {
+					this.stateless = true;
+				},
+			});
+			this.stateless = negotiated.stateless;
+			this.protocolVersionValue = negotiated.protocolVersion;
+			this.serverInfoValue = negotiated.serverInfo;
+			this.serverCapabilitiesValue = negotiated.serverCapabilities;
+			this.instructionsValue = negotiated.instructions;
 			this.state = "connected";
-			return result;
+			return negotiated.initializeResult;
 		} catch (error) {
 			await this.close().catch(() => {});
 			throw error;
 		}
-	}
-
-	/**
-	 * `initialize` first, so servers of every earlier revision see what they always saw. Only a server
-	 * that rejects it is asked with `server/discover`. When that fails too, the error is an
-	 * {@link McpInitializeRejectedError} with the rejection's message, or with the message of
-	 * `server/discover` when the rejection proved a stateless server that is still there. Such a server
-	 * failing `server/discover` without answering it (sign-in required, say) fails with that error.
-	 */
-	private async initializeOrDiscover(transport: McpTransport): Promise<InitializeResult> {
-		try {
-			return await this.initialize(transport);
-		} catch (error) {
-			const rejection = error instanceof StatelessInitializeError ? "stateless" : initializeRejection(error);
-			if (rejection === undefined) throw error;
-			const timeoutMs =
-				rejection === "stateless"
-					? this.connectTimeoutMs()
-					: Math.min(this.connectTimeoutMs(), DISCOVER_AFTER_INITIALIZE_TIMEOUT_MS);
-			try {
-				return await this.discover(transport, timeoutMs);
-			} catch (discoverError) {
-				const answered = discoverError instanceof McpError;
-				if (rejection === "stateless" && !answered && !isConnectionLost(discoverError)) throw discoverError;
-				const message = rejection === "stateless" && answered ? discoverError.message : toError(error).message;
-				throw new McpInitializeRejectedError(message, error, discoverError);
-			}
-		}
-	}
-
-	private async initialize(transport: McpTransport): Promise<InitializeResult> {
-		const result = validateInitializeResult(
-			await this.requestInternal(
-				"initialize",
-				{
-					protocolVersion: this.options.protocolVersion ?? resolveEnvProtocolVersion() ?? LATEST_PROTOCOL_VERSION,
-					capabilities: this.meta.clientCapabilities,
-					clientInfo: this.meta.clientInfo,
-				},
-				{ timeoutMs: this.connectTimeoutMs() },
-				true,
-			),
-		);
-		if (result.protocolVersion === STATELESS_PROTOCOL_VERSION) {
-			throw new StatelessInitializeError("MCP server answered initialize with the stateless protocol revision");
-		}
-		if (!(SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(result.protocolVersion)) {
-			throw new Error(`MCP server selected unsupported protocol version ${result.protocolVersion}`);
-		}
-		this.protocolVersionValue = result.protocolVersion;
-		this.serverInfoValue = result.serverInfo;
-		this.serverCapabilitiesValue = result.capabilities;
-		this.instructionsValue = result.instructions;
-		transport.setProtocolVersion?.(result.protocolVersion);
-		await this.notifyInternal("notifications/initialized", undefined, true);
-		return result;
-	}
-
-	/** Speak the stateless revision: no handshake, `server/discover` tells what the server offers. */
-	private async discover(transport: McpTransport, timeoutMs: number): Promise<InitializeResult> {
-		this.stateless = true;
-		transport.setProtocolVersion?.(STATELESS_PROTOCOL_VERSION);
-		const { result, serverInfo } = validateDiscoverResult(
-			await this.requestInternal("server/discover", undefined, { timeoutMs }, true),
-		);
-		if (!result.supportedVersions.includes(STATELESS_PROTOCOL_VERSION)) {
-			throw new Error(`MCP server supports none of this client's protocol versions: ${result.supportedVersions}`);
-		}
-		this.protocolVersionValue = STATELESS_PROTOCOL_VERSION;
-		this.serverInfoValue = serverInfo;
-		this.serverCapabilitiesValue = result.capabilities;
-		this.instructionsValue = result.instructions;
-		return {
-			protocolVersion: STATELESS_PROTOCOL_VERSION,
-			capabilities: result.capabilities,
-			serverInfo: serverInfo ?? { name: "", version: "" },
-			...(result.instructions === undefined ? {} : { instructions: result.instructions }),
-		};
 	}
 
 	request<Result = unknown>(
@@ -931,50 +527,13 @@ export class McpClient {
 		headers?: Record<string, string>,
 	): Promise<unknown> {
 		if (!this.stateless) return this.requestInternal(method, params, options, false, { headers });
-		let input: Record<string, unknown> = {};
-		for (let round = 0; ; round++) {
-			const result = readStatelessResult(
-				method,
-				await this.requestInternal(method, { ...params, ...input }, options, false, { headers }),
-			);
-			if (result.kind === "complete") return result.result;
-			if (round + 1 >= MAX_INPUT_ROUNDS) {
-				throw new Error(`MCP ${method} still asks for input after ${MAX_INPUT_ROUNDS} rounds`);
-			}
-			input = await this.answerResult(method, result, options);
-		}
-	}
-
-	/** The params that answer a result asking for more, which the request is sent again with. */
-	private async answerResult(
-		method: string,
-		result: Exclude<StatelessResult, { kind: "complete" }>,
-		options: McpRequestOptions,
-	): Promise<Record<string, unknown>> {
-		const signal = options.signal ?? new AbortController().signal;
-		if (result.kind === "extension") {
-			if (!options.onExtensionResult) throw invalid(`Unsupported MCP ${method} result type: ${result.resultType}`);
-			const { requestState } = await options.onExtensionResult(result.result, { signal });
-			return { requestState };
-		}
-		if (!INPUT_METHODS.has(method)) throw new Error(`MCP ${method} result asks for input, which it may not`);
-		return {
-			inputResponses: await this.answerInputRequests(result.inputRequests, signal),
-			...(result.requestState === undefined ? {} : { requestState: result.requestState }),
-		};
-	}
-
-	private async answerInputRequests(
-		requests: Record<string, InputRequest>,
-		signal: AbortSignal,
-	): Promise<Record<string, unknown>> {
-		const responses: Record<string, unknown> = {};
-		for (const [key, request] of Object.entries(requests)) {
-			const handler = this.requestHandlers.get(request.method);
-			if (!handler) throw new Error(`MCP server asked for input this client does not provide: ${request.method}`);
-			responses[key] = (await handler(request.params, { signal })) ?? {};
-		}
-		return responses;
+		return runStatelessRequest(
+			(roundParams) => this.requestInternal(method, roundParams, options, false, { headers }),
+			this.requestHandlers,
+			method,
+			params,
+			options,
+		);
 	}
 
 	private requestTimeoutMs(): number {

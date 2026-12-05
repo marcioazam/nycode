@@ -2,6 +2,7 @@
 
 import http.client
 import json
+from pathlib import Path
 from typing import Any
 
 import injector as inj
@@ -101,6 +102,15 @@ def test_unknown_tool_then_final_text() -> None:
     assert inj.FINAL.encode() in done.body
 
 
+@pytest.mark.parametrize("scenario", ["bad-tool-json", "unknown-tool"])
+def test_tool_faults_hit_only_the_first_tool_request(scenario: str) -> None:
+    # U14B-018: the fault was keyed on turn 0 alone, so a retried first turn was faulted again, forever
+    again = inj.reply(scenario, 1, 0, body(), "b")
+    assert b"probe.txt" in again.body
+    assert inj.UNKNOWN_TOOL.encode() not in again.body
+    assert json.dumps(inj.BAD_JSON).encode() not in again.body
+
+
 @pytest.mark.parametrize("scenario", inj.SCENARIOS)
 def test_final_turn_is_plain_text_for_every_scenario(scenario: str) -> None:
     out = inj.reply(scenario, 5, 1, body(1), "b")
@@ -131,6 +141,17 @@ def test_server_cut_closes_without_message_stop() -> None:
     with inj.FaultApi() as api:
         _, data = post(api.port, body(case="mid-stream-cut"))
         assert b"message_start" in data and b"message_stop" not in data
+
+
+def test_hostile_case_id_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the injector keeps no capture directory: a marker like `../../x` is only a counter key, never a path
+    monkeypatch.chdir(tmp_path)
+    with inj.FaultApi() as api:
+        assert post(api.port, body(case="../../etc/passwd"))[0] == 200
+        assert api.count("..") == 1
+    assert list(tmp_path.rglob("*")) == []
 
 
 def test_port_before_start_raises_and_stop_twice_is_safe() -> None:

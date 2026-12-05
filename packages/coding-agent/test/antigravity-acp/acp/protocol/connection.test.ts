@@ -102,12 +102,105 @@ describe("AntigravityAcpConnection", () => {
 			await connection.process.exited;
 			const started = Date.now();
 			const error = await connection.newSession(process.cwd()).catch((cause: unknown) => cause);
-			expect(error).toBeInstanceOf(Error);
-			expect((error as Error).message).not.toContain("write after end");
+			expect(error).toBeInstanceOf(AntigravityAcpError);
+			if (error instanceof AntigravityAcpError) {
+				expect(error.code).toBe("process_exit");
+				expect(error.message).toContain("Antigravity ACP process exited with code 0");
+				expect(error.message).not.toContain("write after end");
+			}
 			expect(Date.now() - started).toBeLessThan(500);
 			expect(errorSpy.mock.calls.some((call) => String(call[0]).includes("ACP write error"))).toBe(false);
 		} finally {
 			errorSpy.mockRestore();
+			await connection.close();
+		}
+	});
+
+	it("surfaces process_exit with status and redacted stderrTail when stdout closes before process exit", async () => {
+		const startupConnection = new AntigravityAcpConnection({
+			cwd: path.dirname(fakeAgent),
+			command: process.execPath,
+			args: [fakeAgent, "close-stdout-then-exit-initialize"],
+			initializeTimeoutMs: 5_000,
+		});
+		try {
+			const startupError = await startupConnection.initialize().catch((cause: unknown) => cause);
+			expect(startupError).toBeInstanceOf(AntigravityAcpError);
+			if (startupError instanceof AntigravityAcpError) {
+				expect(startupError.code).toBe("process_exit");
+				expect(startupError.message).toContain(
+					"Antigravity ACP process exited with code 7: Fatal startup failure: supervisor missing; api_key=<redacted>",
+				);
+				expect(startupError.message).not.toContain("AIza1234567890abcdefghijkl");
+			}
+		} finally {
+			await startupConnection.close();
+		}
+
+		const sessionConnection = new AntigravityAcpConnection({
+			cwd: path.dirname(fakeAgent),
+			command: process.execPath,
+			args: [fakeAgent, "close-stdout-then-exit"],
+			operationTimeoutMs: 5_000,
+		});
+		try {
+			await sessionConnection.initialize();
+			const sessionError = await sessionConnection.newSession(process.cwd()).catch((cause: unknown) => cause);
+			expect(sessionError).toBeInstanceOf(AntigravityAcpError);
+			if (sessionError instanceof AntigravityAcpError) {
+				expect(sessionError.code).toBe("process_exit");
+				expect(sessionError.message).toContain(
+					"Antigravity ACP process exited with code 7: Fatal session failure; api_key=<redacted>",
+				);
+				expect(sessionError.message).not.toContain("AIza1234567890abcdefghijkl");
+			}
+		} finally {
+			await sessionConnection.close();
+		}
+
+		const promptConnection = new AntigravityAcpConnection({
+			cwd: path.dirname(fakeAgent),
+			command: process.execPath,
+			args: [fakeAgent],
+			operationTimeoutMs: 5_000,
+		});
+		try {
+			const session = await promptConnection.newSession(process.cwd());
+			const promptError = await promptConnection
+				.prompt({ sessionId: session.sessionId, prompt: [{ type: "text", text: "close-stdout-then-exit" }] })
+				.catch((cause: unknown) => cause);
+			expect(promptError).toBeInstanceOf(AntigravityAcpError);
+			if (promptError instanceof AntigravityAcpError) {
+				expect(promptError.code).toBe("process_exit");
+				expect(promptError.message).toContain(
+					"Antigravity ACP process exited with code 9: Fatal prompt crash; access_token=<redacted>",
+				);
+				expect(promptError.message).not.toContain("ya29.fake-secret-access-token");
+			}
+		} finally {
+			await promptConnection.close();
+		}
+	});
+
+	it.each([
+		["auth-error-then-exit", "auth", "Antigravity authentication required: Token expired"],
+		["protocol-error-then-exit", "protocol", "Antigravity ACP error -32603: Backend rejected request"],
+	])("preserves structured %s error kind when the agent exits right after replying", async (scenario, code, expectedMessage) => {
+		const connection = new AntigravityAcpConnection({
+			cwd: path.dirname(fakeAgent),
+			command: process.execPath,
+			args: [fakeAgent, scenario],
+			operationTimeoutMs: 5_000,
+		});
+		try {
+			await connection.initialize();
+			const error = await connection.newSession(process.cwd()).catch((cause: unknown) => cause);
+			expect(error).toBeInstanceOf(AntigravityAcpError);
+			if (error instanceof AntigravityAcpError) {
+				expect(error.code).toBe(code);
+				expect(error.message).toContain(expectedMessage);
+			}
+		} finally {
 			await connection.close();
 		}
 	});

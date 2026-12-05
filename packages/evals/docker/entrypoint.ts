@@ -1,32 +1,46 @@
 import { spawnSync } from "node:child_process";
-import { chownSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import {
+	copyFileSync,
+	existsSync,
+	lchownSync,
+	lstatSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseId } from "../src/input-validation.ts";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const variant = process.env.NYCODE_EVAL_VARIANT;
-
-export function parseId(name: string, options?: { allowZero?: boolean; env?: NodeJS.ProcessEnv }): number {
-	const raw = (options?.env ?? process.env)[name];
-	const allowZero = options?.allowZero ?? false;
-	const min = allowZero ? 0 : 1;
-	const expected = allowZero ? "non-negative" : "positive";
-	if (raw === undefined || !/^\d+$/.test(raw)) {
-		throw new Error(`${name} must be a ${expected} integer.`);
-	}
-	const value = Number(raw);
-	if (!Number.isSafeInteger(value) || value < min) {
-		throw new Error(`${name} must be a ${expected} integer.`);
-	}
-	return value;
-}
 
 function assertDirectoryEntries(path: string, expectedEntries: readonly string[]): void {
 	const actual = readdirSync(path).sort();
 	const expected = [...expectedEntries].sort();
 	if (JSON.stringify(actual) !== JSON.stringify(expected)) {
 		throw new Error(`Unexpected eval image contents in ${path}: ${actual.join(", ")}`);
+	}
+}
+
+/**
+ * Fails when an internal dependency other than coding-agent ships documentation or source the model could read.
+ * install-runtime.mjs removes them at build time; this re-checks the image at startup.
+ */
+export function assertInternalDependenciesHideDocumentation(internalScope: string, codingAgentDir: string): void {
+	for (const packageName of readdirSync(internalScope)) {
+		const packageDirectory = join(internalScope, packageName);
+		if (packageDirectory === codingAgentDir) continue;
+		for (const entry of readdirSync(packageDirectory, { withFileTypes: true })) {
+			if (
+				(entry.isDirectory() && ["docs", "examples", "src", "test", "tests"].includes(entry.name)) ||
+				(entry.isFile() && /^(?:readme|changelog)(?:\..+)?$/i.test(entry.name))
+			) {
+				throw new Error(`Internal dependency documentation is model-visible: ${packageName}/${entry.name}`);
+			}
+		}
 	}
 }
 
@@ -38,19 +52,7 @@ function assertWorkspace(): void {
 	for (const name of ["package.json", "dist/index.js"]) {
 		if (!existsSync(join(codingAgentDir, name))) throw new Error(`Installed coding-agent is missing ${name}.`);
 	}
-	const internalScope = "/repo/node_modules/@nycode";
-	for (const packageName of readdirSync(internalScope)) {
-		if (packageName === "nycode-coding-agent") continue;
-		const packageDirectory = join(internalScope, packageName);
-		for (const entry of readdirSync(packageDirectory, { withFileTypes: true })) {
-			if (
-				(entry.isDirectory() && ["docs", "examples", "src", "test", "tests"].includes(entry.name)) ||
-				(entry.isFile() && /^(?:readme|changelog)(?:\..+)?$/i.test(entry.name))
-			) {
-				throw new Error(`Internal dependency documentation is model-visible: ${packageName}/${entry.name}`);
-			}
-		}
-	}
+	assertInternalDependenciesHideDocumentation("/repo/node_modules/@nycode", codingAgentDir);
 	if (variant === "without_docs") {
 		for (const name of ["README.md", "CHANGELOG.md", "docs", "examples"]) {
 			if (existsSync(join(codingAgentDir, name))) throw new Error(`without_docs contains coding-agent ${name}.`);
@@ -68,12 +70,12 @@ function assertWorkspace(): void {
 	}
 }
 
-function chownTree(path: string, uid: number, gid: number): void {
-	const stats = lstatSync(path);
-	if (stats.isDirectory() && !stats.isSymbolicLink()) {
+/** Re-owns a tree the sandbox user wrote to: `lchown`, so a link it planted is re-owned itself, never its target. */
+export function chownTree(path: string, uid: number, gid: number): void {
+	if (lstatSync(path).isDirectory()) {
 		for (const entry of readdirSync(path)) chownTree(join(path, entry), uid, gid);
 	}
-	chownSync(path, uid, gid);
+	lchownSync(path, uid, gid);
 }
 
 function assertRootOnly(path: string): void {
@@ -140,7 +142,14 @@ function runEntrypoint(): void {
 	}
 
 	const commandArgs = discover
-		? [vitestCli, "list", "--config", "vitest.evals.config.ts", ...vitestArgs, "--json=/artifacts/discovered-tests.json"]
+		? [
+				vitestCli,
+				"list",
+				"--config",
+				"vitest.evals.config.ts",
+				...vitestArgs,
+				"--json=/artifacts/discovered-tests.json",
+			]
 		: [
 				vitestCli,
 				"run",

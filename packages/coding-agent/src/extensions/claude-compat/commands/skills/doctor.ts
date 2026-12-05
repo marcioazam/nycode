@@ -1,8 +1,8 @@
 /** /doctor (/checkup) e /skill-doctor: verificações locais e somente leitura; nunca imprimem valores de arquivos de configuração. */
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import type { ExtensionAPI, ExtensionCommandContext } from "../../../../core/extensions/types.ts";
-import { parseFrontmatter } from "../../../../utils/frontmatter.ts";
+import type { ExtensionCommandContext } from "../../../../core/extensions/types.ts";
+import { parseFrontmatter } from "../../../../text/frontmatter.ts";
 import { agentDir } from "../settings/store.ts";
 
 type Ctx = Pick<ExtensionCommandContext, "ui">;
@@ -12,11 +12,10 @@ type Check = { ok: boolean; text: string };
 export function jsonCheck(label: string, file: string, countKey?: string): Check {
 	if (!existsSync(file)) return { ok: true, text: `${label}: ausente (ok, opcional)` };
 	try {
-		const d = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-		const n =
-			countKey && d && typeof d[countKey] === "object" && d[countKey]
-				? Object.keys(d[countKey] as object).length
-				: undefined;
+		const d: unknown = JSON.parse(readFileSync(file, "utf8"));
+		const sub: unknown =
+			countKey && d && typeof d === "object" && Object.hasOwn(d, countKey) ? Reflect.get(d, countKey) : undefined;
+		const n = sub && typeof sub === "object" ? Object.keys(sub).length : undefined;
 		return { ok: true, text: `${label}: JSON válido${n === undefined ? "" : ` (${n} em ${countKey})`}` };
 	} catch (e) {
 		return { ok: false, text: `${label}: JSON inválido (${e instanceof Error ? e.message.slice(0, 80) : "erro"})` };
@@ -62,9 +61,10 @@ function relativeMarkdownLinks(body: string): string[] {
 	const stripped = body.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, "").replace(/`[^`\n]+`/g, "");
 	const targets: string[] = [];
 	for (const match of stripped.matchAll(/\[[^\]]+\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g)) {
-		const raw = match[1].trim();
+		const raw = match[1]?.trim();
 		if (!raw || EXTERNAL_OR_ANCHOR_LINK.test(raw) || raw.includes("<") || raw.includes("{")) continue;
-		const clean = raw.split("#", 1)[0].split("?", 1)[0];
+		const beforeHash = raw.split("#", 1)[0] ?? "";
+		const clean = beforeHash.split("?", 1)[0] ?? "";
 		if (clean) targets.push(clean);
 	}
 	return targets;
@@ -127,16 +127,29 @@ export function skillDoctor(skills: SkillRef[]): string[] {
 	return problems;
 }
 
-export function registerDoctor(nycode: ExtensionAPI, dir?: string): void {
+export interface DoctorRegisterAPI {
+	registerCommand(
+		name: string,
+		options: { description?: string; handler: (args: string, ctx: Ctx) => Promise<void> },
+	): void;
+	getCommands(): readonly { source: string; name: string; sourceInfo: { path: string } }[];
+}
+
+export function registerDoctor(nycode: DoctorRegisterAPI, dir?: string): void {
 	for (const n of ["doctor", "checkup"])
 		nycode.registerCommand(n, {
 			description: "Diagnóstico local: Node, configs JSON, guarda, skills e comandos",
 			handler: async (_a, ctx: Ctx) => {
 				const cmds = nycode.getCommands();
 				// Com a extensão diagnostico carregada, o /doctor completo é dela; estas checagens entram como itens.
-				const completo = (globalThis as Record<symbol, unknown>)[Symbol.for("nycode:doctor")];
-				if (typeof completo === "function")
-					return completo(ctx, doctorChecks(dir, cmds.length, cmds.filter((c) => c.source === "skill").length));
+				const completo: unknown = Reflect.get(globalThis, Symbol.for("nycode:doctor"));
+				if (typeof completo === "function") {
+					Reflect.apply(completo, undefined, [
+						ctx,
+						doctorChecks(dir, cmds.length, cmds.filter((c) => c.source === "skill").length),
+					]);
+					return;
+				}
 				ctx.ui.notify(
 					doctorText(doctorChecks(dir, cmds.length, cmds.filter((c) => c.source === "skill").length)),
 					"info",

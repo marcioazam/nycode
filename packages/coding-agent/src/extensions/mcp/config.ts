@@ -39,9 +39,9 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isMcpServerOverride, mcpNamespace } from "@nycode/mcp";
 import { CONFIG_DIR_NAME, ENV_AGENT_DIR, getAgentDir } from "../../config.ts";
-import { type McpExposure, type McpServerConfig, validateMcpServerConfig } from "../../core/mcp-servers.ts";
-import { writeFileAtomicSync } from "../../utils/atomic-write.ts";
-import { stripBom } from "../../utils/text.ts";
+import { type McpExposure, type McpServerConfig, validateMcpServerConfig } from "../../core/mcp/mcp-servers.ts";
+import { writeFileAtomicSync } from "../../fs/atomic-write.ts";
+import { stripBom } from "../../text/bom.ts";
 import { checkoutRoot, isHome } from "../_shared/project/project-root.ts";
 import { managedMcpPath, readManagedSettings } from "../_shared/settings/managed-settings.ts";
 import {
@@ -50,6 +50,7 @@ import {
 	pluginComponentPath,
 	substitutePluginVars,
 } from "../_shared/settings/plugins.ts";
+import { isRecord } from "../_shared/util/values.ts";
 import {
 	filterMcpServersByPolicy,
 	loadManagedMcpFile,
@@ -63,8 +64,8 @@ export type {
 	McpOAuthConfig,
 	McpServerConfig,
 	McpStdioServerConfig,
-} from "../../core/mcp-servers.ts";
-export { getMcpToolExposure } from "../../core/mcp-servers.ts";
+} from "../../core/mcp/mcp-servers.ts";
+export { getMcpToolExposure } from "../../core/mcp/mcp-servers.ts";
 
 export type McpScope = "plugin" | "global" | "project" | "extension" | "cli" | "managed";
 
@@ -123,10 +124,6 @@ export interface LoadMcpConfigOptions {
 /** The fields a project entry without `command`, `url`, or `type` may override. */
 export const OVERRIDE_KEYS = ["enabled", "exposure", "toolExposure", "alwaysLoad"];
 const jsonEscape = (value: string): string => JSON.stringify(value).slice(1, -1);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 interface McpConfigState {
 	servers: Map<string, McpServerEntry>;
@@ -404,7 +401,7 @@ export function updateMcpServerConfig(
 	options: { override?: boolean } = {},
 ): void {
 	editMcpServers(path, (servers, parsed) => {
-		let server = servers?.[name];
+		let server = servers && Object.hasOwn(servers, name) ? servers[name] : undefined;
 		if (server === undefined && options.override) {
 			server = {};
 			parsed.mcpServers = { ...servers, [name]: server };
@@ -431,7 +428,7 @@ export function addMcpServerConfig(path: string, name: string, config: McpServer
 	let replaced = false;
 	editMcpServers(path, (servers, parsed) => {
 		const target = servers ?? {};
-		replaced = target[name] !== undefined;
+		replaced = Object.hasOwn(target, name) && target[name] !== undefined;
 		target[name] = config;
 		parsed.mcpServers = target;
 		return true;
@@ -444,7 +441,7 @@ export function removeMcpServerConfig(path: string, name: string): boolean {
 	if (!existsSync(path)) return false;
 	let removed = false;
 	editMcpServers(path, (servers) => {
-		if (!servers || servers[name] === undefined) return false;
+		if (!servers || !Object.hasOwn(servers, name) || servers[name] === undefined) return false;
 		delete servers[name];
 		removed = true;
 		return true;

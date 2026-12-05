@@ -2,39 +2,34 @@
  * InteractiveMode methods, applied to InteractiveMode.prototype in interactive-mode.ts; `this` is the mode.
  */
 
-/**
- * Interactive mode for the coding agent.
- * Handles TUI rendering and user interaction, delegating business logic to AgentSession.
- */
-
 import * as path from "node:path";
 import type { AuthEvent, AuthPrompt } from "@nycode/ai";
 import type { Model } from "@nycode/ai/compat";
 import { APP_NAME, getAgentDir, getAuthPath, getDocsPath } from "../../../config.ts";
-import { defaultModelPerProvider } from "../../../core/model-resolver.ts";
-import { CredentialSynchronizationError } from "../../../core/model-runtime.ts";
-import { compareProviders } from "../../../core/preferred-providers.ts";
-import { findMatchingProviders } from "../../../core/provider-matching.ts";
-import { RADIUS_PROVIDER_ID } from "../../../core/radius.ts";
-import { planRadiusMcpServer } from "../../../core/radius-mcp.ts";
+import { defaultModelPerProvider } from "../../../core/models/model-resolver.ts";
+import { CredentialSynchronizationError } from "../../../core/models/model-runtime.ts";
+import { compareProviders } from "../../../core/providers/preferred-providers.ts";
+import { findMatchingProviders } from "../../../core/providers/provider-matching.ts";
+import { RADIUS_PROVIDER_ID } from "../../../core/providers/radius/radius.ts";
+import { planRadiusMcpServer } from "../../../core/providers/radius/radius-mcp.ts";
 import { addMcpServerConfig } from "../../../extensions/mcp/config.ts";
-import { ExtensionSelectorComponent } from "../components/extension-selector.ts";
-import { LoginDialogComponent } from "../components/login-dialog.ts";
+import { ExtensionSelectorComponent } from "../components/extension-dialogs/extension-selector.ts";
+import { LoginDialogComponent } from "../components/login/login-dialog.ts";
 import {
 	type AuthSelectorProvider,
 	type AuthSelectorStatus,
 	formatAuthSelectorProviderStatus,
 	OAuthSelectorComponent,
-} from "../components/oauth-selector.ts";
-import { createLoginMenuSelector } from "../components/radius-login-selector.ts";
+} from "../components/login/oauth-selector.ts";
+import { createLoginMenuSelector } from "../components/login/radius-login-selector.ts";
 import type { InteractiveMode } from "../interactive-mode.ts";
 import {
 	hasDefaultModelProvider,
 	isUnknownModel,
 	llamaCppPostLoginGuidance,
 	RADIUS_LOGIN_INTRO,
-} from "../mode/helpers.ts";
-import { theme } from "../theme/theme.ts";
+} from "../mode-ui/provider-auth/login-guidance.ts";
+import { theme } from "../theme/instance/theme-instance.ts";
 
 /** Login, logout and provider authentication dialogs. */
 export const authMethods = {
@@ -56,7 +51,7 @@ export const authMethods = {
 					name: provider.name,
 					authType: "oauth",
 					method: provider.auth.oauth,
-					status,
+					...(status === undefined ? {} : { status }),
 					subscription,
 				});
 			}
@@ -66,7 +61,7 @@ export const authMethods = {
 					name: provider.name,
 					authType: "api_key",
 					method: provider.auth.apiKey,
-					status,
+					...(status === undefined ? {} : { status }),
 					subscription,
 				});
 			}
@@ -97,8 +92,9 @@ export const authMethods = {
 		}
 
 		const providerOptions = findMatchingProviders(this.getLoginProviderOptions(), providerRef);
-		if (providerOptions.length === 1) {
-			await this.startProviderLogin(providerOptions[0]!);
+		const [onlyProvider] = providerOptions;
+		if (providerOptions.length === 1 && onlyProvider) {
+			await this.startProviderLogin(onlyProvider);
 			return;
 		}
 
@@ -135,6 +131,7 @@ export const authMethods = {
 			: this.getLoginProviderOptions("oauth").find((provider) => provider.id === RADIUS_PROVIDER_ID);
 		const radiusText = radiusOption ? `Sign in with ${radiusOption.name}` : undefined;
 		const radiusLabel = radiusOption ? `${radiusText}${formatAuthSelectorProviderStatus(radiusOption)}` : undefined;
+		const firstProvider = providerOptions?.[0];
 		const oauthProvider = providerOptions?.find((provider) => provider.authType === "oauth");
 		const oauthLoginLabel =
 			oauthProvider?.method && "loginLabel" in oauthProvider.method ? oauthProvider.method.loginLabel : undefined;
@@ -158,15 +155,14 @@ export const authMethods = {
 		}
 
 		if (providerOptions && options.length === 1) {
-			const providerOption = providerOptions[0];
-			if (providerOption) {
-				void this.startProviderLogin(providerOption);
+			if (firstProvider) {
+				void this.startProviderLogin(firstProvider);
 			}
 			return;
 		}
 
-		const title = providerOptions?.[0]
-			? `Select authentication method for ${providerOptions[0].name}:`
+		const title = firstProvider
+			? `Select authentication method for ${firstProvider.name}:`
 			: "Select authentication method:";
 		this.showSelector((done) => {
 			const onSelect = (option: string) => {
@@ -290,7 +286,7 @@ export const authMethods = {
 						await this.session.modelRuntime.logout(providerOption.id, {
 							signal: AbortSignal.timeout(15_000),
 						});
-						await this.updateAvailableProviderCount();
+						this.updateAvailableProviderCount();
 						const message =
 							providerOption.authType === "oauth"
 								? `Logged out of ${providerOption.name}`
@@ -371,7 +367,7 @@ export const authMethods = {
 				}
 			}
 
-			await this.updateAvailableProviderCount();
+			this.updateAvailableProviderCount();
 			this.footer.invalidate();
 			this.updateEditorBorderColor();
 			if (selectedModel) {
@@ -534,7 +530,7 @@ export const authMethods = {
 					restoreDialog();
 					reject(new Error("Login cancelled"));
 				},
-				{ description: providerId === RADIUS_PROVIDER_ID ? RADIUS_LOGIN_INTRO : undefined },
+				providerId === RADIUS_PROVIDER_ID ? { description: RADIUS_LOGIN_INTRO } : {},
 			);
 			this.editorContainer.clear();
 			this.editorContainer.addChild(selector);
@@ -549,6 +545,8 @@ export const authMethods = {
 		prompt: AuthPrompt,
 		providerId: string,
 	): Promise<string> {
+		// Checked first: an already aborted login must not put a prompt on screen.
+		if (prompt.signal?.aborted) throw new Error("Login cancelled");
 		let response: Promise<string>;
 		if (prompt.type === "select") {
 			response = this.showAuthSelect(dialog, prompt, providerId);
@@ -557,9 +555,8 @@ export const authMethods = {
 		} else {
 			response = dialog.showPrompt(prompt.message, prompt.placeholder, prompt.type === "secret");
 		}
-		if (!prompt.signal) return response;
-		if (prompt.signal.aborted) throw new Error("Login cancelled");
 		const signal = prompt.signal;
+		if (!signal) return response;
 		let onAbort: (() => void) | undefined;
 		const aborted = new Promise<string>((_resolve, reject) => {
 			onAbort = () => reject(new Error("Login cancelled"));

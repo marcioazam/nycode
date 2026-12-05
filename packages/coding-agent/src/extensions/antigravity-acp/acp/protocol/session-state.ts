@@ -76,6 +76,7 @@ export function findSessionSelector(state: SessionState, category: SessionSelect
 }
 
 export function selectorValues(option: SelectOption): SessionConfigSelectOption[] {
+	// Frozen ACP SDK wire union (SessionConfigSelectOption | SessionConfigSelectGroup).
 	return option.options.flatMap((entry) => ("options" in entry ? entry.options : [entry]));
 }
 

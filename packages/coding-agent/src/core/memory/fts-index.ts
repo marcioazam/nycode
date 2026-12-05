@@ -2,7 +2,7 @@
 // SQLite FTS5 trigram index beside the notes (`.index.sqlite`, 0600), rebuilt from the Markdown when a note changes and
 // safe to delete. Every hit counts (hit_count, last_hit_at), so a store that outgrew MEMORY.md shows what is used.
 // Search answers `note#section` with a snippet; reading `note#section` returns just that section.
-import { chmodSync, closeSync, existsSync, openSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, closeSync, lstatSync, openSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -28,9 +28,9 @@ export function splitSections(body: string): Array<{ section: string; text: stri
 	};
 	for (const line of body.split("\n")) {
 		const heading = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
-		if (heading) {
+		if (heading?.[1] !== undefined) {
 			flush();
-			section = heading[1] as string;
+			section = heading[1];
 			lines = [line];
 		} else lines.push(line);
 	}
@@ -60,7 +60,11 @@ export class MemoryIndex {
 		const sqlite = process.getBuiltinModule("node:sqlite");
 		if (!sqlite) throw new Error("memory search needs the node:sqlite module (Node 22.13 or later)");
 		const file = path.join(this.dir, ".index.sqlite");
-		if (!existsSync(file)) closeSync(openSync(file, "a", 0o600));
+		const existing = lstatSync(file, { throwIfNoEntry: false });
+		if (existing?.isSymbolicLink()) {
+			throw new Error(`refusing a symlinked memory index at ${file}`);
+		}
+		if (!existing) closeSync(openSync(file, "a", 0o600));
 		chmodSync(file, 0o600);
 		const db = new sqlite.DatabaseSync(file);
 		db.exec(`PRAGMA journal_mode = WAL;
@@ -74,34 +78,55 @@ export class MemoryIndex {
 	/** Re-indexes the notes added, changed or removed since the last sync. */
 	sync(): void {
 		const db = this.open();
-		const files = readdirSync(this.dir).filter((f) => f.endsWith(".md") && !SKIP.has(f));
+		const entries = readdirSync(this.dir, { withFileTypes: true }).filter(
+			(entry) => entry.isFile() && entry.name.endsWith(".md") && !SKIP.has(entry.name),
+		);
 		const known = new Map(
 			(db.prepare("SELECT note, modified FROM notes").all() as Array<{ note: string; modified: number }>).map(
 				(r) => [r.note, r.modified],
 			),
 		);
-		const drop = db.prepare("DELETE FROM notes_fts WHERE note = ?");
-		for (const file of files) {
-			const note = file.slice(0, -3);
-			const modified = statSync(path.join(this.dir, file)).mtimeMs;
+		const toUpdate: Array<{ note: string; modified: number; sections: Array<{ section: string; text: string }> }> =
+			[];
+		for (const entry of entries) {
+			const note = entry.name.slice(0, -3);
+			const filePath = path.join(this.dir, entry.name);
+			const modified = statSync(filePath).mtimeMs;
+			const prevModified = known.get(note);
 			known.delete(note);
-			const row = db.prepare("SELECT modified FROM notes WHERE note = ?").get(note) as
-				| { modified: number }
-				| undefined;
-			if (row?.modified === modified) continue;
-			drop.run(note);
-			for (const { section, text } of splitSections(readFileSync(path.join(this.dir, file), "utf8")))
-				db.prepare("INSERT INTO notes_fts (note, section, body) VALUES (?, ?, ?)").run(note, section, text);
-			db.prepare("INSERT OR REPLACE INTO notes (note, modified) VALUES (?, ?)").run(note, modified);
+			if (prevModified === modified) continue;
+			const body = readFileSync(filePath, "utf8");
+			toUpdate.push({ note, modified, sections: splitSections(body) });
 		}
-		for (const note of known.keys()) {
-			drop.run(note);
-			db.prepare("DELETE FROM notes WHERE note = ?").run(note);
+		if (toUpdate.length === 0 && known.size === 0) return;
+		const drop = db.prepare("DELETE FROM notes_fts WHERE note = ?");
+		const insertFts = db.prepare("INSERT INTO notes_fts (note, section, body) VALUES (?, ?, ?)");
+		const upsertNote = db.prepare("INSERT OR REPLACE INTO notes (note, modified) VALUES (?, ?)");
+		const deleteNote = db.prepare("DELETE FROM notes WHERE note = ?");
+		db.exec("BEGIN");
+		try {
+			for (const item of toUpdate) {
+				drop.run(item.note);
+				for (const { section, text } of item.sections) {
+					insertFts.run(item.note, section, text);
+				}
+				upsertNote.run(item.note, item.modified);
+			}
+			for (const note of known.keys()) {
+				drop.run(note);
+				deleteNote.run(note);
+			}
+			db.exec("COMMIT");
+		} catch (error) {
+			db.exec("ROLLBACK");
+			throw error;
 		}
 	}
 
 	/** The best matching sections, counted as hits. */
 	search(query: string, limit = 8, now: Date = new Date()): MemoryHit[] {
+		if (!Number.isFinite(limit) || limit <= 0) return [];
+		const cappedLimit = Math.floor(limit);
 		this.sync();
 		const db = this.open();
 		const words = query
@@ -114,7 +139,7 @@ export class MemoryIndex {
 			.prepare(
 				"SELECT note, section, snippet(notes_fts, 2, '[', ']', '…', 12) AS snippet FROM notes_fts WHERE notes_fts MATCH ? ORDER BY rank LIMIT ?",
 			)
-			.all(match, limit) as Array<{ note: string; section: string; snippet: string }>;
+			.all(match, cappedLimit) as Array<{ note: string; section: string; snippet: string }>;
 		const bump = db.prepare(
 			"INSERT INTO hits (key, hit_count, last_hit_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET hit_count = hit_count + 1, last_hit_at = excluded.last_hit_at",
 		);
@@ -122,11 +147,12 @@ export class MemoryIndex {
 		return rows.map((r) => {
 			const key = `${r.note}#${r.section}`;
 			bump.run(key, now.toISOString());
+			const row = count.get(key) as { hit_count: number } | undefined;
 			return {
 				note: r.note,
 				section: r.section,
 				snippet: r.snippet.replace(/\s+/g, " "),
-				hits: (count.get(key) as { hit_count: number }).hit_count,
+				hits: row?.hit_count ?? 1,
 			};
 		});
 	}

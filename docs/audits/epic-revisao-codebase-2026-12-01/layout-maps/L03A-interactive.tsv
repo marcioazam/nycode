@@ -1,0 +1,17 @@
+packages/coding-agent/src/modes/interactive/bug-report.ts	packages/coding-agent/src/modes/interactive/session-sharing/bug-report.ts
+packages/coding-agent/src/modes/interactive/session-share.ts	packages/coding-agent/src/modes/interactive/session-sharing/session-share.ts
+packages/coding-agent/src/modes/interactive/avisos/base.ts	packages/coding-agent/src/modes/interactive/notices/base.ts
+packages/coding-agent/src/modes/interactive/avisos/caixa.ts	packages/coding-agent/src/modes/interactive/notices/boxes.ts
+packages/coding-agent/src/modes/interactive/avisos/causas.ts	packages/coding-agent/src/modes/interactive/notices/causes.ts
+packages/coding-agent/src/modes/interactive/avisos/compactacao.ts	packages/coding-agent/src/modes/interactive/notices/compaction.ts
+packages/coding-agent/src/modes/interactive/avisos/erro.ts	packages/coding-agent/src/modes/interactive/notices/errors.ts
+packages/coding-agent/src/modes/interactive/avisos/index.ts	packages/coding-agent/src/modes/interactive/notices/index.ts
+packages/coding-agent/src/modes/interactive/avisos/recarga.ts	packages/coding-agent/src/modes/interactive/notices/reload.ts
+packages/coding-agent/src/modes/interactive/retomada/index.ts	packages/coding-agent/src/modes/interactive/resume-divider/index.ts
+packages/coding-agent/src/modes/interactive/mode/extension-chrome.ts	packages/coding-agent/src/modes/interactive/mode-ui/extension-chrome.ts
+packages/coding-agent/src/modes/interactive/mode/extension-dialogs.ts	packages/coding-agent/src/modes/interactive/mode-ui/extension-dialogs.ts
+packages/coding-agent/src/modes/interactive/mode/helpers.ts	packages/coding-agent/src/modes/interactive/mode-ui/helpers.ts
+packages/coding-agent/src/modes/interactive/mode/input.ts	packages/coding-agent/src/modes/interactive/mode-ui/input.ts
+packages/coding-agent/src/modes/interactive/mode/method-types.ts	packages/coding-agent/src/modes/interactive/mode-ui/method-types.ts
+packages/coding-agent/src/modes/interactive/mode/resources.ts	packages/coding-agent/src/modes/interactive/mode-ui/resources.ts
+packages/coding-agent/src/modes/interactive/mode/startup-info.ts	packages/coding-agent/src/modes/interactive/mode-ui/startup-info.ts

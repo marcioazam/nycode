@@ -8,11 +8,11 @@ import { BACKGROUND_CONTEXT as context } from "../../src/context/index.ts";
 import { int, str } from "../../src/contracts/index.ts";
 import { openNodeSqliteDatabase } from "../../src/sqlite/node.ts";
 import { sqliteBackend } from "../../src/store/backend.ts";
-import type { StagedWrite } from "../../src/store/step.ts";
+import type { StagedWrite } from "../../src/store/commit-step/step.ts";
 import { openStore } from "../../src/store/store.ts";
-import { defineTable } from "../../src/store/table.ts";
-import { stageTable } from "../../src/store/table-writes.ts";
-import { memoryStore, tableIn } from "../support.ts";
+import { defineTable } from "../../src/store/tables/table.ts";
+import { stageTable } from "../../src/store/tables/table-writes.ts";
+import { memoryStore, tableIn } from "../support/stores.ts";
 
 const Edits = defineTable("edits", {
 	version: 1,

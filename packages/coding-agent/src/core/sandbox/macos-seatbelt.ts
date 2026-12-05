@@ -27,12 +27,12 @@ export interface MacosSeatbeltProfileOptions {
 }
 
 export interface MacosSeatbeltBuildOptions extends MacosSeatbeltProfileOptions {
-	sandboxExecPath?: string;
+	sandboxExecPath?: string | undefined;
 	command: string;
 	cwd: string;
 	env: NodeJS.ProcessEnv;
-	caEnvVars?: Record<string, string>;
-	shellPath?: string;
+	caEnvVars?: Record<string, string> | undefined;
+	shellPath?: string | undefined;
 }
 
 export interface MacosSeatbeltInvocation {

@@ -2,55 +2,55 @@
  * InteractiveMode methods, applied to InteractiveMode.prototype in interactive-mode.ts; `this` is the mode.
  */
 
-/**
- * Interactive mode for the coding agent.
- * Handles TUI rendering and user interaction, delegating business logic to AgentSession.
- */
-
 import type { AgentMessage } from "@nycode/agent-core";
 import type { AssistantMessage } from "@nycode/ai/compat";
 import { Spacer, TuiAltScreen } from "@nycode/tui";
 import { CONFIG_DIR_NAME } from "../../../config.ts";
-import { parseSkillBlock } from "../../../core/agent-session.ts";
+import { parseSkillBlock } from "../../../core/agent-session/prompting/skill-block.ts";
 import {
 	CACHE_TTL_MS,
 	type CacheMiss,
 	cacheMissComponentLabel,
 	collectCacheMisses,
 	detectCacheMiss,
-} from "../../../core/cache-stats.ts";
-import { formatCacheWarmingUsage } from "../../../core/cache-warmer.ts";
-import { type SessionEntry, sessionEntryToContextMessages, type UsageEntry } from "../../../core/session-manager.ts";
-import type { TruncationResult } from "../../../core/tools/truncate.ts";
-import { hasTrustRequiringProjectResources } from "../../../core/trust-manager.ts";
-import * as avisos from "../avisos/index.ts";
-import { AssistantMessageComponent } from "../components/assistant-message.ts";
-import { BashExecutionComponent } from "../components/bash-execution.ts";
-import { BranchSummaryMessageComponent } from "../components/branch-summary-message.ts";
-import { CompactionSummaryMessageComponent } from "../components/compaction-summary-message.ts";
-import { CustomMessageComponent } from "../components/custom-message.ts";
-import { formatTokens } from "../components/footer.ts";
-import { SkillInvocationMessageComponent } from "../components/skill-invocation-message.ts";
-import { ThemedText } from "../components/themed-text.ts";
-import { ToolExecutionComponent } from "../components/tool-execution.ts";
-import { UserMessageComponent } from "../components/user-message.ts";
-import type { InteractiveMode } from "../interactive-mode.ts";
+} from "../../../core/prompt-cache/cache-stats.ts";
+import { formatCacheWarmingUsage } from "../../../core/prompt-cache/cache-warmer.ts";
 import {
-	type CompactionCostNotice,
-	getDroppedReasoning,
+	type SessionEntry,
+	sessionEntryToContextMessages,
+	type UsageEntry,
+} from "../../../core/session/session-manager.ts";
+import { hasTrustRequiringProjectResources } from "../../../core/trust/trust-manager.ts";
+import { formatTokens } from "../components/input-area/footer.ts";
+import { AssistantMessageComponent } from "../components/messages/assistant-message.ts";
+import { BranchSummaryMessageComponent } from "../components/messages/branch-summary-message.ts";
+import { CompactionSummaryMessageComponent } from "../components/messages/compaction-summary-message.ts";
+import { CustomMessageComponent } from "../components/messages/custom-message.ts";
+import { SkillInvocationMessageComponent } from "../components/messages/skill-invocation-message.ts";
+import { UserMessageComponent } from "../components/messages/user-message.ts";
+import { BashExecutionComponent } from "../components/tool-output/bash-execution.ts";
+import { ToolExecutionComponent } from "../components/tool-output/tool-execution.ts";
+import { ThemedText } from "../components/widgets/themed-text.ts";
+import type { InteractiveMode } from "../interactive-mode.ts";
+import { sanitizeDisplayLine } from "../mode-ui/display-text/sanitize-display-text.ts";
+import { truncatedBashOutput } from "../mode-ui/transcript-items/bash-truncation.ts";
+import type { CompactionCostNotice } from "../mode-ui/transcript-items/compaction-types.ts";
+import { getDroppedReasoning } from "../mode-ui/transcript-items/reasoning-drops.ts";
+import {
 	isCompactionCostNotice,
 	isCustomSessionEntry,
 	isUsageSessionEntry,
 	type RenderSessionItem,
-} from "../mode/helpers.ts";
-import { theme } from "../theme/theme.ts";
+} from "../mode-ui/transcript-items/render-items.ts";
+import * as notices from "../notices/index.ts";
+import { theme } from "../theme/instance/theme-instance.ts";
 
 /** Chat rendering: messages, session items, usage and cache notices. */
 export const chatMethods = {
 	addMessageToChat(
 		this: InteractiveMode,
 		message: AgentMessage,
-		options?: { populateHistory?: boolean; messageId?: string; timestamp?: string },
+		options?: { populateHistory?: boolean; messageId?: string | undefined; timestamp?: string | undefined },
 	): void {
 		switch (message.role) {
 			case "bashExecution": {
@@ -66,7 +66,7 @@ export const chatMethods = {
 				component.setComplete(
 					message.exitCode,
 					message.cancelled,
-					message.truncated ? ({ truncated: true } as TruncationResult) : undefined,
+					message.truncated ? truncatedBashOutput(message.output) : undefined,
 					message.fullOutputPath,
 					message.fullOutputError,
 				);
@@ -339,7 +339,9 @@ export const chatMethods = {
 			return;
 		}
 		const total = { cost: entry.usage.cost.total };
-		const component = new ThemedText(() => theme.fg("dim", formatCacheWarmingUsage(total.cost, entry.note)), 1, 0);
+		// `note` comes from the session file, which may be an imported one.
+		const note = entry.note === undefined ? undefined : sanitizeDisplayLine(entry.note);
+		const component = new ThemedText(() => theme.fg("dim", formatCacheWarmingUsage(total.cost, note)), 1, 0);
 		this.cacheWarmingNotice = { component, total, note: entry.note };
 		this.chatContainer.addChild(new Spacer(1));
 		this.chatContainer.addChild(component);
@@ -371,19 +373,19 @@ export const chatMethods = {
 		// Providers report a withheld block again on every later request that replays it, so only
 		// a count above the previous response's means new losses. message_end reaches the UI before
 		// the current message is persisted, so the branch's last assistant message is the previous response.
-		const branch = this.sessionManager.getBranch();
-		for (let i = branch.length - 1; i >= 0; i--) {
-			const entry = branch[i];
-			if (entry.type === "message" && entry.message.role === "assistant") {
-				const previous = getDroppedReasoning(entry.message);
-				if (previous?.diagnostic === dropped.diagnostic && dropped.count <= previous.count) return;
-				break;
-			}
-		}
+		const previousAssistant = this.sessionManager
+			.getBranch()
+			.findLast((entry) => entry.type === "message" && entry.message.role === "assistant");
+		const previous =
+			previousAssistant?.type === "message" && previousAssistant.message.role === "assistant"
+				? getDroppedReasoning(previousAssistant.message)
+				: undefined;
+		if (previous?.diagnostic === dropped.diagnostic && dropped.count <= previous.count) return;
 
 		const { provider, noun: nouns } = dropped.diagnostic;
 		const noun = nouns[dropped.count === 1 ? 0 : 1];
-		const reasons = dropped.reasons.length > 0 ? `: ${dropped.reasons.join(", ")}` : "";
+		// The reasons are provider-reported strings stored in the session: no escape sequences reach the terminal.
+		const reasons = dropped.reasons.length > 0 ? `: ${sanitizeDisplayLine(dropped.reasons.join(", "))}` : "";
 		this.chatContainer.addChild(new Spacer(1));
 		this.chatContainer.addChild(
 			new ThemedText(
@@ -441,7 +443,7 @@ export const chatMethods = {
 		const compactionCount = allEntries.filter((e) => e.type === "compaction").length;
 		if (compactionCount > 0) {
 			const times = compactionCount === 1 ? "1 time" : `${compactionCount} times`;
-			if (!avisos.compactada(this, compactionCount)) this.showStatus(`Session compacted ${times}`); // nycode: K17
+			if (!notices.compactedSession(this, compactionCount)) this.showStatus(`Session compacted ${times}`); // nycode: K17
 		}
 	},
 
@@ -454,7 +456,7 @@ export const chatMethods = {
 			this.chatContainer.addChild(new Spacer(1));
 		}
 		this.chatContainer.addChild(
-			avisos.confianca(this) ?? // nycode: K17
+			notices.untrustedProject(this) ?? // nycode: K17
 				new ThemedText(
 					() =>
 						theme.fg(

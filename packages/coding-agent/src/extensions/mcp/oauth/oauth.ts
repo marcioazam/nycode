@@ -32,7 +32,7 @@ import {
 } from "@nycode/mcp/oauth";
 import lockfile from "proper-lockfile";
 import { APP_NAME, getAgentDir } from "../../../config.ts";
-import { type AuthStorageBackend, FileAuthStorageBackend } from "../../../core/auth-storage.ts";
+import { type AuthStorageBackend, FileAuthStorageBackend } from "../../../core/auth/auth-storage.ts";
 import { EncryptedAuthStorageBackend, mcpAuthKey } from "../../../core/mcp/auth-crypto.ts";
 
 /** A refresh lock that its holder stopped renewing (the process was killed) is taken over after this. */
@@ -87,10 +87,12 @@ export class McpOAuthCredentialStore {
 			load: () =>
 				this.backend.withLock((current) => {
 					const states = parseStates(current);
-					if (states[key] || !states[legacyKey]) return { result: states[key] };
-					states[key] = states[legacyKey];
+					const existing = states[key];
+					const legacy = states[legacyKey];
+					if (existing || !legacy) return { result: existing };
+					states[key] = legacy;
 					delete states[legacyKey];
-					return { result: states[key], next: serializeStates(states) };
+					return { result: legacy, next: serializeStates(states) };
 				}),
 			save: (state) =>
 				this.write((states) => {
@@ -147,7 +149,7 @@ export class McpOAuthCredentialStore {
 		const { key, legacyKey } = storeKeys(name, serverUrl);
 		return this.backend.withLock((current) => {
 			const states = parseStates(current);
-			const stored = key in states ? key : legacyKey in states ? legacyKey : undefined;
+			const stored = Object.hasOwn(states, key) ? key : Object.hasOwn(states, legacyKey) ? legacyKey : undefined;
 			if (!stored) return { result: false };
 			delete states[stored];
 			return { result: true, next: serializeStates(states) };
@@ -222,8 +224,8 @@ export async function signInMcpServer(options: {
 				store,
 				settings,
 				redirectUrl,
-				challenge,
-				signal,
+				...(challenge !== undefined ? { challenge } : {}),
+				...(signal !== undefined ? { signal } : {}),
 				...(omitDiscoveredScope ? { omitDiscoveredScope: true } : {}),
 				...NYCODE_CLIENT,
 			};
@@ -235,7 +237,7 @@ export async function signInMcpServer(options: {
 					callback,
 					authorization,
 					promptForRedirectUrl: (promptSignal) => prompt.promptForRedirectUrl(promptSignal),
-					signal,
+					...(signal !== undefined ? { signal } : {}),
 				});
 				await completeMcpSignIn({ ...signIn, authorization, response });
 			} catch (error) {

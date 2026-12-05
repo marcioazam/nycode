@@ -6,8 +6,8 @@
 import type { WebSocket } from "ws";
 import type { Ctx } from "../../host/index.ts";
 import { type ComposeContext, defineRegistry, type RegistryTable } from "../../registries/index.ts";
-import type { HttpRequest } from "./request.ts";
-import type { HttpResponse } from "./response.ts";
+import type { HttpRequest } from "./request/request.ts";
+import type { HttpResponse } from "./response/response.ts";
 
 /** A route: answers a request with a response description, in the request's scope (`ctx.principal`, its signal). */
 export type HttpRoute = (request: HttpRequest, ctx: Ctx) => Promise<HttpResponse>;
@@ -365,6 +365,7 @@ function lookup<E extends { readonly segments: readonly Segment[] }>(
 	let capture = 0;
 	for (const segment of found.entry.segments) {
 		if (segment.kind !== "param") continue;
+		// `!`: a capture per param of the entry's own pattern, in order.
 		const value = found.captures[capture++]!;
 		if (!safe(value)) return "bad_path";
 		params[segment.name] = value;
@@ -393,6 +394,7 @@ function walk<E>(node: Node<E>, parts: readonly string[], index: number, capture
 		// `/files/*` matches `/files`: the rest is empty.
 		return node.rest === undefined ? undefined : { entry: node.rest, captures, rest: index };
 	}
+	// `!`: `index < parts.length` is the loop's condition.
 	const part = parts[index]!;
 	const exact = node.exact.get(part);
 	const viaExact = exact === undefined ? undefined : walk(exact, parts, index + 1, captures);

@@ -1,0 +1,10 @@
+packages/coding-agent/test/args.test.ts	packages/coding-agent/test/cli/args/args.test.ts
+packages/coding-agent/test/max-thinking.test.ts	packages/coding-agent/test/cli/args/max-thinking.test.ts
+packages/coding-agent/test/auth-check.test.ts	packages/coding-agent/test/cli/auth/auth-check.test.ts
+packages/coding-agent/test/auth-login.test.ts	packages/coding-agent/test/cli/auth/auth-login.test.ts
+packages/coding-agent/test/auth-terminal.test.ts	packages/coding-agent/test/cli/auth/auth-terminal.test.ts
+packages/coding-agent/test/credential-print.test.ts	packages/coding-agent/test/cli/auth/credential-print.test.ts
+packages/coding-agent/test/first-time-setup.test.ts	packages/coding-agent/test/cli/startup-tui/first-time-setup.test.ts
+packages/coding-agent/test/first-time-setup-fork.test.ts	packages/coding-agent/test/cli/startup-tui/first-time-setup-fork.test.ts
+packages/coding-agent/test/config-selector-keybindings.test.ts	packages/coding-agent/test/cli/startup-tui/config-selector-keybindings.test.ts
+packages/coding-agent/test/initial-message.test.ts	packages/coding-agent/test/cli/initial-message.test.ts

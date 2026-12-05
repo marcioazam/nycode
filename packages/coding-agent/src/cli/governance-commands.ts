@@ -1,19 +1,19 @@
 /**
  * Passive CLI governance subcommands:
  * - `nycode doctor [--json]` — read-only health & config diagnostics (never prints secrets or opens sessions)
- * - `nycode purge [path] [--older-than <Nd|Nh|Nm>] [--all] [--dry-run] [--yes]` — safe local data cleanup
+ * - `nycode purge [path] [--older-than <Nd|Nh|Nm>] [--all] [--dry-run] [--yes|-y]` — safe local data cleanup
  */
 
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { createInterface } from "node:readline";
 import chalk from "chalk";
 import { APP_NAME, CONFIG_DIR_NAME } from "../config.ts";
-import { getDefaultSessionDirPath } from "../core/session-manager.ts";
+import { getDefaultSessionDirPath } from "../core/session/session-manager.ts";
 import { managedMcpPath, managedSettingsFile } from "../extensions/_shared/settings/managed-settings.ts";
 import { doctorChecks, jsonCheck } from "../extensions/claude-compat/commands/skills/doctor.ts";
-import { resolvePath } from "../utils/paths.ts";
+import { resolvePath } from "../fs/paths.ts";
+import { questionTerminal } from "../terminal/terminal-question.ts";
 
 export interface GovernanceCommandContext {
 	cwd: string;
@@ -122,11 +122,11 @@ export function runDoctorCommand(args: string[], ctx: GovernanceCommandContext):
 }
 
 export function parseDurationMs(raw: string): number | undefined {
-	const match = /^(\d+)([dhm])$/i.exec(raw.trim());
-	if (!match) return undefined;
-	const amount = Number(match[1]);
+	const [, amountText, unitText] = /^(\d+)([dhm])$/i.exec(raw.trim()) ?? [];
+	if (amountText === undefined || unitText === undefined) return undefined;
+	const amount = Number(amountText);
 	if (!Number.isFinite(amount) || amount <= 0) return undefined;
-	const unit = match[2].toLowerCase();
+	const unit = unitText.toLowerCase();
 	return amount * (unit === "d" ? 86_400_000 : unit === "h" ? 3_600_000 : 60_000);
 }
 
@@ -199,6 +199,17 @@ function collectPurgeItems(agentDir: string, targetCwd: string, all: boolean, cu
 	return items;
 }
 
+/** Ask on stderr whether to purge; Ctrl+C and EOF (Ctrl+D) answer no instead of leaving the prompt pending. */
+async function confirmPurge(message: string): Promise<boolean> {
+	try {
+		const answer = await questionTerminal(message, { output: process.stderr, signal: new AbortController().signal });
+		return ["y", "yes"].includes(answer.trim().toLowerCase());
+	} catch {
+		// questionTerminal rejects only when the prompt is aborted (Ctrl+C or EOF).
+		return false;
+	}
+}
+
 export async function runPurgeCommand(args: string[], ctx: GovernanceCommandContext): Promise<number> {
 	const writeOut = ctx.stdout ?? ((line: string) => console.log(line));
 	const writeErr = ctx.stderr ?? ((line: string) => console.error(line));
@@ -207,17 +218,17 @@ export async function runPurgeCommand(args: string[], ctx: GovernanceCommandCont
 	let yes = false;
 	let olderThanMs: number | undefined;
 	let targetPathArg: string | undefined;
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
+	const pending = [...args];
+	for (let arg = pending.shift(); arg !== undefined; arg = pending.shift()) {
 		if (arg === "--help" || arg === "-h") {
-			writeOut(`Usage: ${APP_NAME} purge [path] [--older-than <Nd|Nh|Nm>] [--all] [--dry-run] [--yes]`);
+			writeOut(`Usage: ${APP_NAME} purge [path] [--older-than <Nd|Nh|Nm>] [--all] [--dry-run] [--yes|-y]`);
 			return 0;
 		}
 		if (arg === "--all") all = true;
 		else if (arg === "--dry-run") dryRun = true;
 		else if (arg === "--yes" || arg === "-y") yes = true;
 		else if (arg === "--older-than") {
-			const raw = args[++i];
+			const raw = pending.shift();
 			const ms = raw ? parseDurationMs(raw) : undefined;
 			if (ms === undefined) {
 				writeErr(chalk.red(`Invalid --older-than value "${raw ?? ""}". Expected <N>d, <N>h, or <N>m`));
@@ -258,18 +269,9 @@ export async function runPurgeCommand(args: string[], ctx: GovernanceCommandCont
 		for (const item of items) writeOut(`  ${item.target} (${item.bytes} bytes)`);
 		return 0;
 	}
-	if (!yes) {
-		const confirmed = await new Promise<boolean>((resolve) => {
-			const rl = createInterface({ input: process.stdin, output: process.stderr });
-			rl.question(`Purge ${items.length} item(s) (${totalBytes} bytes)? [y/N] `, (answer) => {
-				rl.close();
-				resolve(answer.trim().toLowerCase() === "y" || answer.trim().toLowerCase() === "yes");
-			});
-		});
-		if (!confirmed) {
-			writeOut("Aborted.");
-			return 0;
-		}
+	if (!yes && !(await confirmPurge(`Purge ${items.length} item(s) (${totalBytes} bytes)? [y/N] `))) {
+		writeOut("Aborted.");
+		return 0;
 	}
 	for (const item of items) fs.rmSync(item.target, { recursive: item.isDir, force: true });
 	writeOut(`Purged ${items.length} item(s), reclaimed ${totalBytes} bytes.`);

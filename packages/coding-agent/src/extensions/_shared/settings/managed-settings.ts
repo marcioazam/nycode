@@ -86,12 +86,16 @@ function readOneSettingsFile(file: string): Record<string, unknown> {
 /** Claude's managed-settings.d merge rules: a later single value replaces, lists
  * combine with duplicates removed, and nested blocks merge key by key with each
  * key following these same rules. */
+const RESERVED_MANAGED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function mergeManagedKey(base: unknown, next: unknown): unknown {
 	if (Array.isArray(base) && Array.isArray(next)) return [...new Set([...base, ...next])];
 	if (isRecord(base) && isRecord(next)) {
 		const merged: Record<string, unknown> = { ...base };
-		for (const [key, value] of Object.entries(next))
-			merged[key] = key in merged ? mergeManagedKey(merged[key], value) : value;
+		for (const [key, value] of Object.entries(next)) {
+			if (RESERVED_MANAGED_KEYS.has(key)) continue;
+			merged[key] = Object.hasOwn(merged, key) ? mergeManagedKey(merged[key], value) : value;
+		}
 		return merged;
 	}
 	return next;

@@ -11,4 +11,5 @@ export async function openNodeJsonlStorage(
 	return JsonlStorage.open(directory, new NodeExecutionEnv({ cwd: process.cwd() }), context, options);
 }
 
-export { JsonlStorage, type JsonlStorageOptions, JsonlStorageReadOnlyError } from "./storage.ts";
+export { JsonlStorageReadOnlyError } from "./errors.ts";
+export { JsonlStorage, type JsonlStorageOptions } from "./storage.ts";

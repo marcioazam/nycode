@@ -233,7 +233,7 @@ export function registerAntigravityAcp(pi: ExtensionAPI, connectionFactory?: Ant
 					];
 					const selected = await ctx.ui.select("Antigravity permission mode", choices);
 					if (!selected) return;
-					requested = selected.split(" ", 1)[0]!.replaceAll("-", "_");
+					requested = (selected.split(" ", 1)[0] ?? "").replaceAll("-", "_");
 				}
 				if (!isPermissionMode(requested)) {
 					ctx.ui.notify("Usage: /antigravity-acp permissions [default|auto-edit|yolo]", "warning");
@@ -260,7 +260,7 @@ export function registerAntigravityAcp(pi: ExtensionAPI, connectionFactory?: Ant
 					];
 					const selected = await ctx.ui.select("Antigravity tool activity", choices);
 					if (!selected) return;
-					requested = selected.split(" ", 1)[0]!;
+					requested = selected.split(" ", 1)[0] ?? "";
 				}
 				if (!isToolActivityMode(requested)) {
 					ctx.ui.notify("Usage: /antigravity-acp tool-activity [off|compact|full]", "warning");

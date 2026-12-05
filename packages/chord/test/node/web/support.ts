@@ -63,6 +63,7 @@ export function webApp(
 		readonly telemetry?: AppOptions<TestPrincipal>["telemetry"];
 	} = {},
 ) {
+	// `more`'s keys spread only when present: a present `undefined` is no absent key (exactOptionalPropertyTypes).
 	return testApp({
 		kinds: {
 			server: { platform: "node" },
@@ -71,7 +72,11 @@ export function webApp(
 		},
 		listen: { host: "127.0.0.1", port },
 		web: { entry, page },
-		...more,
+		...(more.dataDir === undefined ? {} : { dataDir: more.dataDir }),
+		...(more.root === undefined ? {} : { root: more.root }),
+		...(more.plugins === undefined ? {} : { plugins: more.plugins }),
+		...(more.withWorkers === undefined ? {} : { withWorkers: more.withWorkers }),
+		...(more.telemetry === undefined ? {} : { telemetry: more.telemetry }),
 	});
 }
 

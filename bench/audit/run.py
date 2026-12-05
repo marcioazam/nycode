@@ -43,7 +43,9 @@ def find_rounds(patterns: list[str]) -> list[Path]:
     found: set[Path] = set()
     for pat in patterns:
         for m in glob.glob(os.path.expanduser(pat)):
-            p = Path(m)
+            p = Path(
+                os.path.abspath(m)
+            )  # relative and absolute patterns may mix: commonpath needs one kind
             if p.name == "runs.jsonl":
                 found.add(p.parent)
             elif p.is_dir():
@@ -260,15 +262,22 @@ def judge_all(runs: list[Run], excerpts: dict[str, str], fn: jg.JudgeFn, jobs: i
 
 def load_manual(path: Path) -> list[Run]:
     rows = [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+    keys: set[str] = set()
     for r in rows:
         if (
-            r.get("mode") not in jg.TAXONOMY
+            not isinstance(r, dict)
+            or not isinstance(r.get("mode"), str)
+            or r["mode"] not in jg.TAXONOMY
             or not isinstance(r.get("grader_suspect"), bool)
-            or "key" not in r
+            or not isinstance(r.get("key"), str)
         ):
             raise ValueError(
                 f"bad manual label (key, mode in taxonomy, grader_suspect bool): {r}"
             )
+        # a repeated key would count one run twice in `agreement`
+        if r["key"] in keys:
+            raise ValueError(f"duplicate manual label key: {r['key']}")
+        keys.add(r["key"])
     return rows
 
 
@@ -433,6 +442,9 @@ def main(argv: list[str] | None = None, judge_fn: jg.JudgeFn | None = None) -> i
             print("\n".join(r["key"] for r in runs))
             return 0
         fn = judge_fn or jg.cli_judge(a.bin, a.judge_model, a.thinking)
+        a.out.mkdir(
+            parents=True, exist_ok=True
+        )  # before the paid calls: an unwritable --out must not waste them
         done = judge_all(runs, excerpts, fn, a.jobs, a.budget_usd)
         labels = [x for x in done if x is not None]
         unjudged = [r["key"] for r, x in zip(runs, done) if x is None]

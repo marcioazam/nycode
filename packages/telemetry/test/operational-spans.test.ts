@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
 	createRetrySpanAttributes,
@@ -111,6 +112,91 @@ describe("operational telemetry attribute builders and structured spans", () => 
 		expect(collector.getSpans().map((span) => span.name)).toEqual(["skill_invocation", "sandbox_outcome"]);
 		collector.clear();
 		expect(collector.getSpans()).toEqual([]);
+	});
+
+	it("keeps the numeric status and exit codes its own builders emit, and still drops code payloads", () => {
+		const span = recordStructuredSpan(undefined, {
+			name: "codex.retry",
+			attributes: {
+				...createRetrySpanAttributes({
+					attempt: 1,
+					delayMs: 0,
+					layer: "http",
+					operation: "stream",
+					statusCode: 503,
+				}),
+				...createSandboxOutcomeAttributes({ mode: "bwrap", outcome: "error", exitCode: 137 }),
+				"process.exit.code": 1,
+				code: "console.log(secret)",
+				"tool.code": "rm -r /",
+				"auth.code": "123456",
+			},
+		});
+		expect(span.attributes).toEqual({
+			"retry.attempt": 1,
+			"retry.delay_ms": 0,
+			"retry.layer": "http",
+			"retry.operation": "stream",
+			"http.response.status_code": 503,
+			"sandbox.mode": "bwrap",
+			"sandbox.outcome": "error",
+			"sandbox.exit_code": 137,
+			"process.exit.code": 1,
+		});
+	});
+
+	it("strips C1 control characters and never cuts a label inside a surrogate pair", () => {
+		expect(createSkillInvocationAttributes({ name: "a\u009b31mb\u0085", scope: "user" })["skill.name"]).toBe("a31mb");
+		const capped = createSkillInvocationAttributes({ name: `${"a".repeat(255)}\u{1f600}`, scope: "user" })[
+			"skill.name"
+		];
+		expect(capped).toBe("a".repeat(255));
+		expect(createSkillInvocationAttributes({ name: "a".repeat(300), scope: "user" })["skill.name"]).toHaveLength(256);
+	});
+
+	it("keeps any label short, trimmed and free of control characters, and well-formed when it started so", () => {
+		const text = fc
+			.array(fc.integer({ min: 0, max: 0xffff }), { maxLength: 600 })
+			.map((units) => String.fromCharCode(...units));
+		fc.assert(
+			fc.property(text, (name) => {
+				const label = createSkillInvocationAttributes({ name, scope: "user" })["skill.name"];
+				expect(label.length).toBeLessThanOrEqual(256);
+				expect(label).toBe(label.trim());
+				expect(label).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
+				const wellFormed = (value: string): boolean => {
+					try {
+						encodeURIComponent(value);
+						return true;
+					} catch {
+						return false;
+					}
+				};
+				if (wellFormed(name)) expect(wellFormed(label)).toBe(true);
+			}),
+		);
+	});
+
+	it("sanitizes array attribute values element by element and drops entries that are not attribute values", () => {
+		const span = recordStructuredSpan(undefined, {
+			name: "s",
+			attributes: { tags: ["a\u009b", " b "], nums: [1, 2], flags: [true], "tool.code": ["x"], skipped: undefined },
+		});
+		expect(span.attributes).toEqual({ tags: ["a", "b"], nums: [1, 2], flags: [true] });
+		expect(Object.isFrozen(span.attributes.tags)).toBe(true);
+	});
+
+	it("generates ids when the given ones are empty after sanitization", () => {
+		const span = recordStructuredSpan(undefined, {
+			name: "s",
+			attributes: {},
+			id: "\n",
+			traceId: "\u0007",
+			parentId: "\r\n",
+		});
+		expect(span.id).toMatch(/^[0-9a-f-]{36}$/);
+		expect(span.traceId).toMatch(/^[0-9a-f-]{36}$/);
+		expect(span).not.toHaveProperty("parentId");
 	});
 
 	it("integrates OPERATIONAL_TELEMETRY_SCHEMA with createTypedSpanStarter", async () => {

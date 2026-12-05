@@ -6,7 +6,7 @@ import type { Context } from "../context/index.ts";
 import { PROTOCOL_VERSION } from "../data/internal.ts";
 import type { ChordCounter, ChordMetrics } from "../telemetry.ts";
 import type { Link } from "./link.ts";
-import { type Codec, checkMessage, type Message } from "./message.ts";
+import { type Codec, checkMessage, type Message } from "./protocol/message.ts";
 
 /** What the owner of a channel handles. */
 export interface ChannelHandler {
@@ -171,7 +171,7 @@ export class Channel {
 		else if (silent >= ping && !this.#pinged && this.#state.kind === "open") {
 			this.#pinged = true;
 			this.#pings++;
-			this.#link.send(this.#codec.encode({ kind: "ping" }));
+			this.send({ kind: "ping" });
 		}
 	}
 
@@ -219,7 +219,7 @@ export class Channel {
 			const message = this.#decode(bytes);
 			if (message.kind === "hello") throw new Error("handshake: a second hello");
 			// Control of the link itself, never queued behind the window.
-			if (message.kind === "ping") this.#link.send(this.#codec.encode({ kind: "pong" }));
+			if (message.kind === "ping") this.send({ kind: "pong" });
 			else if (message.kind === "pong") this.#ponged();
 			else {
 				const handling = this.#handler.message(message);

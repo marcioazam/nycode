@@ -30,7 +30,7 @@ export {
 	union,
 	unknown,
 	unsafe,
-} from "./builders.ts";
-export { deepEqual as equal } from "./checks.ts";
+} from "./builders/builders.ts";
+export { deepEqual as equal } from "./compile/checks.ts";
 export type { Check, CompileOptions, FormatCheck, JsonSchema, ParseResult, ValidationError } from "./types.ts";
 export { CoercingValidator, compile, Validator } from "./validator.ts";

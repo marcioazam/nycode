@@ -55,8 +55,8 @@ function assistantItem(message: AssistantMessage): ChatHistoryItem {
 				thinking = {
 					text: part.thinking,
 					signature: decoded.signature,
-					signatureType: decoded.signatureType,
-					redacted: part.redacted,
+					...(decoded.signatureType !== undefined ? { signatureType: decoded.signatureType } : {}),
+					...(part.redacted !== undefined ? { redacted: part.redacted } : {}),
 				};
 			}
 		}
@@ -64,9 +64,9 @@ function assistantItem(message: AssistantMessage): ChatHistoryItem {
 	return {
 		role: "assistant",
 		content: texts.join("\n"),
-		tool_calls: toolCalls.length > 0 ? toolCalls : undefined,
-		thinking,
-		gemini_thought_signature: geminiSignature,
+		...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+		...(thinking !== undefined ? { thinking } : {}),
+		...(geminiSignature !== undefined ? { gemini_thought_signature: geminiSignature } : {}),
 	};
 }
 
@@ -75,7 +75,12 @@ function toolResultItem(message: ToolResultMessage): ChatHistoryItem {
 		.filter((part) => part.type === "text")
 		.map((part) => part.text)
 		.join("\n");
-	return { role: "tool", content: text, tool_call_id: message.toolCallId, is_error: message.isError || undefined };
+	return {
+		role: "tool",
+		content: text,
+		tool_call_id: message.toolCallId,
+		...(message.isError ? { is_error: true } : {}),
+	};
 }
 
 /** Converts a transcript into what the Devin chat endpoint takes: one system prompt, history items and tool definitions. */
@@ -100,5 +105,5 @@ export function mapContextToChat(context: TranscriptContext): MappedChat {
 	const hasImages = messages.some(
 		(message) => typeof message.content !== "string" && message.content.some((part) => part.type === "image"),
 	);
-	return { systemPrompt: systemPrompt || undefined, messages, tools, hasImages };
+	return { ...(systemPrompt ? { systemPrompt } : {}), messages, tools, hasImages };
 }

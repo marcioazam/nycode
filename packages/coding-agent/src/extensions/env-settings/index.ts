@@ -40,7 +40,7 @@ import * as path from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir } from "../../config.ts";
 import type { ExtensionAPI, ExtensionContext } from "../../core/extensions/types.ts";
 import { readGlobalSettings } from "../../core/permissions/global-settings.ts";
-import { SETTINGS_DEFAULTS } from "../../core/settings-defaults.ts";
+import { SETTINGS_DEFAULTS } from "../../core/settings/settings-defaults.ts";
 import { approvalRecheck, isProjectApprovedSilently } from "../_shared/project/project-approval.ts";
 import { managedSettingsWatchPaths, readManagedSettings } from "../_shared/settings/managed-settings.ts";
 import {

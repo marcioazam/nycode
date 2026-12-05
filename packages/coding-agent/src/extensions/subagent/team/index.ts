@@ -80,7 +80,7 @@ function tick(nycode: Sink): void {
 export function stopTeamTimer(): void {
 	const s = slot();
 	if (s.timer) clearInterval(s.timer);
-	s.timer = undefined;
+	delete s.timer;
 }
 
 function startTeamTimer(nycode: Sink): void {
@@ -148,15 +148,16 @@ const Params = Type.Object({
 type Args = Static<typeof Params>;
 
 const reply = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
-const show = (r: Result<Record<string, unknown>>, ok: (r: Record<string, unknown>) => string): string =>
-	r.ok ? ok(r) : r.error;
+const show = <T extends object>(r: Result<T>, ok: (r: T & { ok: true }) => string): string => (r.ok ? ok(r) : r.error);
 
 /** Runs one tool call against the fleet dir; pure of Nycode so the tests drive it directly. */
 export function runTeamTool(dir: string, args: Args): string {
 	const self = selfOf(dir);
 	switch (args.action) {
 		case "send": {
-			const r = sendMessage(dir, self, { to: args.to ?? "", kind: args.kind as never, text: args.text ?? "" });
+			const kind = KINDS.find((k) => k === args.kind);
+			if (!kind) return `team: kind must be one of ${KINDS.join(", ")}`;
+			const r = sendMessage(dir, self, { to: args.to ?? "", kind, text: args.text ?? "" });
 			return r.ok ? `sent to ${r.delivered.map((t) => `${t.agent} (${t.id})`).join(", ")}` : r.error;
 		}
 		case "roster":
@@ -168,24 +169,24 @@ export function runTeamTool(dir: string, args: Args): string {
 		}
 		default: {
 			if (args.add)
+				return show(addTask(dir, self, args.add.title, args.add.files, args.add.blockedBy), (r) => `added ${r.id}`);
+			if (args.update) {
+				const update = args.update;
 				return show(
-					addTask(dir, self, args.add.title, args.add.files, args.add.blockedBy),
-					(r) => `added ${String(r.id)}`,
-				);
-			if (args.update)
-				return show(
-					updateTask(dir, self, args.update.id, args.update.expectedRevision, {
-						title: args.update.title,
-						blockedBy: args.update.blockedBy,
+					updateTask(dir, self, update.id, update.expectedRevision, {
+						...(update.title !== undefined ? { title: update.title } : {}),
+						...(update.blockedBy !== undefined ? { blockedBy: update.blockedBy } : {}),
 					}),
-					(r) => `${args.update?.id} updated to revision ${String(r.revision)}`,
+					(r) => `${update.id} updated to revision ${r.revision}`,
 				);
-			if (args.claim)
+			}
+			if (args.claim) {
+				const claim = args.claim;
 				return show(
-					claimTask(dir, self, args.claim.id),
-					(r) =>
-						`claimed ${args.claim?.id}; files reserved: ${JSON.stringify((r.task as { files: string[] }).files)}`,
+					claimTask(dir, self, claim.id),
+					(r) => `claimed ${claim.id}; files reserved: ${JSON.stringify(r.task.files)}`,
 				);
+			}
 			if (args.release) return show(releaseTask(dir, self, args.release.id), () => `${args.release?.id} released`);
 			if (args.done)
 				return show(doneTask(dir, self, args.done.id, args.done.note ?? ""), () => `${args.done?.id} done`);

@@ -1,4 +1,4 @@
-import type { ProviderEnv, ProviderHeaders } from "../types.ts";
+import type { ProviderEnv, ProviderHeaders } from "../types/request-options.ts";
 
 /**
  * Request auth for a single model request. If a value cannot be expressed as

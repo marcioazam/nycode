@@ -5,7 +5,7 @@ import json
 import re
 import statistics
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -65,7 +65,15 @@ class Trace:
 
 
 def _iso(s: str) -> float:
-    return datetime.fromisoformat(s).timestamp()
+    """Epoch seconds of an ISO 8601 timestamp; one without a zone is UTC, never the machine's local time."""
+    moment = datetime.fromisoformat(s)
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).timestamp()
+
+
+def _message(event: dict[str, Any]) -> dict[str, Any]:
+    """The event's `message` object; a missing or non-object value is an empty message, not a crash."""
+    m = event.get("message")
+    return m if isinstance(m, dict) else {}
 
 
 def _blocks(content: Any) -> list[dict[str, Any]]:
@@ -106,6 +114,9 @@ def _fill(turn: Turn, blocks: list[dict[str, Any]], by_id: dict[str, Call]) -> N
 def parse(text: str) -> Trace:
     tr = Trace()
     by_id: dict[str, Call] = {}
+    # Events delivered twice count once: a tool end by its call id, an assistant reply by (timestamp, duration).
+    ended_tools: set[str] = set()
+    replies: set[tuple[Any, Any]] = set()
     cc_turns: dict[str, Turn] = {}  # Claude Code repeats one message per content block
     for line in text.splitlines():
         if line.startswith(_NOISE):
@@ -118,14 +129,21 @@ def parse(text: str) -> Trace:
         if not isinstance(e, dict):
             continue
         tr.events += 1
-        kind, m = e.get("type"), e.get("message") or {}
+        kind, m = e.get("type"), _message(e)
         if kind == "session" and e.get("timestamp"):
             tr.session_ts = _iso(e["timestamp"])
         elif kind == "tool_execution_end" and e.get("durationMs") is not None:
-            tr.tool_s.append(e["durationMs"] / 1e3)
+            call_id = e.get("toolCallId")
+            if call_id is None or str(call_id) not in ended_tools:
+                if call_id is not None:
+                    ended_tools.add(str(call_id))
+                tr.tool_s.append(e["durationMs"] / 1e3)
         elif kind == "message_end" and m.get("role") == "assistant":
             ts, d = m.get("timestamp"), m.get("durationMs")
             if ts is not None and d is not None:
+                if (ts, d) in replies:
+                    continue  # no second turn, prompt-token entry or model interval
+                replies.add((ts, d))
                 tr.model_iv.append((int(ts) / 1e3, int(ts) / 1e3 + d / 1e3))
             if (n := _prompt_tokens(m.get("usage"))) is not None:
                 tr.prompt_tokens.append(n)
@@ -250,22 +268,26 @@ def union(iv: list[tuple[float, float]]) -> float:
     return tot + (cur[1] - cur[0] if cur else 0.0)
 
 
-def speed(tr: Trace, t0: float | None, total: float | None) -> dict[str, float]:
+def speed(tr: Trace, t0: float | None) -> dict[str, float]:
     """Boot (agent start to first model reply), model time and tool time of a pi run, seconds.
 
     Tool time is the sum of tool durations capped by the gaps between model replies, so parallel tools do not
-    double count (same method as the Terminal-Bench time split). {} when the transcript has no timestamps."""
+    double count (same method as the Terminal-Bench time split). Model replies are taken in time order, whatever
+    order the events arrived in. No `boot` key when neither `t0` nor a session event gives the start: an unknown
+    boot is left out, not counted as zero. {} when the transcript has no timestamps."""
     if not tr.model_iv:
         return {}
-    t0 = t0 if t0 is not None else tr.session_ts
-    ends = [b for _, b in tr.model_iv]
-    gaps = [max(0.0, s - e) for e, (s, _) in zip(ends, tr.model_iv[1:], strict=False)]
+    start = t0 if t0 is not None else tr.session_ts
+    replies = sorted(tr.model_iv)
+    ends = [b for _, b in replies]
+    gaps = [max(0.0, s - e) for e, (s, _) in zip(ends, replies[1:], strict=False)]
     out = {
-        "model_s": union(tr.model_iv),
+        "model_s": union(replies),
         "tool_s": min(sum(tr.tool_s), sum(gaps)) if gaps else sum(tr.tool_s),
     }
-    out["boot"] = max(tr.model_iv[0][0] - t0, 0.0) if t0 is not None else 0.0
-    return {"boot": out["boot"], "model_s": out["model_s"], "tool_s": out["tool_s"]}
+    if start is None:
+        return out
+    return {"boot": max(replies[0][0] - start, 0.0), **out}
 
 
 def cc_session_speed(path: Path, t0: float) -> dict[str, float]:
@@ -283,13 +305,13 @@ def cc_session_speed(path: Path, t0: float) -> dict[str, float]:
             continue
         if not isinstance(e, dict) or not e.get("timestamp"):
             continue
-        ts, m = _iso(e["timestamp"]), e.get("message") or {}
+        ts, m = _iso(e["timestamp"]), _message(e)
         if e.get("type") == "api-request":
             req.append(ts)
         elif e.get("type") == "assistant":
             ass[str(m.get("id"))] = ts
             started |= {
-                str(b["id"]): ts
+                str(b.get("id")): ts
                 for b in _blocks(m.get("content"))
                 if b.get("type") == "tool_use"
             }
@@ -302,11 +324,12 @@ def cc_session_speed(path: Path, t0: float) -> dict[str, float]:
             ]
     if not req or not ass:
         return {}
-    return {
-        "boot": max(req[0] - t0, 0.0),
-        "model_s": union(list(zip(req, ass.values(), strict=False))),
-        "tool_s": union(tools),
-    }
+    out = {"boot": max(req[0] - t0, 0.0), "tool_s": union(tools)}
+    # Requests and replies pair by position: one extra request (a retry, a model check) shifts every pair after
+    # it, so model time is left out unless the counts match.
+    if len(req) == len(ass):
+        out["model_s"] = union(list(zip(req, ass.values(), strict=True)))
+    return out
 
 
 # --- Todo-list behaviour -------------------------------------------------------------------------

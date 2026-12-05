@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A Theme · Together: build a shared todo app with Chord</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="terminal.html">&larr; A Terminal</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="user.html">A Second User &rarr;</a></nav>
+<section class="chapter" id="theme"><header class="opener"><div class="numeral">VI</div><h2>A Theme</h2><p class="lede">A theme is data in a registry; a plugin added while the app runs restyles the page and the terminal in place.</p></header>
+<p class="dropcap">Mara wants the evening look. A theme is data: colours by role, a few web extras, terminal overrides. The kit&#39;s <code>Themes</code>
+registry collects them; each user picks one dark and one light theme, the system preference chooses (decision &quot;Looks
+and themes&quot;). The Harbor theme is a plugin with its data in one file:</p>
+<!-- quote: later/harbor/theme.ts -->
+<pre><code><span class="tk-k">export</span> <span class="tk-k">const</span> harbor: <span class="tk-t">Theme</span> = {
+	id: <span class="tk-s">"harbor"</span>,
+	name: <span class="tk-s">"Harbor"</span>,
+	mode: <span class="tk-s">"dark"</span>,
+	colors: {
+		accent: <span class="tk-s">"#f2a65a"</span>,
+		bg: <span class="tk-s">"#12232e"</span>,
+		fg: <span class="tk-s">"#d8e2e8"</span>,
+		muted: <span class="tk-s">"#6b8796"</span>,
+		error: <span class="tk-s">"#e5676b"</span>,
+		warning: <span class="tk-s">"#e9c46a"</span>,
+		success: <span class="tk-s">"#7fb685"</span>,
+	},
+	web: { radius: <span class="tk-s">"6px"</span> },
+	tui: { muted: <span class="tk-s">"66"</span> },
+};</code></pre>
+<p>and two facets contributing it, one for pages and one for terminals (registries are per host, so each kind gets its
+own contribution):</p>
+<!-- quote: later/harbor/web.ts -->
+<pre><code><span class="tk-k">import</span> { defineFacet, <span class="tk-t">Themes</span> } <span class="tk-k">from</span> <span class="tk-s">"@todo/app/v1"</span>;
+<span class="tk-k">import</span> { harbor } <span class="tk-k">from</span> <span class="tk-s">"./theme.ts"</span>;
+
+<span class="tk-k">export</span> <span class="tk-k">default</span> <span class="tk-f">defineFacet</span>((_host, self) =&gt; self.<span class="tk-f">contribute</span>(<span class="tk-t">Themes</span>, harbor));</code></pre>
+<p>The plugin is not in the app&#39;s root at start. Step 6 copies it in while everything runs and applies the change:</p>
+<!-- quote: main.ts -->
+<pre><code><span class="tk-k">await</span> <span class="tk-f">cp</span>(<span class="tk-f">fileURLToPath</span>(<span class="tk-k">new</span> <span class="tk-f">URL</span>(<span class="tk-s">"./later/harbor/"</span>, <span class="tk-k">import</span>.meta.url)), <span class="tk-f">join</span>(root, <span class="tk-s">"harbor"</span>), { recursive: <span class="tk-k">true</span> });
+<span class="tk-k">await</span> <span class="tk-f">until</span>(() =&gt; app.plugins.state.value.set);
+<span class="tk-k">const</span> added = <span class="tk-k">await</span> app.<span class="tk-f">applyChanges</span>(context);
+console.<span class="tk-f">log</span>(<span class="tk-s">"6. harbor added, rolled out to:"</span>, added.steps.<span class="tk-f">map</span>(({ name }) =&gt; name).<span class="tk-f">join</span>(<span class="tk-s">", "</span>));
+<span class="tk-k">const</span> scripts = <span class="tk-k">await</span> app.host.<span class="tk-f">get</span>(<span class="tk-t">WebScripts</span>, {}, context);
+console.<span class="tk-f">log</span>(<span class="tk-s">"   the page's plugins:"</span>, scripts.set.value.plugins.<span class="tk-f">map</span>(({ name }) =&gt; name).<span class="tk-f">join</span>(<span class="tk-s">", "</span>));
+scripts.<span class="tk-f">release</span>();</code></pre>
+<!-- output: main -->
+<pre class="plain"><code>6. harbor added, rolled out to: server, list, web, tui
+   the page's plugins: @todo/french, @todo/harbor, @todo/lists</code></pre>
+<!-- output: tui -->
+<pre class="plain"><code>   the terminal redraws its title in Harbor's accent: "\u001b[38;2;242;166;90mGroceries"</code></pre>
+<p>A directory appearing in a plugin root marks the plugin set changed (<code>app.plugins.state.value.set</code>); nothing happens
+until <code>applyChanges</code>, which builds the new plugin and rolls it out: the server, the list workers, then the page and
+terminal surfaces. The page&#39;s host learned of the new script set through Chord, fetched Harbor&#39;s web script and loaded
+it in place; the terminal did the same with its terminal script and redrew in Harbor&#39;s accent. With the browser
+preferring dark:</p>
+<figure class="fig"><p><img src="../screens/harbor.png" alt="The page in the Harbor theme"></p>
+<figcaption><span class="fignum">Figure 2.</span> The same page after the Harbor plugin was added and applied: no reload, the CSS variables on <code>:root</code> changed.</figcaption></figure>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="terminal.html">&larr; A Terminal</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="user.html">A Second User &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

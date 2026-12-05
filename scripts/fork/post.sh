@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -e
 cd "$1"
-sed -i 's#@earendil-works#@nycode#g' apps/p2/src/source-resolver.ts apps/p2/test/p2/plugin-layout.test.ts apps/p2/test/p2/web-sources.test.ts packages/coding-agent/src/experimental/source-resolver.ts scripts/check-model-catalog-compat.mjs apps/p2-mac/scripts/package-app.sh packages/coding-agent/test/config.test.ts apps/p3/test/release/release.test.ts apps/p3/test/build-release.test.ts packages/chord/test/contracts/schema.test.ts packages/evals/docker/entrypoint.ts packages/coding-agent/src/core/package-manager.ts apps/p3/docs/slices/26-release/walkthrough/index.html
+sed -i 's#@earendil-works#@nycode#g' apps/p2/src/source-resolver.ts apps/p2/test/p2/plugin-layout.test.ts apps/p2/test/p2/web-sources.test.ts packages/coding-agent/src/experimental/source-resolver.ts scripts/model-catalog/check-model-catalog-compat.mjs apps/p2-mac/scripts/package-app.sh packages/coding-agent/test/config/config.test.ts apps/p3/test/release/release.test.ts apps/p3/test/build-release.test.ts packages/chord/test/contracts/schema/constructors.test.ts packages/evals/docker/entrypoint.ts packages/coding-agent/src/core/resources/package-manager.ts apps/p3/docs/slices/26-release/walkthrough/index.html
 # p4 keeps upstream's package name @earendil-works/p4; only the pi-images package directory needs restoring.
 sed -i 's#includes("nycode-images")#includes("pi-images")#' apps/p4/test/release/release.test.ts
-sed -i 's#(?:badlogic|earendil-works)\\/nycode-mono#(?:badlogic|earendil-works)\\/pi-mono#' packages/coding-agent/src/utils/changelog.ts scripts/release-notes.mjs
-sed -i 's#@earendil-works\\/nycode-server#@earendil-works\\/pi-server#' scripts/check-runtime-deps.test.mjs
+sed -i 's#(?:badlogic|earendil-works)\\/nycode-mono#(?:badlogic|earendil-works)\\/pi-mono#' packages/coding-agent/src/self-update/changelog.ts scripts/release/release-notes.mjs
+sed -i 's#@earendil-works\\/nycode-server#@earendil-works\\/pi-server#' scripts/dependencies/check-runtime-deps.test.mjs
 sed -i 's#earendil-works/nycode#marcioazam/nycode#' apps/p2-mac/scripts/release-secrets.sh scripts/preview-packages.test.mjs
-sed -i 's#"\[\#5167\](https://github.com/earendil-works/pi/pull/5167)"#"[\#5167](https://github.com/marcioazam/nycode/pull/5167)"#; s#"\[\#4163\](https://github.com/earendil-works/pi/issues/4163)"#"[\#4163](https://github.com/marcioazam/nycode/issues/4163)"#' packages/coding-agent/test/changelog.test.ts
+sed -i 's#"\[\#5167\](https://github.com/earendil-works/pi/pull/5167)"#"[\#5167](https://github.com/marcioazam/nycode/pull/5167)"#; s#"\[\#4163\](https://github.com/earendil-works/pi/issues/4163)"#"[\#4163](https://github.com/marcioazam/nycode/issues/4163)"#' packages/coding-agent/test/self-update/changelog.test.ts
 python3 - <<'P'
 p='.github/workflows/ci.yml'
 s=open(p).read()

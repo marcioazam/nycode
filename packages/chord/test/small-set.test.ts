@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { SmallSet } from "../src/small-set.ts";
-import { settledHeap } from "./support.ts";
+import { settledHeap } from "./support/observation.ts";
 
 /** What a case uses of a set: a `SmallSet`, or a `Set`. */
 type Members = Pick<SmallSet<number>, "add" | "delete" | "clear" | "size"> &

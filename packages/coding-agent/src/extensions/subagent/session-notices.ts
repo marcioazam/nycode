@@ -1,7 +1,7 @@
 // Session-lifecycle plumbing of the subagent extension: registers the child env source and the two custom messages
 // that tell the model about running subagents (fork-notice, subagents-checkpoint). Both are experimental, off by default.
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import { experimentalEnabled } from "../../core/settings-nycode.ts";
+import { experimentalEnabled } from "../../core/settings/settings-nycode.ts";
 import { activeRuns } from "./checkpoint/active-runs.ts";
 import { buildRunsCheckpoint } from "./checkpoint/runs-checkpoint.ts";
 import { configureChildEnv } from "./env/child-env.ts";

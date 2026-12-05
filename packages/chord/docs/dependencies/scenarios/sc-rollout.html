@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scenarios: Rollouts and Cycles · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="sc-providers.html">&larr; Scenarios: Providers, Versions, Registries</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../appendices/open-questions.html">Open Questions &rarr;</a></nav>
+<section class="chapter" id="sc-rollout"><header class="opener"><div class="numeral">XVII</div><h2>Scenarios: Rollouts and Cycles</h2><p class="lede">Delayed facets across hosts, rollout windows, chains over three hosts, and the probe at work.</p></header>
+<p class="dropcap">Sol&#39;s scenarios cover the windows in which hosts run different code: a server facet ahead of its worker facet and the
+reverse, tabs older or newer than the server, installs that are queued, staged or rejected, a type moved between host
+kinds; then chains across three hosts, diamonds and rings, the probe&#39;s own corner cases and a forged probe. Row 20 is a
+case round 3 found against the previous draft; the rule that fixes it is in chapter VIII. The pattern: a version that
+does not fit is a request waiting for a publication, never an error that ends it; an install answers only for its own
+host; and a cycle is found by the attempt whose edge closed it.</p>
+<p>The Rule column cites sections of the working document, reproduced in appendix C.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Scenario</th>
+<th>Under the model</th>
+<th>Today</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>The models plugin&#39;s server facet upgrades first. Browser and TUI model pickers still use its older Models contract, which the new provider accepts.</td>
+<td>Their references remain usable through the old-version adapters. If an owning native restarts, affected references show <code>loading</code> until its fresh binding is ready. A caller that later installs the new contract releases its old request and makes a new one.</td>
+<td><code>host/host.ts:#assertMatch</code> accepts only exact versions and fingerprints. Accepted-version serving across reload is not built in next; p2 uses its older cluster reload runtime.</td>
+<td>§1, §5</td>
+</tr>
+<tr>
+<td>2</td>
+<td>A worker&#39;s new search facet makes SearchIndexer depend on SearchFeed v2. The server still serves v1; its search facet installs later.</td>
+<td>SearchFeed&#39;s request is <code>failed { waiting }</code> for the version mismatch. SearchIndexer is also <code>failed { waiting }</code>, without a dependency retry timer. The server&#39;s later publication rechecks the request; SearchFeed becomes <code>live</code> and wakes the indexer.</td>
+<td>A remote mismatch is refused as broken; its dependent fails transient and retries with backoff. See <code>host/object/attempt.ts</code> and <code>remote/provider/hold.ts</code>; p2&#39;s real indexer declares this server dependency in <code>plugins/search/worker.ts</code>.</td>
+<td>§2–5</td>
+</tr>
+<tr>
+<td>3</td>
+<td>A new web workspace facet arrives before the selected worker&#39;s matching Workspace contract. The user opens the workspace panel during this window.</td>
+<td>The panel&#39;s held Workspace reference becomes <code>failed { waiting }</code>; an awaited getter rejects under the recommended getter rule. The old worker object and compatible readers are unaffected. Installing the worker facet wakes the held request and supplies a fresh binding.</td>
+<td>Exact-match refusal reaches the client; a dependent object can enter R18 backoff. Next has no install-aware wake protocol yet; p2&#39;s workspace UI and worker facets live in <code>plugins/workspace/</code>.</td>
+<td>§2, §5, §8</td>
+</tr>
+<tr>
+<td>4</td>
+<td>A tab sleeps while the worker upgrades Workspace and accepts its old version. The tab reconnects without updating its code.</td>
+<td>The retained request shows <code>loading</code> while its path is down. Re-holding asks for the tab&#39;s original version, and <code>bound</code> supplies the mapped snapshot, returning it to <code>live</code>. No old method index is interpreted as a new one.</td>
+<td>Path re-holding already exists in <code>remote/path.ts</code>, but unequal versions still fail in <code>host/host.ts</code>. Reload-time adapters are slice 7 work.</td>
+<td>§1, §5</td>
+</tr>
+<tr>
+<td>5</td>
+<td>The server publishes a new Models contract without accepting the old TUI version. The TUI launcher downloads its replacement bundle later.</td>
+<td>The old TUI request stays held but shows <code>failed { waiting }</code>. The old runtime releases it when the launcher swaps workers. The replacement runtime makes a new-version request and can become <code>live</code>; the old request is not silently relabeled.</td>
+<td>p2 polls for TUI bundles and swaps sandbox workers in <code>hosts/tui-client.ts</code>. Next does not yet implement reload-time version recovery.</td>
+<td>§1, §5, §8</td>
+</tr>
+<tr>
+<td>6</td>
+<td>The server and tabs already use revision R5 when a route starts a worker from an older plugin set. The worker connects before loading its current facets.</td>
+<td>Business requests stay <code>loading</code> until publication or show <code>failed { waiting }</code> against published incompatible code. The loader installs the desired code set without awaiting activation. Publication then rechecks waiting requests and the actual objects activate; a route must not wait for the worker&#39;s activation barrier before admitting its link.</td>
+<td>p2 sends selected worker facets through WorkerInit and uses a separate control-ready sequence. Next has the publication/activation admission deadlock described in <code>host/host.ts:load</code> and <code>remote/provider/hold.ts:start</code>.</td>
+<td>§1, §5–6</td>
+</tr>
+<tr>
+<td>7</td>
+<td>A tab installs new workspace code while the worker&#39;s matching install is queued but has not started.</td>
+<td>The old worker answers <code>failed { waiting }</code>, not <code>loading</code> merely because another host knows an upgrade is planned. A held reference survives; a getter rejects. The worker&#39;s own install and its completion re-evaluate the request, so it can later become <code>live</code>.</td>
+<td>Next has no revision/install status handling; it returns an exact-match failure. The model deliberately accepts this rollout-window blip instead of adding revision fields to mismatch messages.</td>
+<td>§2, §5, §8</td>
+</tr>
+<tr>
+<td>8</td>
+<td>The worker&#39;s search facet stages a new contract, so an incompatible request is held as installing. Staging fails and the old search code remains published.</td>
+<td>The request was <code>loading</code> during the install. Rejection is an install-end event even without publication, so the request is checked against the old provider and becomes <code>failed { waiting }</code> for the remaining mismatch. Its getter rejects rather than waiting forever for a commit that will not occur.</td>
+<td>Next has no installer. p2&#39;s <code>hosts/server.ts:performReload</code> retains published code and bundles when preparation fails, through a different reload protocol.</td>
+<td>§4–5, §8</td>
+</tr>
+<tr>
+<td>9</td>
+<td>A worker&#39;s own envs facet install is rejected while it needs a capability from the new code set. A provider elsewhere becoming ready cannot repair that rejected local install.</td>
+<td>Requests blocked by the worker&#39;s own rejected install fail promptly with its reason. Published old code is not replaced by half-installed new code. A later successful local install or explicit retry is needed; waiting for a remote activation is not an install strategy.</td>
+<td>Next has no own-install state. Design §21 specifies the prompt own-rejection rule; p2 reports reload refusal while retaining its previous selection.</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>10</td>
+<td>The worker ports tool facet is added before the server ports facet. The tool is registered successfully, but the first invocation looks up server Ports with <code>ctx.get</code>.</td>
+<td>The tool owner remains <code>live</code>: this is a call-time lookup, not a declared factory dependency. The missing Ports request is <code>failed { waiting }</code>, so the invocation reports unavailable and its call-scoped request ends. After the server facet publishes, a later invocation can acquire a live Ports object.</td>
+<td>This is how <code>plugins/ports/worker.ts</code> declares the tool: its callback does <code>ctx.get(Ports)</code>. Next&#39;s remote lookup currently receives a broken refusal; no provider-publication recovery is built.</td>
+<td>§1–3, §5, §8</td>
+</tr>
+<tr>
+<td>11</td>
+<td>The server removes Ports first, while old worker tool code and an old browser Ports sheet remain loaded. The worker and browser facets update afterward.</td>
+<td>The browser&#39;s held request becomes <code>failed { waiting }</code> without ending permanently. Ordinary live worker owners stay <code>live</code>; their next Ports lookup fails while the provider is absent. Updating those consumers removes obsolete surfaces, or a later provider publication can restore a still-held request.</td>
+<td>p2 normally refuses removal when outside-batch consumers still hold a removed type (<code>hosts/server.ts:refuseHeldRemoval</code>). Next&#39;s target design originally ended removed-type references; the retained-request behavior is new.</td>
+<td>§3.10, §5</td>
+</tr>
+<tr>
+<td>12</td>
+<td>Notes(session=7) moves from a server facet to a worker facet. An old tab still computes the server address; a new tab computes worker 7.</td>
+<td>The old request stays at the old address and shows <code>failed { waiting }</code>; publishing Notes on the worker cannot wake it there. The new tab routes to worker 7 and can become <code>live</code>. Updating the old consumer computes a new address and creates a new request; the model adds no redirect.</td>
+<td>Placement is already computed by the caller and checked by the provider in <code>host/placement.ts</code>. Next has no relocation reload implementation.</td>
+<td>§1, §5</td>
+</tr>
+<tr>
+<td>13</td>
+<td>Worker 1 still serves Notes v1 for its own session. Its new code requests Notes v2 placed on worker 2, which already serves v2.</td>
+<td>Resolution chooses worker 2 before checking its version. The request can become <code>live</code> without waiting for worker 1&#39;s unrelated registration to upgrade. Worker 2&#39;s <code>bound</code> wakes any dependent waiting on that request.</td>
+<td><code>host/host.ts:#assertRoute</code> checks a same-name local registration before <code>Placement.reference</code>, so worker 1&#39;s v1 can wrongly reject this v2 request.</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>14</td>
+<td>The models plugin&#39;s server facet updates now, but the worker facet updates hours later. Each host has its own native model registry and compatible local contributors.</td>
+<td>Each host composes its own table and its local consumers can stay <code>live</code>. A worker does not wait for the server&#39;s registry revision: native registries are host-local. Only an actual remote object contract used between those facets creates a cross-host version wait.</td>
+<td>p2 also has independent server ModelConfig and WorkerModels resources (<code>plugins/models/server.ts</code>, <code>worker.ts</code>). Next&#39;s registry adapters already handle local reader/contributor versions; atomic registry replacement is not built.</td>
+<td>§5, §9</td>
+</tr>
+<tr>
+<td>15</td>
+<td>A tab Panel depends on a worker SessionView, which depends on a server Catalog view. Catalog&#39;s new facet arrives last.</td>
+<td>Catalog&#39;s missing request is <code>failed { waiting }</code>; SessionView and Panel show waiting with the nearest blocker and root cause. The server publication binds Catalog and makes it <code>live</code>. Its state change wakes SessionView; that provider&#39;s <code>bound</code> then wakes Panel, with no dependent backoff loops.</td>
+<td>R18 retains dependency references but fails dependents transient and uses identity backoff. <code>host/object/object.ts:dependencyLive</code> already skips that backoff on a live event; registration-based recovery is missing.</td>
+<td>§1–4</td>
+</tr>
+<tr>
+<td>16</td>
+<td>A server Summary waits for views on two workers. Both views reach a shared local CatalogStore on the server, whose own required provider is absent: a diamond, not a cycle.</td>
+<td>CatalogStore is <code>failed { waiting }</code>, and waiting propagates through the views to Summary. Probes reach the common store, but its unavailable request has no target attempt and no edge back to Summary. It must not report <code>invalid/cycle</code>; adding the missing provider later wakes the chain.</td>
+<td>Current local waiting-edge traversal and trusted activation chains distinguish cycles from shared dependencies. Dependency failures still use R18&#39;s transient/backoff path (<code>host/object/object.ts</code>, <code>host/object/attempt.ts</code>).</td>
+<td>§3–4, §7</td>
+</tr>
+<tr>
+<td>17</td>
+<td>Thirty-three object attempts on trusted server/worker links form a ring and start together. Each reference resolves to the next attempt in that ring.</td>
+<td>All participants stay pre-activation, showing <code>loading</code> or waiting according to their blockers. With answer (A), the attempts waiting across links time out after <code>readyTimeout</code>, retry with backoff, and the activation chains of the later attempts find the ring. With answer (B): the attempt whose edge closed the ring last starts a search; it returns, a check along its recorded path returns, and the initiator fails <code>broken invalid/cycle</code>; propagation breaks the others and the dependents off the ring. The probe carries its trail of 33 hops; no cap cuts it.</td>
+<td>Concurrent cross-host cycles can escape fixed activation chains and rely on readyTimeout/backoff. <code>host/object/object.ts:assertNoCycle</code> and design §6 document that limitation; next has no probe.</td>
+<td>§3.1, §7</td>
+</tr>
+<tr>
+<td>18</td>
+<td>A ring is being confirmed when one worker reloads its facet and removes its outgoing dependency, repairing the ring. Some probe returns are already in flight.</td>
+<td>With answer (B): New attempts have new ids, and obsolete target ids are discarded. If the check passed before the repair, the ring is reported (it existed when the check began); if the repair came first, the check dies at the replaced attempt and nothing is reported. Unchanged attempts can therefore become <code>broken invalid/cycle</code> and need <code>ref.retry()</code> or their own plugin reload; provider readiness alone does not retry broken objects.</td>
+<td>Next has no probe or reload implementation. Broken cycle failures already require retry, and <code>host/object/object.ts:retry</code> starts another attempt.</td>
+<td>§3.6–9, §7</td>
+</tr>
+<tr>
+<td>19</td>
+<td>A malicious tab learns a worker attempt id and sends a forged probe naming that same attempt as its initiator through the server relay.</td>
+<td>With answer (B): The server drops the probe because it arrives on a child link, before any forwarding. The worker object and legitimate references keep their states. A child link never carries cycle evidence.</td>
+<td>There is no probe message today. <code>remote/provider/provider.ts</code> already strips activation chains from untrusted holds rather than trusting a child to declare ancestry.</td>
+<td>§7.2</td>
+</tr>
+<tr>
+<td>20</td>
+<td>A→B→C wait while C&#39;s return path to A is disconnected. Sixty-five unrelated initiating rounds pass through C before reconnect makes C→A a known edge.</td>
+<td>With answer (B): Found in round 3 against draft 3 (C could have evicted every round from the ring). Under the model the re-hold gives C a new edge token, so C starts its own search; it crosses A and B and returns to C, the check along its path confirms, and C fails <code>broken invalid/cycle</code>. Foreign rounds and evictions play no part.</td>
+<td>Current re-hold carries an activation chain (<code>remote/consumer/remote-object.ts:attach</code>), which can detect a small newly reachable ring; otherwise the dependency deadline remains its fallback. No probe-round cache exists today.</td>
+<td>§7.2–3</td>
+</tr>
+</tbody></table>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="sc-providers.html">&larr; Scenarios: Providers, Versions, Registries</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../appendices/open-questions.html">Open Questions &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

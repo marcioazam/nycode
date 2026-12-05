@@ -4,6 +4,7 @@
  * flipped to background when the user detaches it.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { sharedSlot } from "../../_shared/seams/shared-slot.ts";
 
 export interface ForegroundCall {
 	readonly isDetached: boolean;
@@ -11,36 +12,66 @@ export interface ForegroundCall {
 	trackers: Set<{ markBackground(): void }>;
 }
 
-interface CallInternal extends ForegroundCall {
+export type DetachRaceResult<T> = { kind: "done"; done: T } | { kind: "detached"; detached: Promise<T> };
+
+interface CallInternal {
+	call: ForegroundCall;
 	isDetached: boolean;
+	trackers: Set<{ markBackground(): void }>;
 	resolveDetached: () => void;
 }
 
 // One slot on globalThis: the fleet source is memoised by the first module instance, so after
 // /reload a second instance of this file must see the same calls (Ctrl+B).
-const SLOT = Symbol.for("nycode.fleet.detach");
 interface DetachState {
 	als: AsyncLocalStorage<ForegroundCall>;
 	inFlight: Set<CallInternal>;
+	internals: WeakMap<ForegroundCall, CallInternal>;
 }
+const detachSlot = sharedSlot<DetachState>("fleet.detach");
 function state(): DetachState {
-	const holder = globalThis as Record<symbol, DetachState | undefined>;
-	const state = holder[SLOT] ?? { als: new AsyncLocalStorage<ForegroundCall>(), inFlight: new Set() };
-	holder[SLOT] = state;
-	return state;
+	const existing = detachSlot.get();
+	if (existing) return existing;
+	const created: DetachState = {
+		als: new AsyncLocalStorage<ForegroundCall>(),
+		inFlight: new Set(),
+		internals: new WeakMap(),
+	};
+	detachSlot.set(created);
+	return created;
 }
 
 export function runDetachable<T>(work: (call: ForegroundCall) => Promise<T>): {
 	call: ForegroundCall;
 	result: Promise<T>;
 } {
+	let isDetached = false;
 	let resolveDetached: () => void = () => {};
 	const detached = new Promise<void>((resolve) => {
 		resolveDetached = resolve;
 	});
-	const call: CallInternal = { isDetached: false, detached, trackers: new Set(), resolveDetached };
-	const { als, inFlight } = state();
-	inFlight.add(call);
+	const trackers = new Set<{ markBackground(): void }>();
+	const call: ForegroundCall = {
+		get isDetached() {
+			return isDetached;
+		},
+		detached,
+		trackers,
+	};
+	const internal: CallInternal = {
+		call,
+		get isDetached() {
+			return isDetached;
+		},
+		set isDetached(value: boolean) {
+			isDetached = value;
+		},
+		trackers,
+		resolveDetached,
+	};
+	const { als, inFlight, internals } = state();
+	internals.set(call, internal);
+	inFlight.add(internal);
 	return { call, result: als.run(call, () => work(call)) };
 }
 
@@ -49,7 +80,9 @@ export function currentForegroundCall(): ForegroundCall | undefined {
 }
 
 export function finishForeground(call: ForegroundCall): void {
-	state().inFlight.delete(call as CallInternal);
+	const { inFlight, internals } = state();
+	const internal = internals.get(call);
+	if (internal) inFlight.delete(internal);
 }
 
 /** Finite per-process cap on automatically detached batches; shared with background singles
@@ -59,12 +92,13 @@ export const MAX_AUTO_DETACHED_BATCHES = 8;
 interface AutoSlots {
 	held: number;
 }
+const autoSlots = sharedSlot<AutoSlots>("fleet.auto-batch-slots");
 function slots(): AutoSlots {
-	const holder = globalThis as Record<symbol, AutoSlots | undefined>;
-	const key = Symbol.for("nycode.fleet.auto-batch-slots");
-	const state = holder[key] ?? { held: 0 };
-	holder[key] = state;
-	return state;
+	const existing = autoSlots.get();
+	if (existing) return existing;
+	const created: AutoSlots = { held: 0 };
+	autoSlots.set(created);
+	return created;
 }
 
 export function activeAutoBatchSlots(): number {
@@ -91,18 +125,19 @@ export function hasForeground(): boolean {
 
 /** Moves one call to the background (the shared step of Ctrl+B and the automatic detach); false when it already was. */
 export function detachCall(call: ForegroundCall): boolean {
-	const internal = call as CallInternal;
-	if (internal.isDetached) return false;
+	const { inFlight, internals } = state();
+	const internal = internals.get(call);
+	if (!internal || internal.isDetached) return false;
 	internal.isDetached = true;
 	for (const tracker of internal.trackers) tracker.markBackground();
 	internal.resolveDetached();
-	state().inFlight.delete(internal);
+	inFlight.delete(internal);
 	return true;
 }
 
 export function detachAll(): number {
 	let moved = 0;
-	for (const call of [...state().inFlight]) if (detachCall(call)) moved++;
+	for (const internal of [...state().inFlight]) if (detachCall(internal.call)) moved++;
 	return moved;
 }
 
@@ -115,7 +150,7 @@ export async function raceDetach<T>(
 	outer: AbortSignal | undefined,
 	work: (signal: AbortSignal, call: ForegroundCall) => Promise<T>,
 	autoDetach = false,
-): Promise<{ done: T } | { detached: Promise<T> }> {
+): Promise<DetachRaceResult<T>> {
 	const ctl = new AbortController();
 	if (outer?.aborted) ctl.abort();
 	const { call, result } = runDetachable((c) => work(ctl.signal, c));
@@ -130,10 +165,15 @@ export async function raceDetach<T>(
 		// Only this call moves (never its siblings); a turn already aborted stays aborted.
 		if (autoDetach) detachCall(call);
 	}
-	const winner = result.then((done) => ({ done }));
+	const winner: Promise<DetachRaceResult<T>> = result.then((done) => ({ kind: "done", done }));
 	winner.catch(() => {});
 	try {
-		return (await Promise.race([winner, call.detached.then(() => undefined)])) ?? { detached: result };
+		return (
+			(await Promise.race([winner, call.detached.then(() => undefined)])) ?? {
+				kind: "detached",
+				detached: result,
+			}
+		);
 	} finally {
 		finishForeground(call);
 		outer?.removeEventListener("abort", onAbort);

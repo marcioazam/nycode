@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { BOUND_LIMIT, type SqliteDatabase } from "../../src/sqlite/index.ts";
 import { openNodeSqliteDatabase } from "../../src/sqlite/node.ts";
-import { COUNTS_COMPILES, compileCounting } from "./helpers.ts";
+import { COUNTS_COMPILES, compileCounting } from "./fake-durable-object-storage.ts";
 
 const SELECT_BARE = "SELECT n FROM numbers WHERE n >= ? ORDER BY n LIMIT ?";
 const SELECT_BOUND = `SELECT n FROM numbers WHERE n >= ? ORDER BY n ${BOUND_LIMIT}`;

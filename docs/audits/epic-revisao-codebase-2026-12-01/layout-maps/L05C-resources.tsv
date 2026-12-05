@@ -1,0 +1,26 @@
+# L05C batch resources: tests of src/core (see 05c-coding-agent-test-layout-core.md)
+packages/coding-agent/test/source-info.test.ts	packages/coding-agent/test/core/resources/source-info.test.ts
+packages/coding-agent/test/package-manager.test.ts	packages/coding-agent/test/core/resources/package-manager/package-manager.test.ts
+packages/coding-agent/test/package-manager-ssh.test.ts	packages/coding-agent/test/core/resources/package-manager/git-source-parsing.test.ts
+packages/coding-agent/test/package-manager-symlink-cycle.test.ts	packages/coding-agent/test/core/resources/package-manager/symlink-cycle.test.ts
+packages/coding-agent/test/git-update.test.ts	packages/coding-agent/test/core/resources/package-manager/git-update.test.ts
+packages/coding-agent/test/harness/package-manager/staging-and-url-guard.test.ts	packages/coding-agent/test/core/resources/package-manager/staging-and-url-guard.test.ts
+packages/coding-agent/test/resource-loader.test.ts	packages/coding-agent/test/core/resources/resource-loader/resource-loader.test.ts
+packages/coding-agent/test/resource-loader-malformed-manifest.test.ts	packages/coding-agent/test/core/resources/resource-loader/malformed-manifest.test.ts
+packages/coding-agent/test/resource-loader-theme.test.ts	packages/coding-agent/test/core/resources/resource-loader/theme-color-mode.test.ts
+packages/coding-agent/test/context-dedupe-and-deadline.test.ts	packages/coding-agent/test/core/resources/resource-loader/context-dedupe-and-deadline.test.ts
+packages/coding-agent/test/harness/core/resources/builtin-resources.test.ts	packages/coding-agent/test/core/resources/builtin-resources/builtin-resources.test.ts
+packages/coding-agent/test/harness/core/resources/builtin-scopes.test.ts	packages/coding-agent/test/core/resources/builtin-resources/builtin-scopes.test.ts
+packages/coding-agent/test/harness/core/resources/fixture.ts	packages/coding-agent/test/core/resources/builtin-resources/package-root-fixture.ts
+packages/coding-agent/test/harness/commands/ralph-loop.test.ts	packages/coding-agent/test/core/resources/builtin-resources/ralph-loop-command.test.ts
+packages/coding-agent/test/harness/core/resources/references/embedded-references.test.ts	packages/coding-agent/test/core/resources/builtin-resources/embedded-resources/embedded-references.test.ts
+packages/coding-agent/test/harness/core/resource-bin/script-paths.test.ts	packages/coding-agent/test/core/resources/builtin-resources/embedded-resources/script-paths.test.ts
+packages/coding-agent/test/harness/core/resource-bin/usage-drift.test.ts	packages/coding-agent/test/core/resources/builtin-resources/embedded-resources/usage-drift.test.ts
+packages/coding-agent/test/harness/core/resources/binary-resources.test.ts	packages/coding-agent/test/core/resources/builtin-resources/embedded-resources/binary-resources.test.ts
+packages/coding-agent/test/harness/core/resources/package-files.test.ts	packages/coding-agent/test/core/resources/builtin-resources/embedded-resources/package-files.test.ts
+packages/coding-agent/test/skills.test.ts	packages/coding-agent/test/core/prompts/skills.test.ts
+packages/coding-agent/test/skills-scan-hardening.test.ts	packages/coding-agent/test/core/prompts/skills-scan-hardening.test.ts
+packages/coding-agent/test/system-prompt.test.ts	packages/coding-agent/test/core/prompts/system-prompt.test.ts
+packages/coding-agent/test/system-prompt-updates.test.ts	packages/coding-agent/test/core/prompts/system-prompt-updates.test.ts
+packages/coding-agent/test/context-budget.test.ts	packages/coding-agent/test/core/prompts/context-budget.test.ts
+packages/coding-agent/test/harness/core/resources/builtin-instructions.test.ts	packages/coding-agent/test/core/prompts/builtin-instructions.test.ts

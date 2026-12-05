@@ -3,7 +3,7 @@
 // frame and a control message at once, then lives until killed.
 
 import { spawn } from "node:child_process";
-import { envelope } from "../../../../src/node/workers/control.ts";
+import { envelope } from "../../../../src/node/workers/coordination/control.ts";
 
 const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], {
 	stdio: ["ignore", "ignore", "ignore", 3],

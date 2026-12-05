@@ -12,7 +12,7 @@ import { type Context, withAbortSignal, withoutAbortSignal } from "../../context
 import type { Principal } from "../../data/index.ts";
 import type { Ctx, Host } from "../../host/index.ts";
 import { type PartLimits, type WebSocketLike, webSocketLink } from "../../link/index.ts";
-import type { HttpRequest } from "./request.ts";
+import type { HttpRequest } from "./request/request.ts";
 import type { HttpRelay, HttpSocket, Router, SocketMatch } from "./router.ts";
 
 /** What admitted an upgrade: the allowed host or the relay it came through (local: neither), and its principal. */

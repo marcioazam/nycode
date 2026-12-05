@@ -2,6 +2,7 @@
 // other control strings, unknown modes and charset changes are dropped; an unterminated sequence ends with its frame;
 // a frame over 64 KiB is refused.
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { filterOutput, MAX_FRAME } from "../../../src/node/tui/filter.ts";
 
@@ -34,5 +35,38 @@ describe("what is dropped", () => {
 
 	it("refuses a frame over 64 KiB", () => {
 		expect(() => filterOutput("x".repeat(MAX_FRAME + 1))).toThrow("64 KiB");
+	});
+});
+
+describe("properties", () => {
+	it("never emits a control character, a bare ESC or a non-CSI sequence, whatever the input (fast-check)", () => {
+		fc.assert(
+			fc.property(fc.string({ maxLength: 200 }), (input) => {
+				let out: string;
+				try {
+					out = filterOutput(input);
+				} catch {
+					return;
+				}
+				expect(filterOutput(out)).toBe(out);
+				for (let index = 0; index < out.length; index++) {
+					const code = out.charCodeAt(index);
+					if (code === 27) {
+						// Every ESC introduces a CSI sequence consumed to its final byte.
+						expect(out[index + 1]).toBe("[");
+						let at = index + 2;
+						while (at < out.length && out.charCodeAt(at) >= 0x20 && out.charCodeAt(at) <= 0x3f) at++;
+						expect(at).toBeLessThan(out.length);
+						expect(out.charCodeAt(at)).toBeGreaterThanOrEqual(0x40);
+						expect(out.charCodeAt(at)).toBeLessThanOrEqual(0x7e);
+						index = at;
+						continue;
+					}
+					if (code < 0x20) expect([9, 10, 13]).toContain(code);
+					expect(code).not.toBe(0x7f);
+					expect(code < 0x80 || code > 0x9f).toBe(true);
+				}
+			}),
+		);
 	});
 });

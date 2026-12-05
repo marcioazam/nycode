@@ -6,6 +6,7 @@
  */
 
 import type { LookupFunction } from "node:net";
+import { isOfflineModeEnabled } from "../../management-http/offline-mode.ts";
 import { parseNumericEnv } from "../_shared/util/values.ts";
 import { removeTags } from "../_shared/web/html-markdown.ts";
 import { httpFetch, type TransportOptions } from "../_shared/web/web-transport.ts";
@@ -144,7 +145,7 @@ export function resolveSearchProvider(
 	settings?: WebSearchSettings,
 	env: Readonly<Record<string, string | undefined>> = process.env,
 ): ResolvedSearchProvider | undefined {
-	if (env.NYCODE_OFFLINE === "1") return undefined;
+	if (isOfflineModeEnabled(env)) return undefined;
 
 	const envKey = (defaultVar: string): string | undefined => {
 		const name = settings?.apiKeyEnv?.trim() || defaultVar;

@@ -8,8 +8,8 @@ export {
 	invalid,
 	PROTOCOL_VERSION,
 	stackless,
-} from "./errors.ts";
-export { openFailure, sameCause, waitingFor } from "./failure.ts";
+} from "./errors/chord-error.ts";
+export { openFailure, sameCause, waitingFor } from "./errors/failure.ts";
 export { checkAddress, checkParams, identityKey } from "./params.ts";
 export { sameJson } from "./plain-json.ts";
 export { canonicalJson, canonicalJsonOnly, principalJson, principalKey, samePrincipal } from "./principal.ts";

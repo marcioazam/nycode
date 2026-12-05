@@ -4,5 +4,5 @@ export {
 	CURRENT_SQLITE_SCHEMA_VERSION,
 	SQLITE_MIGRATIONS,
 	type SqliteMigration,
-} from "./migrations.ts";
+} from "./schema/migrations.ts";
 export { SqliteStorage, type SqliteStorageOptions } from "./storage.ts";

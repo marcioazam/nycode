@@ -7,6 +7,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { CONFIG_DIR_NAME, ENV_AGENT_DIR, getAgentDir } from "../../../config.ts";
+import { sanitizeInline } from "../../../core/tools/renderers/format.ts";
+import { errorMessage, isRecord } from "../../_shared/util/values.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -20,7 +22,12 @@ export interface RoutingPolicy {
 }
 
 const MAX_STRING = 120;
+const MAX_POLICY_BYTES = 256 * 1024;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function errnoCode(error: unknown): string | undefined {
+	return isRecord(error) && typeof error.code === "string" ? error.code : undefined;
+}
 export const isEffort = (value: unknown): value is Effort =>
 	typeof value === "string" && (EFFORTS as readonly string[]).includes(value);
 export const effortRank = (effort: string): number => (EFFORTS as readonly string[]).indexOf(effort);
@@ -38,10 +45,10 @@ export function policyFile(env: Env = process.env, trustedCwd?: string): string 
 
 /** The policy in `raw`, or the reason it is invalid. Efforts come back de-duplicated in ladder order. */
 export function parsePolicy(raw: unknown): RoutingPolicy | string {
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return "not a JSON object";
-	const { version, models } = raw as { version?: unknown; models?: unknown };
+	if (!isRecord(raw)) return "not a JSON object";
+	const { version, models } = raw;
 	if (version !== 1) return "version must be 1";
-	if (typeof models !== "object" || models === null || Array.isArray(models)) return "models must be an object";
+	if (!isRecord(models)) return "models must be an object";
 	const out: Record<string, Effort[]> = {};
 	for (const [key, efforts] of Object.entries(models)) {
 		if (FORBIDDEN_KEYS.has(key)) return `model key ${key} is reserved`;
@@ -56,20 +63,50 @@ export function parsePolicy(raw: unknown): RoutingPolicy | string {
 
 const warned = new Set<string>();
 const warnOnce = (message: string): void => {
-	if (warned.has(message)) return;
-	warned.add(message);
-	console.error(message);
+	const safe = sanitizeInline(message);
+	if (warned.has(safe)) return;
+	warned.add(safe);
+	console.error(safe);
 };
 
 /** Missing file = no policy. Unreadable or invalid = one warning, no policy. */
 export function loadPolicy(file: string = policyFile()): RoutingPolicy | undefined {
 	let text: string;
+	let fd: number | undefined;
 	try {
-		text = fs.readFileSync(file, "utf-8");
+		const stat = fs.statSync(file);
+		if (!stat.isFile()) {
+			warnOnce(`nycode-subagent: routing policy ${file} unreadable, routing off: not a regular file`);
+			return undefined;
+		}
+		if (stat.size > MAX_POLICY_BYTES) {
+			warnOnce(`nycode-subagent: routing policy ${file} unreadable, routing off: exceeds ${MAX_POLICY_BYTES} bytes`);
+			return undefined;
+		}
+		fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+		const fdStat = fs.fstatSync(fd);
+		if (!fdStat.isFile() || fdStat.size > MAX_POLICY_BYTES) {
+			warnOnce(`nycode-subagent: routing policy ${file} unreadable, routing off: unsupported file`);
+			return undefined;
+		}
+		const buf = Buffer.allocUnsafe(MAX_POLICY_BYTES + 1);
+		let total = 0;
+		while (total <= MAX_POLICY_BYTES) {
+			const n = fs.readSync(fd, buf, total, buf.length - total, null);
+			if (n === 0) break;
+			total += n;
+		}
+		if (total > MAX_POLICY_BYTES) {
+			warnOnce(`nycode-subagent: routing policy ${file} unreadable, routing off: exceeds ${MAX_POLICY_BYTES} bytes`);
+			return undefined;
+		}
+		text = buf.subarray(0, total).toString("utf-8");
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-			warnOnce(`nycode-subagent: routing policy ${file} unreadable, routing off: ${(error as Error).message}`);
+		if (errnoCode(error) !== "ENOENT")
+			warnOnce(`nycode-subagent: routing policy ${file} unreadable, routing off: ${errorMessage(error)}`);
 		return undefined;
+	} finally {
+		if (fd !== undefined) fs.closeSync(fd);
 	}
 	let raw: unknown;
 	try {
@@ -105,7 +142,7 @@ export function removePolicy(file: string = policyFile()): boolean {
 		fs.unlinkSync(file);
 		return true;
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+		if (errnoCode(error) === "ENOENT") return false;
 		throw error;
 	}
 }

@@ -1,4 +1,4 @@
-// Copied from coding-agent interactive/components/diff.ts; the theme is a parameter (section 5.4).
+// Copied from coding-agent interactive/components/tool-output/diff.ts; the theme is a parameter (section 5.4).
 import * as Diff from "diff";
 import type { Theme } from "../theme/theme.ts";
 

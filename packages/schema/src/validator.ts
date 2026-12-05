@@ -1,8 +1,8 @@
 // compile(): a schema to a Validator, whose `check` is the fast boolean path and whose `errors` explains failures.
 
-import type { Static } from "./builders.ts";
+import type { Static } from "./builders/builders.ts";
 import { Coercer } from "./coerce.ts";
-import { Compiler, RESTART } from "./compiler.ts";
+import { Compiler, RESTART } from "./compile/compiler.ts";
 import { Explainer } from "./explain.ts";
 import type { Check, CompileOptions, JsonSchema, ParseResult, ValidationError } from "./types.ts";
 

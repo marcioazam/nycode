@@ -2,7 +2,7 @@
 import type { JsonObject } from "@nycode/ai";
 
 function asObject(value: unknown): JsonObject {
-	return value && typeof value === "object" ? (value as JsonObject) : {};
+	return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : {};
 }
 
 // Scans JSON text and reports whether it ends inside a string, and which brackets are still open.

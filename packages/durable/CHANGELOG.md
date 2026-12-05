@@ -6,6 +6,23 @@
 
 - AIMD de concorrencia e `ProviderStopError` no codemode: 429 reduz o limite da epoca em 0.75x uma unica vez, recuperacao +1 por janela e fail-fast em erros deterministas com a opcao `stopOnModelAuthFailure` de `createCodemodeExtension` (achado 26 da auditoria ZCode)
 
+### Fixed
+
+- A task whose checkpoint names a phase its definition does not have faults with `Task <kind> has no phase "<phase>"` instead of a `TypeError` (or running an inherited `Object.prototype` method)
+- A registry listener that throws no longer keeps the other listeners (other Harnesses' schedulers) from being woken; the install or uninstall is published and the failure is thrown after every listener ran
+- `edit` refuses files that are not valid UTF-8 or contain null bytes instead of rewriting them with replacement characters, and refuses a link to a device or FIFO
+- `edit` keeps the line endings of the lines it does not change (mixed CRLF/LF files and lone CRs) and the characters of lines no fuzzy match touched
+- `edit` no longer treats whitespace-only `oldText` as a match at the start of the file
+- `edit` fails instead of writing back a file that changed while it was read
+- A task that commits a checkpoint that is not an object (null, an array, a number) faults with a message naming it instead of looping through reservations
+- A generation no longer hangs forever when a model stream ends without a final event; the attempt ends as a retryable error
+- The summarization request no longer sends `maxTokens: 0` when `reserveTokens` is 0
+- Summarization no longer cuts tool results inside a surrogate pair
+- A task definition whose `initial()` returns a checkpoint that is not an object (null, an array, a number) is refused when the task is created, with a message naming the task
+- A task whose `migrate()` returns a checkpoint that is not an object is blocked as `migration_failed` instead of looping through reservations
+- `SqliteStorage` rejects a document-copy commit when the copy's stored source is corrupt (for example its required base is missing) instead of refusing the batch and committing the batches before it
+- JPEG EXIF orientation parsing stops at the start of the image scan, so compressed image bytes can no longer be mistaken for EXIF metadata
+
 ## [2.0.3] - 2026-11-26
 
 ### Fixed

@@ -8,6 +8,7 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -21,16 +22,7 @@ import {
 	validateGeneratedModelData,
 	validateModelDataDirectory,
 } from "../scripts/model-data.ts";
-import type {
-	AnyModel,
-	Api,
-	ClassifierApi,
-	ClassifierModel,
-	ImageApi,
-	ImageModel,
-	Model,
-	ModelType,
-} from "../src/types.ts";
+import type { AnyModel, Api, Model, ModelType } from "../src/types/model-types.ts";
 import { buildCatalog, type ProviderCatalog } from "./build.ts";
 import { PROVIDERS } from "./providers/index.ts";
 import { loadCatalogSources } from "./sources/index.ts";
@@ -39,6 +31,32 @@ import { loadCatalogSources } from "./sources/index.ts";
 type CatalogEntry = AnyModel & { type: ModelType };
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Provider id -> catalog family directory (the subdirectory of `catalog/providers/` that defines it). */
+function readProviderFamilies(packageRoot: string): Map<string, string> {
+	const catalogProvidersDir = join(packageRoot, "catalog/providers");
+	const families = new Map<string, string>();
+	for (const entry of readdirSync(catalogProvidersDir)) {
+		const entryPath = join(catalogProvidersDir, entry);
+		if (!statSync(entryPath).isDirectory()) continue;
+		for (const file of readdirSync(entryPath)) {
+			if (file.endsWith(".ts")) families.set(file.slice(0, -".ts".length), entry);
+		}
+	}
+	return families;
+}
+
+/** Generated shard files one family directory below `src/providers/models/`. */
+function listShardFiles(shardsDir: string): string[] {
+	if (!existsSync(shardsDir)) return [];
+	return readdirSync(shardsDir).flatMap((entry) => {
+		const entryPath = join(shardsDir, entry);
+		if (!statSync(entryPath).isDirectory()) return [];
+		return readdirSync(entryPath)
+			.filter((file) => file.endsWith(".models.ts"))
+			.map((file) => `${entry}/${file}`);
+	});
+}
 
 interface GeneratorOptions {
 	strict: boolean;
@@ -75,7 +93,8 @@ function readGeneratorOptions(args: string[]): GeneratorOptions {
 		}
 		if (arg === "--json-output") {
 			const value = args[++index];
-			if (!value) throw new Error("--json-output requires a directory");
+			// A flag in this position is a forgotten value, not a directory named like a flag.
+			if (!value || value.startsWith("-")) throw new Error("--json-output requires a directory");
 			jsonOutputDir = resolve(value);
 			continue;
 		}
@@ -105,19 +124,20 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 		),
 	);
 
-	const sortedProviderIds = Object.keys(providers).sort();
+	// Default string order (UTF-16 code units): the key order of every generated file.
+	const sortedProviders = Object.entries(providers).sort(([left], [right]) =>
+		left < right ? -1 : left > right ? 1 : 0,
+	);
+	const sortedProviderIds = sortedProviders.map(([providerId]) => providerId);
 	const jsonChatProviders: Record<string, Record<string, Model<Api> & { type: "chat" }>> = {};
-	const jsonImageProviders: Record<string, Record<string, ImageModel<ImageApi>>> = {};
-	const jsonClassifierProviders: Record<string, Record<string, ClassifierModel<ClassifierApi>>> = {};
 	const jsonAllProviders: Record<string, CatalogEntry[]> = {};
-	for (const providerId of sortedProviderIds) {
-		jsonChatProviders[providerId] = Object.fromEntries(sortedById(providers[providerId].chat));
-		jsonImageProviders[providerId] = Object.fromEntries(sortedById(providers[providerId].image));
-		jsonClassifierProviders[providerId] = Object.fromEntries(sortedById(providers[providerId].classifier));
+	for (const [providerId, catalog] of sortedProviders) {
+		const chat = Object.fromEntries(sortedById(catalog.chat));
+		jsonChatProviders[providerId] = chat;
 		jsonAllProviders[providerId] = [
-			...Object.values(jsonChatProviders[providerId]),
-			...Object.values(jsonImageProviders[providerId]),
-			...Object.values(jsonClassifierProviders[providerId]),
+			...Object.values(chat),
+			...sortedById(catalog.image).map(([, model]) => model),
+			...sortedById(catalog.classifier).map(([, model]) => model),
 		];
 	}
 
@@ -127,18 +147,22 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 	const generatedDataProviderIds = generatorOptions.dataOnly
 		? readModelDataProviderIds(packageRoot)
 		: sortedProviderIds;
-	const missingProviderIds = generatedDataProviderIds.filter((providerId) => !jsonAllProviders[providerId]);
-	if (missingProviderIds.length > 0) {
-		throw new Error(`Cannot hydrate missing providers: ${missingProviderIds.join(", ")}`);
-	}
-
 	// Only the ignored internal data is grouped by API for type derivation.
 	const generatedDataProviders: Record<string, Record<string, Record<string, CatalogEntry>>> = {};
 	const modelDataStructure: ModelDataStructure = {};
+	const missingProviderIds: string[] = [];
 	for (const providerId of generatedDataProviderIds) {
-		const { groups, structure } = groupProviderModelData(providerId, jsonAllProviders[providerId]);
+		const entries = jsonAllProviders[providerId];
+		if (entries === undefined) {
+			missingProviderIds.push(providerId);
+			continue;
+		}
+		const { groups, structure } = groupProviderModelData(providerId, entries);
 		generatedDataProviders[providerId] = groups;
 		modelDataStructure[providerId] = structure;
+	}
+	if (missingProviderIds.length > 0) {
+		throw new Error(`Cannot hydrate missing providers: ${missingProviderIds.join(", ")}`);
 	}
 
 	const generatedAt = new Date().toISOString();
@@ -167,19 +191,19 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 			validateModelDataDirectory(modelDataStructure, stagedDataDir);
 
 			if (!generatorOptions.dataOnly) {
+				const shardsDir = join(providersDir, "models");
 				const previousShardContents = new Map(
-					readdirSync(providersDir)
-						.filter((entry) => entry.endsWith(".models.ts"))
-						.map((entry) => [entry, readFileSync(join(providersDir, entry), "utf8")] as const),
+					listShardFiles(shardsDir).map((entry) => [entry, readFileSync(join(shardsDir, entry), "utf8")] as const),
 				);
 				const aggregatorPath = join(packageRoot, "src/models.generated.ts");
 				const previousAggregator = readFileSync(aggregatorPath, "utf8");
 				restoreGeneratedCatalog = () => {
-					for (const entry of readdirSync(providersDir)) {
-						if (entry.endsWith(".models.ts")) rmSync(join(providersDir, entry));
+					for (const entry of listShardFiles(shardsDir)) {
+						rmSync(join(shardsDir, entry));
 					}
 					for (const [entry, content] of previousShardContents) {
-						writeFileSync(join(providersDir, entry), content);
+						mkdirSync(dirname(join(shardsDir, entry)), { recursive: true });
+						writeFileSync(join(shardsDir, entry), content);
 					}
 					writeFileSync(aggregatorPath, previousAggregator);
 				};
@@ -195,9 +219,12 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 				const classifierCatalogConstName = (providerId: string) =>
 					`${providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_CLASSIFIER_MODELS`;
 				const generatedShardFiles = new Set<string>();
+				const providerFamilies = readProviderFamilies(packageRoot);
 				for (const providerId of sortedProviderIds) {
+					const family = providerFamilies.get(providerId);
+					if (family === undefined) throw new Error(`No catalog family found for provider ${providerId}`);
 					let output = generatedHeader;
-					output += `import values from "./data/${providerId}.json" with { type: "json" };\n`;
+					output += `import values from "../../data/${providerId}.json" with { type: "json" };\n`;
 					output += `import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog, type ChatModelCatalog, type ClassifierModelCatalog, type ImageModelCatalog } from "../model-catalog.ts";\n\n`;
 					output += `export const ${catalogConstName(providerId)}: ChatModelCatalog<typeof values, ${JSON.stringify(providerId)}> =\n`;
 					output += `\tflattenChatModelCatalog(${JSON.stringify(providerId)}, values);\n\n`;
@@ -205,17 +232,20 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 					output += `\tflattenImageModelCatalog(${JSON.stringify(providerId)}, values);\n\n`;
 					output += `export const ${classifierCatalogConstName(providerId)}: ClassifierModelCatalog<typeof values, ${JSON.stringify(providerId)}> =\n`;
 					output += `\tflattenClassifierModelCatalog(${JSON.stringify(providerId)}, values);\n`;
-					const filename = `${providerId}.models.ts`;
+					const filename = `${family}/${providerId}.models.ts`;
 					generatedShardFiles.add(filename);
-					writeFileSync(join(providersDir, filename), output);
+					mkdirSync(join(shardsDir, family), { recursive: true });
+					writeFileSync(join(shardsDir, filename), output);
 				}
-				for (const entry of readdirSync(providersDir)) {
-					if (entry.endsWith(".models.ts") && !generatedShardFiles.has(entry)) rmSync(join(providersDir, entry));
+				for (const entry of listShardFiles(shardsDir)) {
+					if (!generatedShardFiles.has(entry)) rmSync(join(shardsDir, entry));
 				}
 
 				let output = generatedHeader;
 				for (const providerId of sortedProviderIds) {
-					output += `import { ${classifierCatalogConstName(providerId)}, ${imageCatalogConstName(providerId)}, ${catalogConstName(providerId)} } from "./providers/${providerId}.models.ts";\n`;
+					const family = providerFamilies.get(providerId);
+					if (family === undefined) throw new Error(`No catalog family found for provider ${providerId}`);
+					output += `import { ${classifierCatalogConstName(providerId)}, ${imageCatalogConstName(providerId)}, ${catalogConstName(providerId)} } from "./providers/models/${family}/${providerId}.models.ts";\n`;
 				}
 				output += `\nexport const MODELS: {\n`;
 				for (const providerId of sortedProviderIds) {
@@ -274,8 +304,12 @@ async function generateModels(generatorOptions: GeneratorOptions): Promise<void>
 		// `models.json` and `providers/{id}.json` retain the legacy keyed chat catalog.
 		// The `.all` variants are arrays so the same upstream id can appear once per type.
 		const providerOutputDir = join(generatorOptions.jsonOutputDir, "providers");
-		rmSync(generatorOptions.jsonOutputDir, { recursive: true, force: true });
 		mkdirSync(providerOutputDir, { recursive: true });
+		// Drop the files of providers that no longer exist. The directory itself may hold other content
+		// (it is a path from the command line), so nothing else in it is touched.
+		for (const entry of readdirSync(providerOutputDir)) {
+			if (entry.endsWith(".json")) rmSync(join(providerOutputDir, entry));
+		}
 		writeJson(join(generatorOptions.jsonOutputDir, "models.json"), jsonChatProviders);
 		writeJson(join(generatorOptions.jsonOutputDir, "models.all.json"), jsonAllProviders);
 		writeJson(join(generatorOptions.jsonOutputDir, "providers.json"), sortedProviderIds);

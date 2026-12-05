@@ -168,8 +168,14 @@ describe("Finding 32: Worktree manager, .worktreeinclude, isolation & worktree-t
 		} as unknown as ExtensionAPI;
 
 		worktreeToolsExtension(api);
-		expect(tools.enter_worktree.exposure).toBe("deferred");
-		expect(tools.exit_worktree.exposure).toBe("deferred");
+		const enterTool = tools.enter_worktree;
+		const exitTool = tools.exit_worktree;
+		const toolCallHandler = handlers.tool_call;
+		if (!enterTool || !exitTool || !toolCallHandler) {
+			throw new Error("Expected enter_worktree, exit_worktree, and tool_call handler to be registered");
+		}
+		expect(enterTool.exposure).toBe("deferred");
+		expect(exitTool.exposure).toBe("deferred");
 
 		const ctx = {
 			cwd: repoDir,
@@ -182,14 +188,14 @@ describe("Finding 32: Worktree manager, .worktreeinclude, isolation & worktree-t
 			},
 		} as unknown as ExtensionContext;
 
-		const entered = (await tools.enter_worktree.execute("t1", { name: "session-wt" }, undefined, undefined, ctx)) as {
+		const entered = (await enterTool.execute("t1", { name: "session-wt" }, undefined, undefined, ctx)) as {
 			details: { worktree: { dir: string } };
 		};
 		const wtDir = entered.details.worktree.dir;
 		expect(existsSync(wtDir)).toBe(true);
 
 		// Isolation check via tool_call
-		const blocked = handlers.tool_call(
+		const blocked = toolCallHandler(
 			{ toolName: "bash", input: { command: `git -C ${repoDir} status` } },
 			{
 				...ctx,
@@ -200,7 +206,7 @@ describe("Finding 32: Worktree manager, .worktreeinclude, isolation & worktree-t
 
 		// Dirty exit_worktree without force refuses
 		writeFileSync(join(wtDir, "uncommitted.txt"), "wip\n");
-		const refused = (await tools.exit_worktree.execute("t2", { action: "remove" }, undefined, undefined, ctx)) as {
+		const refused = (await exitTool.execute("t2", { action: "remove" }, undefined, undefined, ctx)) as {
 			details: { exited: boolean; dirty?: boolean };
 		};
 		expect(refused.details.exited).toBe(false);
@@ -208,13 +214,9 @@ describe("Finding 32: Worktree manager, .worktreeinclude, isolation & worktree-t
 		expect(existsSync(wtDir)).toBe(true);
 
 		// With force: true removes cleanly
-		const forced = (await tools.exit_worktree.execute(
-			"t3",
-			{ action: "remove", force: true },
-			undefined,
-			undefined,
-			ctx,
-		)) as { details: { exited: boolean } };
+		const forced = (await exitTool.execute("t3", { action: "remove", force: true }, undefined, undefined, ctx)) as {
+			details: { exited: boolean };
+		};
 		expect(forced.details.exited).toBe(true);
 		expect(existsSync(wtDir)).toBe(false);
 	});

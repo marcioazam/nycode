@@ -1,0 +1,21 @@
+# L05C batch models: tests of src/core (see 05c-coding-agent-test-layout-core.md)
+packages/coding-agent/test/model-registry.test.ts	packages/coding-agent/test/core/models/model-registry.test.ts
+packages/coding-agent/test/model-resolver.test.ts	packages/coding-agent/test/core/models/model-resolver.test.ts
+packages/coding-agent/test/models-store.test.ts	packages/coding-agent/test/core/models/models-store.test.ts
+packages/coding-agent/test/virtual-models.test.ts	packages/coding-agent/test/core/models/virtual-models.test.ts
+packages/coding-agent/test/default-network-traffic.test.ts	packages/coding-agent/test/core/models/default-network-traffic.test.ts
+packages/coding-agent/test/harness/core/models-example.test.ts	packages/coding-agent/test/core/models/models-example.test.ts
+packages/coding-agent/test/model-runtime-auth-options.test.ts	packages/coding-agent/test/core/models/model-runtime/auth-options.test.ts
+packages/coding-agent/test/model-runtime-classifiers.test.ts	packages/coding-agent/test/core/models/model-runtime/classifiers.test.ts
+packages/coding-agent/test/model-runtime-cloudflare-compat.test.ts	packages/coding-agent/test/core/models/model-runtime/cloudflare-compat.test.ts
+packages/coding-agent/test/model-runtime-credential-sync.test.ts	packages/coding-agent/test/core/models/model-runtime/credential-sync.test.ts
+packages/coding-agent/test/model-runtime-images.test.ts	packages/coding-agent/test/core/models/model-runtime/images.test.ts
+packages/coding-agent/test/model-runtime-modify-models-compat.test.ts	packages/coding-agent/test/core/models/model-runtime/extension-provider-lifecycle.test.ts
+packages/coding-agent/test/model-runtime-offline.test.ts	packages/coding-agent/test/core/models/model-runtime/offline.test.ts
+packages/coding-agent/test/preferred-providers.test.ts	packages/coding-agent/test/core/providers/preferred-providers.test.ts
+packages/coding-agent/test/provider-matching.test.ts	packages/coding-agent/test/core/providers/provider-matching.test.ts
+packages/coding-agent/test/radius.test.ts	packages/coding-agent/test/core/providers/radius/radius.test.ts
+packages/coding-agent/test/auth-storage.test.ts	packages/coding-agent/test/core/auth/auth-storage.test.ts
+packages/coding-agent/test/runtime-credentials.test.ts	packages/coding-agent/test/core/auth/runtime-credentials.test.ts
+packages/coding-agent/test/resolve-config-value.test.ts	packages/coding-agent/test/core/auth/resolve-config-value.test.ts
+packages/coding-agent/test/config-value-command-limits.test.ts	packages/coding-agent/test/core/auth/config-value-command-limits.test.ts

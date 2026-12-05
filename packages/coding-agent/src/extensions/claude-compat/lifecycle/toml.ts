@@ -19,8 +19,9 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 
 /** Prova que `after` = `before` + exatamente a entrada `entry` ao fim de keyboard.bindings; lança caso contrário. */
 export function assertOnlyAppended(before: unknown, after: unknown, entry: unknown): void {
-	const a = structuredClone(before) as Obj;
-	const b = structuredClone(after) as Obj;
+	const a = structuredClone(before);
+	const b = structuredClone(after);
+	if (!isObj(a) || !isObj(b)) throw new Error("TOML raiz não é uma tabela");
 	const kb = isObj(b.keyboard) ? b.keyboard : undefined;
 	const list = kb && Array.isArray(kb.bindings) ? kb.bindings : undefined;
 	if (!kb || !list || !isDeepStrictEqual(list.pop(), entry))

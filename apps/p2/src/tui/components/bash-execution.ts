@@ -1,4 +1,4 @@
-// Copied from coding-agent interactive/components/bash-execution.ts (p2-tui-port.md section 10.8, `!cmd`/`!!cmd`).
+// Copied from coding-agent interactive/components/tool-output/bash-execution.ts (p2-tui-port.md section 10.8, `!cmd`/`!!cmd`).
 // Changes: the instance theme and key hints (section 5.4) instead of globals; the output is server text, sanitized
 // (`safeText`) instead of `stripAnsi`; Nycode's `truncateTail` is `shellTail` (src/runtime/shell.ts, the same limits); the
 // loader exists only for a live command (an entry renderer has no TUI); the author is named for others' commands.

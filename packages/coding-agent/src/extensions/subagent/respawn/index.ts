@@ -1,49 +1,75 @@
 /**
- * Respawn de filho em primeiro plano (zz-subagent-respawn.patch): quando o processo filho morre ou
- * termina em erro, run.ts o reinicia sobre a mesma sessão persistida, para continuar de onde parou.
- * Funções puras aqui; o loop e o spawn ficam em run.ts. Qualquer exceção na decisão = sem respawn.
+ * Foreground child respawn (zz-subagent-respawn.patch): when a child process dies or ends
+ * in error, run.ts restarts it over the same persisted session so it resumes where it left off.
+ * Pure decision helpers live here; the retry loop and spawn live in run.ts.
+ * Any exception while deciding falls back to no respawn.
  */
 
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { abortRecoveryInput, planAbortRecovery } from "../../../core/subagents/abort-recovery.ts";
+import { abortRecoveryInput, planAbortRecovery } from "../../../core/subagent/abort-recovery.ts";
+import type { StopCategory } from "../fleet/types.ts";
 
 export const MAX_RESPAWNS = 2;
-/** Espera antes do 1º e do 2º respawn; NYCODE_SUBAGENT_RESPAWN_DELAY_MS substitui ambas (testes). */
-const DELAYS_MS = [20_000, 60_000];
-/** Erros que reiniciar não resolve (cota, cobrança, credencial, requisição inválida, modelo inexistente). */
-const NON_RETRYABLE =
-	/insufficient_quota|billing|quota exceeded|out of budget|usage limit|authentication_error|invalid_api_key|permission_error|invalid_request_error|no api key found|model "[^"]*" not found/i;
+const DEFAULT_RESPAWN_DELAY_MS = 60_000;
+/** Backoff before the 1st and 2nd respawn; NYCODE_SUBAGENT_RESPAWN_DELAY_MS overrides both (tests). */
+const DELAYS_MS: readonly number[] = [20_000, DEFAULT_RESPAWN_DELAY_MS];
+/** Quota/billing errors: restarting spends nothing back, so they are both non-retryable and their own stop category. */
+const USAGE_LIMIT = /insufficient_quota|billing|quota exceeded|out of budget|usage limit/i;
+/** Credential and permission errors. */
+const AUTH = /authentication_error|invalid_api_key|permission_error|no api key found/i;
+/** Rate limiting: transient, so retryable — but the category names the run lost to it when retries run out. */
+const RATE_LIMIT = /rate.?limit|too many requests|\b429\b/i;
+/** Deterministic request/module errors no restart fixes. */
+const REQUEST_FATAL =
+	/invalid_request_error|model "[^"]*" not found|ERR_MODULE_NOT_FOUND|ERR_PACKAGE_PATH_NOT_EXPORTED|ERR_INVALID_MODULE_SPECIFIER/i;
+/** Deterministic errors that restarting cannot fix (quota, billing, auth, bad request, missing model or module). */
+const NON_RETRYABLE = new RegExp([USAGE_LIMIT, AUTH, REQUEST_FATAL].map((r) => r.source).join("|"), "i");
+
+/** Structured stop reason of a finished run (G6): the same patterns that decide a respawn, plus rate limiting. */
+export function categorizeStop(rec: {
+	state: string;
+	error?: string | undefined;
+	stoppedBy?: string | undefined;
+}): StopCategory {
+	if (rec.state === "cancelled" || rec.stoppedBy !== undefined) return "aborted";
+	if (rec.state !== "failed") return "ok";
+	const text = rec.error ?? "";
+	if (USAGE_LIMIT.test(text)) return "usage_limit";
+	if (AUTH.test(text)) return "auth";
+	if (RATE_LIMIT.test(text)) return "rate_limit";
+	return "crash";
+}
 
 type Env = Record<string, string | undefined>;
 interface Msg {
-	role?: string;
-	stopReason?: string;
-	errorMessage?: string;
+	role?: string | undefined;
+	stopReason?: string | undefined;
+	errorMessage?: string | undefined;
 	content?: unknown;
 }
 
 export interface RespawnInput {
 	wasAborted: boolean;
-	stopBy?: string;
-	partial?: boolean;
-	/** Respawns já feitos. */
+	stopBy?: string | undefined;
+	partial?: boolean | undefined;
+	/** Respawns already performed. */
 	attempts: number;
-	/** Código bruto do close; null = morto por sinal (OOM, kill). */
+	/** Raw close exit code; null means terminated by signal (OOM, kill). */
 	exitCode: number | null;
-	/** Só as mensagens desta tentativa. */
+	/** Messages from this attempt only. */
 	messages: Msg[];
-	stderr?: string;
-	env?: Env;
-	/** Reserva uma execução no orçamento do lane; texto de erro = orçamento esgotado. Chamada por último. */
-	claimBudget?: () => string | undefined;
+	stderr?: string | undefined;
+	env?: Env | undefined;
+	/** Reserves one run from the lane budget; an error string means budget exhausted. Called last. */
+	claimBudget?: (() => string | undefined) | undefined;
 }
 
 const oneLine = (text: string, max: number): string => text.replace(/\s+/g, " ").trim().slice(0, max);
 
-/** Motivo (≤200 caracteres) para respawnar, ou undefined para manter o comportamento de sempre. */
+/** Reason (<=200 chars) to respawn, or undefined to preserve the current stop behavior. */
 export function shouldRespawn(i: RespawnInput): string | undefined {
 	try {
 		const env = i.env ?? process.env;
@@ -59,10 +85,10 @@ export function shouldRespawn(i: RespawnInput): string | undefined {
 		else if (last?.stopReason === "error") reason = "error";
 		else if (!last) reason = "no assistant message";
 		else return undefined;
-		// Erro do último turno só vale quando ele é erro: um turno ok seguido de exit != 0 usa o stderr.
+		// Only use the last turn's error when that turn errored: an ok turn followed by exit != 0 uses stderr.
 		const detail =
 			last?.stopReason === "error" && last.errorMessage ? last.errorMessage : (i.stderr ?? "").trim().slice(-300);
-		// The whole stderr: the cause opens it, and a long /login help after it pushed it out of the 300-character tail.
+		// Check the whole stderr: the cause opens it, and a long /login help after it pushed it out of the 300-character tail.
 		if (NON_RETRYABLE.test(`${last?.errorMessage ?? ""}\n${detail}\n${i.stderr ?? ""}`)) return undefined;
 		if (i.claimBudget?.()) return undefined;
 		return oneLine(detail ? `${reason}: ${detail}` : reason, 200);
@@ -72,13 +98,15 @@ export function shouldRespawn(i: RespawnInput): string | undefined {
 }
 
 export const respawnDelayMs = (attempt: number, env: Env = process.env): number => {
-	const forced = Number(env.NYCODE_SUBAGENT_RESPAWN_DELAY_MS);
-	return env.NYCODE_SUBAGENT_RESPAWN_DELAY_MS !== undefined && Number.isFinite(forced) && forced >= 0
-		? forced
-		: (DELAYS_MS[attempt] ?? DELAYS_MS[DELAYS_MS.length - 1]);
+	const raw = env.NYCODE_SUBAGENT_RESPAWN_DELAY_MS?.trim();
+	if (raw !== undefined && raw !== "") {
+		const forced = Number(raw);
+		if (Number.isFinite(forced) && forced >= 0) return forced;
+	}
+	return DELAYS_MS[attempt] ?? DEFAULT_RESPAWN_DELAY_MS;
 };
 
-/** Diretório de sessão do filho; undefined (= segue com --no-session, sem respawn) se não der para criar. */
+/** Temporary session directory for the child; undefined (= stay on --no-session, no respawn) if creation fails. */
 export function makeSessionDir(): string | undefined {
 	try {
 		return fs.mkdtempSync(path.join(os.tmpdir(), "nycode-fg-session-"));
@@ -87,7 +115,7 @@ export function makeSessionDir(): string | undefined {
 	}
 }
 
-/** Troca --no-session por uma sessão persistida (a mesma ideia do background.ts); muda args no lugar. */
+/** Replace --no-session with a persisted session (same pattern as background.ts); mutates args in place. */
 export function useSessionArgs(
 	args: string[],
 	sessionDir: string,
@@ -98,12 +126,12 @@ export function useSessionArgs(
 	return args;
 }
 
-/** Tarefa do filho reiniciado; a conversa anterior é recarregada da sessão. */
+/** Continuation task for a respawned child; prior conversation is reloaded from the session. */
 export function respawnTask(reason: string): string {
 	return `Your previous run of this task stopped unexpectedly (${oneLine(reason, 200)}). Your full prior conversation is loaded. Continue exactly where you stopped; do not repeat completed tool calls or side effects \u2014 inspect the current state (files, git status) first if unsure. Then finish the original task and give the handback it asked for.`;
 }
 
-/** Espera abortável; true = o sinal abortou. */
+/** Abortable delay; resolves true when aborted by the signal. */
 export function sleepAbortable(ms: number, signal?: AbortSignal): Promise<boolean> {
 	return new Promise((resolve) => {
 		if (signal?.aborted) return resolve(true);

@@ -43,11 +43,13 @@ export const spinnerAt = (now: number): number => Math.floor(now / SPINNER_MS) %
 export function parseColors(text: string): Colors {
 	const out: Colors = {};
 	try {
-		const colors = (JSON.parse(text) as { colors?: Record<string, unknown> } | null)?.colors;
+		const parsed: unknown = JSON.parse(text);
+		if (!parsed || typeof parsed !== "object" || !("colors" in parsed)) return out;
+		const colors = parsed.colors;
 		if (!colors || typeof colors !== "object") return out;
 		for (const [key, value] of Object.entries(colors)) {
 			const m = typeof value === "string" ? /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(value) : null;
-			if (m) out[key] = [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)];
+			if (m?.[1] && m[2] && m[3]) out[key] = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
 		}
 	} catch {
 		// missing or invalid config: no HUD colors

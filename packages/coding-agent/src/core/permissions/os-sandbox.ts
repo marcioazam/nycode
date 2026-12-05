@@ -10,8 +10,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { getOutputDir } from "../../utils/output-files.ts";
-import type { ShellConfig } from "../../utils/shell.ts";
+import { getOutputDir } from "../../fs/output-files.ts";
+import type { ShellConfig } from "../../process/shell.ts";
 
 export type OsSandboxMode = "off" | "workspace-write";
 

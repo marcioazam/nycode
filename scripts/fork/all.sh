@@ -29,5 +29,5 @@ node "$here/update-lock.mjs" >"$log/lock.log" 2>&1 || {
   tail -20 "$log/lock.log" >&2
   exit 1
 }
-node scripts/generate-coding-agent-install-lock.mjs
+node scripts/package-artifacts/generate-coding-agent-install-lock.mjs
 bash "$here/biome.sh" "$root"

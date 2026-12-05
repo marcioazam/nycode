@@ -3,7 +3,7 @@
 import type { Context } from "../context/index.ts";
 import type { JsonValue } from "../json.ts";
 import { chordMetrics } from "../telemetry.ts";
-import { invalid } from "./errors.ts";
+import { invalid } from "./errors/chord-error.ts";
 
 /** An app's principal: plain JSON with a `kind`. Chord never persists it. */
 export type Principal = { readonly kind: string; readonly [field: string]: JsonValue };
@@ -167,6 +167,7 @@ function canonical(value: JsonValue[] | { readonly [key: string]: JsonValue }, p
 	parts.push("{");
 	for (const [index, key] of Object.keys(value).sort().entries()) {
 		parts.push(index > 0 ? "," : "", JSON.stringify(key), ":");
+		// The key comes from the object's own keys.
 		const field = value[key]!;
 		check.enter(field);
 		if (field !== null && typeof field === "object") {

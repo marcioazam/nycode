@@ -1,0 +1,210 @@
+// knip config (codebase-review epic 2026-12-01). Report and baseline:
+// docs/audits/epic-revisao-codebase-2026-12-01/00-ferramentas.md
+// Run from the repository root: npx --yes knip@6.49.0 --no-progress
+//
+// Entries from package.json (main, bin, exports, scripts) and the vitest configs are found by knip itself; the
+// `entry` lists below add what only a path string, a convention or a shell script names. The node plugin is off
+// in every workspace: with any `node --test` script it would make every file under a test/ directory an entry
+// and hide unused test helpers; the node:test files are listed instead.
+{
+	"$schema": "https://unpkg.com/knip@6/schema.json",
+	// Programs the code runs that come with the operating system or the user's machine, not from npm.
+	"ignoreBinaries": ["openssl", "script", "rg", "bwrap", "sandbox-exec", "wl-copy", "trash", "cc", "nycode"],
+	"workspaces": {
+		".": {
+			"entry": [
+				// `node --test` of the root "test:scripts" script
+				"scripts/*/*.test.{mjs,ts}",
+				// project extensions nycode loads from this directory
+				".nycode/extensions/*.ts",
+				// esbuild entryPoints of scripts/browser-smoke/check-browser-smoke.mjs
+				"scripts/browser-smoke/{agent-treeshake-smoke-entry,browser-smoke-entry,durable-browser-smoke-entry}.ts",
+				// spawned by path: scripts/fork/all.sh, scripts/model-catalog/diff-model-catalog.mjs, scripts/preview-packages.test.mjs
+				"scripts/fork/update-lock.mjs",
+				"scripts/model-catalog/generate-thinking-capabilities.mjs",
+				"scripts/preview-packages.mjs",
+				// command line tool that scripts/package-artifacts/pack-packages.mjs tells the user to run
+				"scripts/package-install/use-local-packages.mjs"
+			],
+			"project": ["scripts/**/*.{js,mjs,cjs,ts}", ".nycode/**/*.ts", "vitest.base.ts"],
+			"ignoreDependencies": [
+				// the CLI is run by hand and by the pre-commit hook (AGENTS.md); scripts/biome-check.mjs uses the wasm build
+				"@biomejs/biome",
+				// vitest loads it for `--coverage` (scripts/harness/ui-gates); no import names it
+				"@vitest/coverage-v8"
+			],
+			"node": false
+		},
+		"packages/agent": {
+			"entry": ["src/index.ts", "examples/*/main.ts"],
+			"project": ["{src,test,examples}/**/*.ts", "*.ts"],
+			"node": false
+		},
+		"packages/ai": {
+			"entry": [
+				// package.json exports and bin point at dist/; these are their sources
+				"src/{index,cli,models,session-resources,compat,oauth,bedrock-provider,bun-oauth,lazy-bedrock-provider,lazy-oauth}.ts",
+				"src/{providers,api,utils}/*.ts",
+				// the grouped modules, each behind an explicit "./api/<name>" or "./utils/<name>" exports key
+				"src/{api,utils}/*/*.ts",
+				// run by hand to redraw the test/data/red-circle.png fixture; the only user of the `canvas` devDependency
+				"scripts/generate-test-image.ts"
+			],
+			"project": ["{src,test,catalog,scripts}/**/*.ts", "*.ts"],
+			"node": false
+		},
+		"packages/chord": {
+			"entry": [
+				// runnable reference apps (README): their files are loaded by path, plugin discovery and aliases
+				"test/examples/**/*.{ts,tsx,mjs,js}",
+				// fixture apps and plugins the node tests load by directory
+				"test/node/fixtures/**/*.{ts,tsx}",
+				// benchmarks run by hand (docs/slices.md)
+				"test/bench/*/*.ts",
+				"test/delta/benchmark/*benchmark.ts",
+				"test/delta/benchmark/*.bench.ts"
+			],
+			"project": ["{src,test}/**/*.{ts,tsx,mjs,js}", "*.ts"],
+			"ignoreDependencies": [
+				// packages the example plugins import that each example installs or aliases at run time
+				// (test/examples/37 and 50 use fake-npm.mjs; 49 and 51 register `@acme/app/v1`; surfaces tests stub `@test/chord`)
+				"@example/app",
+				"@example/legacy",
+				"example-greeting",
+				"example-native",
+				"@acme/app",
+				"@bob/words",
+				"@test/chord"
+			],
+			"node": false
+		},
+		"packages/codemode": {
+			// `main` of each example's wrangler.jsonc
+			"entry": ["examples/cloudflare/*/src/index.ts"],
+			"project": ["{src,test,examples}/**/*.ts", "*.ts"],
+			"node": false
+		},
+		"packages/coding-agent": {
+			"entry": [
+				// package.json exports and bin point at dist/; these are their sources
+				"src/{index,cli,rpc-entry}.ts",
+				// inputs of `bun build --compile` in the "build:binary" script
+				"src/bun/cli.ts",
+				"src/image/resize/image-resize-worker.ts",
+				"src/extensions/codemode/worker.ts",
+				// published examples, each one a program or an extension
+				"examples/**/*.ts",
+				// `node --test` of the "test" script
+				"resources/**/*.test.cjs",
+				"test/resources/statusline/*.test.mjs",
+				// shipped programs the agent runs by path
+				"resources/bin/*.mjs",
+				"resources/statusline/*.mjs",
+				// root script "test:mcp-conformance" and the client it spawns
+				"test/extensions/mcp/conformance/{run,client}.ts"
+			],
+			"project": ["{src,test,examples,scripts,resources}/**/*.{ts,js,mjs,cjs}", "*.ts"],
+			"ignoreDependencies": [
+				// src/extensions/syntax-check loads it with createRequire(), which knip does not follow
+				"@vscode/tree-sitter-wasm",
+				// pinned as a direct dependency to force a patched version of the transitive one (GHSA, see the CHANGELOG)
+				"brace-expansion"
+			],
+			"ignore": [
+				// vendored minified browser libraries, copied into the HTML export as they are
+				"src/core/export-html/vendor/*.min.js",
+				// emscripten build output of the doom example
+				"examples/extensions/overlays/doom-overlay/doom/build/doom.js"
+			],
+			"node": false
+		},
+		"packages/durable": {
+			// runnable reference programs, like chord's
+			"entry": ["test/examples/*/*.ts"],
+			"project": ["{src,test,test-workers}/**/*.ts", "*.ts"],
+			"node": false
+		},
+		"packages/env": {
+			// started as a child process by path (test/daemon/scripted-daemon-command.ts)
+			"entry": ["test/**/scripted-daemon.ts"],
+			"project": ["{src,test}/**/*.ts", "*.ts"],
+			"node": false
+		},
+		"packages/evals": {
+			"project": ["{src,test,evals,docker}/**/*.ts", "*.ts"],
+			"node": false
+		},
+		"packages/mcp": {
+			"project": ["{src,test}/**/*.ts", "*.ts"],
+			"node": false
+		},
+		"packages/schema": {
+			// each benchmark is run in its own process by test/bench/all.ts
+			"entry": ["test/bench/*.ts"],
+			"project": ["{src,test}/**/*.ts", "*.ts"],
+			"node": false
+		},
+		"packages/telemetry": {
+			"project": ["{src,test}/**/*.ts"],
+			"node": false
+		},
+		"packages/tui": {
+			// `main` points at dist/; node:test files of the "test" script
+			"entry": ["src/index.ts", "test/*.test.ts"],
+			"project": ["{src,test,native}/**/*.{ts,mjs}"],
+			"node": false
+		},
+		"apps/p2": {
+			"entry": [
+				// node:test files of the "test" script
+				"test/**/*.test.ts",
+				// plugin facets, one file per kind (FACET_KINDS in src/hosts/plugins.ts), found by directory scan
+				"plugins/*/{server,worker,web,tui}.{ts,tsx}",
+				"test/fixtures/**/{server,worker,web,tui}.{ts,tsx}",
+				// the plugin API (`@p2/app/v1/*` in tsconfig paths), also for plugins outside this repository
+				"src/api/v1/*.ts",
+				// imported by the generated TUI bundle entry (src/hosts/bundles.ts)
+				"src/hosts/tui-worker-runtime.ts",
+				// browser fixtures bundled by name (Browser.loadFixture in test/p2/browser.ts)
+				"test/fixtures/*.ts",
+				// started by path: plugins/terminals/detached.ts spawns main.ts
+				"plugins/terminals/main.ts",
+				// served at /sw.js by src/hosts/web.ts
+				"public/sw.js"
+			],
+			"project": ["{src,plugins,test,scripts,public,docs}/**/*.{ts,tsx,js,mjs}"],
+			"ignore": [
+				// copied to a remote host by plugins/envs/sandbox-host.ts and run there by p2-sandbox.sh: it installs
+				// Gondolin on that host (not a dependency of p2) and calls qemu-img
+				"plugins/envs/sandbox/p2-sandbox.mjs"
+			],
+			// imported by CSS (`@import` in src/web/elanor.css), which knip does not read
+			"ignoreDependencies": ["@earendil-works/elanor-fonts"],
+			"node": false
+		},
+		"apps/p3": {
+			"entry": [
+				// node:test files of the "test" and "test:release" scripts
+				"test/*.test.ts",
+				"test/release/*.test.ts",
+				"plugins/**/*.test.ts",
+				// plugin facets, one file per kind (src/app.ts)
+				"plugins/*/{server,worker}.ts",
+				// esbuild entry points of scripts/build-release.ts
+				"src/{bin,worker,supervisor,minimum-node}.ts",
+				// benchmarks run by hand (docs/performance.md)
+				"bench/*.ts"
+			],
+			"project": ["{src,plugins,test,scripts,bench,old}/**/*.{ts,tsx,js,mjs}"],
+			"node": false
+		},
+		"packages/chord/test/examples/61-tutorial": {
+			// runnable reference app, like its sibling examples in packages/chord
+			"entry": ["**/*.{ts,tsx}"],
+			"node": false
+		},
+		"packages/coding-agent/examples/extensions/with-deps": { "entry": ["index.ts"], "node": false },
+		"packages/coding-agent/examples/extensions/custom-provider-anthropic": { "entry": ["index.ts"], "node": false },
+		"packages/coding-agent/examples/extensions/gondolin": { "entry": ["index.ts"], "node": false }
+	}
+}

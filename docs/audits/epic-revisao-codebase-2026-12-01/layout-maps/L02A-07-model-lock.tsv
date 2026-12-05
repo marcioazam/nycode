@@ -1,0 +1,4 @@
+packages/coding-agent/src/extensions/travar-modelos/index.ts	packages/coding-agent/src/extensions/model-lock/index.ts
+packages/coding-agent/test/harness/extensions/travar-modelos/index.test.ts	packages/coding-agent/test/harness/extensions/model-lock/index.test.ts
+packages/coding-agent/test/harness/extensions/travar-modelos/trava.test.ts	packages/coding-agent/test/harness/extensions/model-lock/model-lock-policy.test.ts
+packages/coding-agent/src/extensions/_shared/model/trava.ts	packages/coding-agent/src/extensions/_shared/model/model-lock-policy.ts

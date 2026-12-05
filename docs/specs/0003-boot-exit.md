@@ -15,7 +15,7 @@ closes (measured: codegraph 11 ms, playwright 24 ms).
 
 Fix: in Nycode the grace is set in `packages/mcp/src/transports/stdio.ts` (harness Nycode: patch `claude-home/patches/pi-core/mcp-close-grace.mjs` applied by `bin/pi`, same pattern and version pin as
 `cache-warm-identity.mjs`) to 100 ms; SIGKILL stays 2 s later. Test:
-`packages/mcp/test/stdio-close-grace.test.ts` (harness Nycode: `claude-home/patches/pi-core/mcp-close-grace.test.ts`; red: unpatched close of a silent server takes about 500 ms; green: about
+`packages/mcp/test/transports/stdio-close-grace.test.ts` (harness Nycode: `claude-home/patches/pi-core/mcp-close-grace.test.ts`; red: unpatched close of a silent server takes about 500 ms; green: about
 100 ms; plus the patch's idempotence, mismatch and symlink cases). End to end on the fake-SSE meter (noisy): exit_s
 0.53 -> 0.126 s.
 

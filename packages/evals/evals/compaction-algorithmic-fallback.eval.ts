@@ -38,6 +38,9 @@ function buildSettingsJson(variant: PairedVariant): string {
 				algorithmicFallback: variant === "candidate",
 				calibrateCharsPerToken: variant === "candidate",
 				keepRecentTokens: 4000,
+				// Compaction fires at this absolute size whatever the model window (default 250000): without it two small
+				// reads never compact and both variants would be the same run.
+				maxContextTokens: 2000,
 			},
 		},
 		null,
@@ -54,8 +57,9 @@ function registerSuite(variant: PairedVariant): void {
 			"src/tax.ts": TAX_MODULE,
 			"src/checklist.ts": REPORT_MODULE,
 		},
-		output: ({ response }) => ({
+		output: ({ response, session }) => ({
 			variant,
+			compacted: session.sessionManager.getEntries().some((entry) => entry.type === "compaction"),
 			preservedTargetSymbol: response.includes(TARGET_SYMBOL),
 			preservedErrorCode: response.includes(ACTIVE_ERROR_CODE),
 			preservedFileAnchor: response.includes("src/tax.ts"),
@@ -67,6 +71,10 @@ function registerSuite(variant: PairedVariant): void {
 	const judge = StructuredOutputJudge({
 		expected: {
 			variant,
+			compacted: true,
+			preservedTargetSymbol: true,
+			preservedErrorCode: true,
+			preservedFileAnchor: true,
 		},
 		match: "strict",
 		allowExtras: true,
@@ -97,6 +105,7 @@ function registerSuite(variant: PairedVariant): void {
 				]);
 				expect(result.errors).toEqual([]);
 				expect(toolCalls(result).length).toBeGreaterThan(0);
+				expect(result.output.compacted).toBe(true);
 				expect(result.output.preservedTargetSymbol).toBe(true);
 				expect(result.output.preservedErrorCode).toBe(true);
 				expect(result.output.preservedFileAnchor).toBe(true);

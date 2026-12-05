@@ -22,7 +22,10 @@ export function normalizeRelativePath(inputPath: string): string {
 
 export function isSubPathOrSame(parent: string, child: string): boolean {
 	const relative = path.relative(parent, child);
-	return relative === "" || (!!relative && !relative.startsWith("..") && !path.isAbsolute(relative));
+	return (
+		relative === "" ||
+		(!!relative && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+	);
 }
 
 export function markerExists(candidateDir: string, marker: string): boolean {
@@ -125,17 +128,18 @@ export function resolveCommand(
 		workspace: options.workspace,
 		root: options.root,
 		file: options.file,
-		config: configPath,
+		...(configPath !== undefined ? { config: configPath } : {}),
 	});
+	const env = applyTemplateRecord(command.env, values);
 
 	return {
 		id,
 		bin: resolveExecutable(applyTemplate(command.bin, values), options.root),
 		args: applyTemplateArray(command.args, values),
 		cwd: resolveWorkingDirectory(command.cwd, options.root, values),
-		env: applyTemplateRecord(command.env, values),
-		timeoutMs: command.timeoutMs,
-		configPath,
+		...(env !== undefined ? { env } : {}),
+		...(command.timeoutMs !== undefined ? { timeoutMs: command.timeoutMs } : {}),
+		...(configPath !== undefined ? { configPath } : {}),
 		placeholders: values,
 	};
 }

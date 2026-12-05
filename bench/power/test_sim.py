@@ -100,6 +100,20 @@ def test_cli_power_table_and_json(tmp_path: Path, capsys: Any) -> None:
     assert cli.main(["power", "--ny", str(ny), "--ref", str(ref), "--sims", "10"]) == 0
 
 
+def test_no_common_task_or_non_positive_grid_is_a_clear_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # U14B-020: both arms without a shared clean task divided by zero in `shift`; k = 0 divided by zero in `simulate`
+    monkeypatch.setattr(report, "_load", lambda _d: ({}, []))
+    with pytest.raises(ValueError, match="no task ran in both arms"):
+        sim.shrunk_rates(Path("x"), Path("y"))
+    with pytest.raises(ValueError, match="no task ran in both arms"):
+        sim.run(Path("x"), Path("y"), "0.05", "1", "6", 10, None)
+    for ks, ns, sims in (("0", "6", 10), ("1,2", "0", 10), ("1", "6", 0)):
+        with pytest.raises(ValueError, match="must be positive"):
+            sim.run(Path("x"), Path("y"), "0.05", ks, ns, sims, None)
+
+
 def test_eb_prior_keeps_an_all_pass_task_near_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

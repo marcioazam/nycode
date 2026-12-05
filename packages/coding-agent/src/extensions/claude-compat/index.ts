@@ -4,10 +4,12 @@
  */
 
 import type { ExtensionAPI, ExtensionCommandContext } from "../../core/extensions/types.ts";
+import type { SlashCommandInfo } from "../../core/resources/slash-commands.ts";
 import { ALIASES } from "./aliases.ts";
 import registerLocalCommands from "./commands/index.ts";
 import registerDirectory from "./directory/index.ts";
 import registerInterfaceCommands from "./interface/index.ts";
+import { registerClaudeKeybindings } from "./keybindings.ts";
 import registerLifecycle from "./lifecycle/index.ts";
 import { COMMANDS } from "./matrix.ts";
 import { CLAUDE_KEYBINDINGS } from "./shortcuts.ts";
@@ -18,10 +20,14 @@ type Names = Pick<ExtensionAPI, "getSessionName" | "setSessionName">;
  * Inicia sessão nova sem turno de modelo. Com `nome`, rotula a sessão ANTERIOR antes de trocar (como o /clear
  * do Claude); se um hook cancelar a troca, o nome anterior volta. Não toca em `ctx` depois do sucesso (ele fica obsoleto).
  */
+export type ClearSessionContext = Pick<ExtensionCommandContext, "isIdle" | "newSession"> & {
+	ui: Pick<ExtensionCommandContext["ui"], "notify">;
+};
+
 export async function clearSession(
 	nycode: Names,
 	args: string,
-	ctx: ExtensionCommandContext,
+	ctx: ClearSessionContext,
 ): Promise<"cleared" | "cancelled" | "busy" | "failed"> {
 	if (!ctx.isIdle()) {
 		ctx.ui.notify("Agente ocupado: interrompa (Esc) antes de usar /clear.", "warning");
@@ -58,7 +64,7 @@ export function helpText(): string {
 		"Compatibilidade Claude Code → Nycode",
 		`/clear, /reset [nome]: sessão nova sem turno de modelo (= /new). Aliases (só no editor TUI): ${aliases}`,
 		"ATENÇÃO: /fork do Nycode ≠ /fork do Claude (cópia em background); /share, /bug e /import do Nycode mantêm a semântica do Nycode.",
-		`Atalhos em keybindings.json:\n  ${keys}`,
+		`Atalhos aplicados em memória a cada início (o que você definir em keybindings.json vence):\n  ${keys}`,
 		"No editor: Ctrl+L redesenha, Ctrl+T alterna tarefas, Ctrl+P/N = ↑/↓, Ctrl+C interrompe; Shift+Tab alterna manual/plan (não todos os modos do Claude); barra invertida + Enter insere nova linha.",
 		"Ctrl+X Ctrl+E: editor externo; Ctrl+X Enter: follow-up; Ctrl+X Ctrl+B: background de subagentes; Ctrl+X Ctrl+K duas vezes em 3 s: cancelar subagentes da sessão.",
 		"? abre o painel de atalhos e /atalhos lista, busca e muda todos (o /hotkeys nativo não lista estes extras).",
@@ -66,7 +72,7 @@ export function helpText(): string {
 	].join("\n");
 }
 
-type Lister = Pick<ExtensionAPI, "getCommands">;
+type Lister = { getCommands(): ReadonlyArray<Pick<SlashCommandInfo, "name" | "source" | "description">> };
 
 /** /help: ajuda de compatibilidade + comandos carregados (extensões, templates, skills) + onde estão os nativos. */
 export function helpAll(nycode: Lister): string {
@@ -99,6 +105,7 @@ export default function (nycode: ExtensionAPI) {
 	registerLifecycle(nycode);
 	registerInterfaceCommands(nycode);
 	registerDirectory(nycode);
+	registerClaudeKeybindings(nycode);
 	for (const name of ["clear", "reset"]) {
 		nycode.registerCommand(name, {
 			description: "Inicia uma sessão nova como /new, sem turno de modelo [nome da sessão anterior]",

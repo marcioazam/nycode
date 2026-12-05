@@ -1,0 +1,3 @@
+packages/durable/test/harness/telemetry/telemetry/events-and-reports.test.ts	packages/durable/test/harness/telemetry/events-and-reports.test.ts
+packages/durable/test/harness/telemetry/telemetry/spans-and-traces.test.ts	packages/durable/test/harness/telemetry/spans-and-traces.test.ts
+packages/durable/test/harness/telemetry/telemetry/telemetry-test-support.ts	packages/durable/test/harness/telemetry/telemetry-test-support.ts

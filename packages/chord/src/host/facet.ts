@@ -7,9 +7,9 @@ import type { AcceptsTable, AdmittedOf, Contract } from "../contracts/index.ts";
 import type { Principal } from "../data/index.ts";
 import type { Contribution, Registry, RegistryProvider } from "../registries/index.ts";
 import type { Watchable } from "../watch.ts";
-import type { Admit } from "./admission.ts";
-import type { Factory } from "./attempt.ts";
-import type { Presence } from "./presence.ts";
+import type { Admit } from "./admission/admission.ts";
+import type { Factory } from "./object/attempt/self.ts";
+import type { Presence } from "./status/presence.ts";
 
 /**
  * What a setup serves types and registries with (valid only while the setup runs), and the host's presence lists and

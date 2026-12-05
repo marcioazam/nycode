@@ -241,11 +241,21 @@ const SERVER_IMPORTS = ["esbuild"];
 /** What their start must not load (a chunk loaded lazily may: a provider SDK's HTTP client, on its first request). */
 const EAGER_IMPORTS = ["http", "https", "node:http", "node:https"];
 
-/** The modules of the server's that a worker's or the supervisor's bundle must not hold anywhere. */
-const SERVER_INPUTS = [
-	/\/node_modules\/esbuild\//,
-	/\/chord\/src\/node\/(http\/http|http\/upgrades|workers\/workers|workers\/base|plugins\/build)\.ts$/,
-];
+/** The packages of the server's that a worker's or the supervisor's bundle must not hold anywhere. */
+const SERVER_PACKAGES = /\/node_modules\/esbuild\//;
+
+/**
+ * Chord's modules of the server's that a worker's or the supervisor's bundle must not hold, as paths under
+ * `packages/chord/src/node/`: its HTTP component, the server side of its workers, its plugin builds. A module that
+ * moves or is split takes its entry along; `test/build-release.test.ts` fails while an entry names no file.
+ */
+export const SERVER_MODULES = [
+	"http/http.ts",
+	"http/upgrades.ts",
+	"workers/workers.ts",
+	"workers/base.ts",
+	"plugins/scripts/build.ts",
+] as const;
 
 /** What their start must not hold (a chunk loaded lazily may: `ws` in a provider SDK's chunk). */
 const EAGER_INPUTS = [/\/node_modules\/ws\//];
@@ -262,13 +272,18 @@ export function checkLean(metafile: Pick<Metafile, "outputs">, output: string): 
 	if (entry === undefined) throw new Error(`build-release: no output ${output}`);
 	const eager = eagerOutputs(metafile, entry);
 	const server = Object.entries(metafile.outputs).flatMap(([path, found]) => {
-		const imports = eager.has(path) ? [...SERVER_IMPORTS, ...EAGER_IMPORTS] : SERVER_IMPORTS;
-		const inputs = eager.has(path) ? [...SERVER_INPUTS, ...EAGER_INPUTS] : SERVER_INPUTS;
+		const isEager = eager.has(path);
+		const imports = isEager ? [...SERVER_IMPORTS, ...EAGER_IMPORTS] : SERVER_IMPORTS;
 		return [
 			...found.imports
 				.filter(({ path: imported }) => imports.includes(imported))
 				.map(({ path: imported }) => imported),
-			...Object.keys(found.inputs).filter((input) => inputs.some((pattern) => pattern.test(input))),
+			...Object.keys(found.inputs).filter(
+				(input) =>
+					SERVER_PACKAGES.test(input) ||
+					SERVER_MODULES.some((module) => input.endsWith(`/chord/src/node/${module}`)) ||
+					(isEager && EAGER_INPUTS.some((pattern) => pattern.test(input))),
+			),
 		];
 	});
 	if (server.length > 0) {

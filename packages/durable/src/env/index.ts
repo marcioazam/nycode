@@ -50,7 +50,7 @@ export class FileError extends Error {
 		super(message, cause === undefined ? undefined : { cause });
 		this.name = "FileError";
 		this.code = code;
-		this.path = path;
+		if (path !== undefined) this.path = path;
 	}
 }
 

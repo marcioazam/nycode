@@ -1,11 +1,12 @@
 /**
  * One-line formatters for the transcript rendering of subagent calls: task titles, Claude-style
- * tool lines, output previews and run stats. Pure strings; the pristine ../render.ts keeps the
+ * tool lines, output previews and run stats. Pure strings; ../render/render.ts keeps the
  * usage, final-output and display-item helpers that the dispatch code shares.
  */
 
 import * as os from "node:os";
 import type { Message } from "@nycode/ai";
+import { sanitizeInline, sanitizeMultiline } from "../../../core/tools/renderers/format.ts";
 import type { Theme } from "../../../modes/interactive/theme/theme.ts";
 
 import { getDisplayItems } from "../render/render.ts";
@@ -36,19 +37,22 @@ function clipWords(text: string, max: number): string {
  */
 export function taskTitle(task: string, fallback: string, max = TITLE_MAX): string {
 	const line =
-		task
+		sanitizeMultiline(task)
 			.replaceAll("{previous}", "")
 			.split("\n")
-			.map((l) => l.replace(/\s+/g, " ").trim())
+			.map((l) => sanitizeInline(l).replace(/\s+/g, " ").trim())
 			.find(Boolean) ?? "";
 	const sentence = line.search(/\.(\s|$)/);
 	const title = sentence >= SENTENCE_MIN ? line.slice(0, sentence) : line;
-	return title ? clipWords(title, max) : fallback;
+	return title ? clipWords(title, max) : sanitizeInline(fallback);
 }
 
 /** The first non-empty line of an output without markdown emphasis, code ticks or heading marks. */
 export function previewLine(output: string, max = LINE_MAX): string {
-	const lines = output.split("\n").filter((l) => l.trim());
+	const lines = sanitizeMultiline(output)
+		.split("\n")
+		.map((l) => sanitizeInline(l))
+		.filter((l) => l.trim());
 	// Agent handbacks open with `status: complete` / `block_kind: none` headers; preview the first real line.
 	const line = lines.find((l) => !/^[a-z_]+: \S+$/.test(l.trim())) ?? lines[0] ?? "";
 	return clip(
@@ -65,14 +69,21 @@ function shortenPath(p: string): string {
 	return p === home || p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p;
 }
 
-const str = (v: unknown, fallback: string): string => (typeof v === "string" && v ? v : fallback);
+const str = (v: unknown, fallback: string): string => {
+	if (typeof v !== "string" || !v) return fallback;
+	return sanitizeInline(v) || fallback;
+};
+const firstCommandLine = (v: unknown): string => {
+	if (typeof v !== "string" || !v) return ELLIPSIS;
+	return sanitizeInline(sanitizeMultiline(v).split("\n")[0] ?? "") || ELLIPSIS;
+};
 const pathOf = (a: Record<string, unknown>, fallback: string): string =>
 	shortenPath(str(a.file_path ?? a.path, fallback));
 
 /** A range only when Nycode was asked for one: both offset and limit, or an open-ended offset. */
 function readArg(a: Record<string, unknown>): string {
-	const offset = typeof a.offset === "number" ? a.offset : undefined;
-	const limit = typeof a.limit === "number" && a.limit > 0 ? a.limit : undefined;
+	const offset = typeof a.offset === "number" && Number.isFinite(a.offset) ? a.offset : undefined;
+	const limit = typeof a.limit === "number" && Number.isFinite(a.limit) && a.limit > 0 ? a.limit : undefined;
 	const path = pathOf(a, ELLIPSIS);
 	if (offset === undefined) return path;
 	return `${path}:${offset}-${limit === undefined ? "" : offset + limit - 1}`;
@@ -81,7 +92,7 @@ function readArg(a: Record<string, unknown>): string {
 // A Map, not an object literal: a tool named after an Object.prototype key (constructor,
 // toString) must fall through to the generic preview.
 const TOOLS = new Map<string, [verb: string, arg: (a: Record<string, unknown>) => string]>([
-	["bash", ["Bash", (a) => clip(str(a.command, ELLIPSIS).split("\n")[0], 60)]],
+	["bash", ["Bash", (a) => clip(firstCommandLine(a.command), 60)]],
 	["read", ["Read", readArg]],
 	[
 		"write",
@@ -94,13 +105,24 @@ const TOOLS = new Map<string, [verb: string, arg: (a: Record<string, unknown>) =
 	["edit", ["Edit", (a) => pathOf(a, ELLIPSIS)]],
 	["ls", ["Ls", (a) => pathOf(a, ".")]],
 	["find", ["Find", (a) => `${str(a.pattern, "*")} in ${pathOf(a, ".")}`]],
-	["grep", ["Grep", (a) => `/${str(a.pattern, "")}/ in ${pathOf(a, ".")}`]],
+	[
+		"grep",
+		["Grep", (a) => `/${typeof a.pattern === "string" ? sanitizeInline(a.pattern) : ""}/ in ${pathOf(a, ".")}`],
+	],
 ]);
+
+function safeStringify(args: Record<string, unknown>): string {
+	try {
+		return JSON.stringify(args) ?? "{}";
+	} catch {
+		return "[unserializable]";
+	}
+}
 
 export function toolParts(name: string, args: Record<string, unknown>): { verb: string; arg: string } {
 	const tool = TOOLS.get(name);
 	if (tool) return { verb: tool[0], arg: tool[1](args) };
-	return { verb: name, arg: clip(JSON.stringify(args), 50) };
+	return { verb: sanitizeInline(name) || ELLIPSIS, arg: clip(sanitizeInline(safeStringify(args)), 50) };
 }
 
 export const toolLine = (name: string, args: Record<string, unknown>, max = LINE_MAX): string => {
@@ -125,10 +147,17 @@ export function resultStats(r: {
 	messages: Message[];
 	usage: { input: number; output: number; cost: number; contextTokens?: number };
 }): RunStats {
-	const stamps = r.messages
-		.map((m) => (m as { timestamp?: unknown }).timestamp)
-		.filter((t): t is number => typeof t === "number");
-	const span = stamps.length > 1 ? Math.max(...stamps) - Math.min(...stamps) : 0;
+	let minStamp = Number.POSITIVE_INFINITY;
+	let maxStamp = Number.NEGATIVE_INFINITY;
+	let count = 0;
+	for (const m of r.messages) {
+		if (Number.isFinite(m.timestamp)) {
+			if (m.timestamp < minStamp) minStamp = m.timestamp;
+			if (m.timestamp > maxStamp) maxStamp = m.timestamp;
+			count++;
+		}
+	}
+	const span = count > 1 ? maxStamp - minStamp : 0;
 	return {
 		tools: getDisplayItems(r.messages).filter((i) => i.type === "toolCall").length,
 		tokens: r.usage.contextTokens || r.usage.input + r.usage.output,

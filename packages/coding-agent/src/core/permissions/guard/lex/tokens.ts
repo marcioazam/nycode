@@ -1,6 +1,7 @@
 // Bash words of the guard: line continuations, newlines as separators, tokens, short and long flags.
 // Port of the first half of permissions/parse.py; every loop is linear in the size of the command.
 import { shlexSplit } from "../shlex.ts";
+import { expandBraces } from "./braces.ts";
 
 /** Stable id of a guard rule, reported in the verdict and the audit log (rules older than the ids carry none). */
 export type GuardRuleId =
@@ -77,7 +78,7 @@ function splitGluedGroups(token: string): string[] {
 /** The words of the guard's tokenizer: POSIX shlex with punctuation runs; unbalanced quotes fall back to a rough cut. */
 export function tokenize(cmd: string): string[] {
 	try {
-		return shlexSplit(newlinesToSeparators(cmd), true).flatMap(splitGluedGroups);
+		return shlexSplit(expandBraces(newlinesToSeparators(cmd)), true).flatMap(splitGluedGroups);
 	} catch {
 		return cmd.replaceAll("\n", " ; ").match(/\|\||&&|[;|&]|[^\s;|&]+/g) ?? [];
 	}

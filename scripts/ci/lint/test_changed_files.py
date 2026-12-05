@@ -37,6 +37,14 @@ def changed(repo: Path, base: str) -> list[str]:
     return [entry.decode("utf-8") for entry in raw[:-1].split(b"\0")]
 
 
+def changed_auto(repo: Path) -> tuple[int, bytes, bytes]:
+    env = {k: v for k, v in os.environ.items() if k != "BASE_SHA"}
+    out = subprocess.run(
+        ["bash", str(SCRIPT)], cwd=repo, env=env, check=False, capture_output=True
+    )
+    return out.returncode, out.stdout, out.stderr
+
+
 def commit(repo: Path, files: dict[str, str], message: str) -> str:
     for name, text in files.items():
         path = repo / name
@@ -45,6 +53,15 @@ def commit(repo: Path, files: dict[str, str], message: str) -> str:
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", message)
     return git(repo, "rev-parse", "HEAD")
+
+
+def test_single_commit_repo_falls_back_to_the_empty_tree(tmp_path: Path) -> None:
+    """The empty-tree fallback must not concatenate the failed HEAD~1 parse with the tree id."""
+    git(tmp_path, "init", "-q", "-b", "main")
+    commit(tmp_path, {"a.py": "x = 1\n"}, "initial")
+    code, out, err = changed_auto(tmp_path)
+    assert code == 0, err.decode()
+    assert out == b"a.py\0"
 
 
 def test_sync_skips_files_equal_to_the_image(tmp_path: Path) -> None:

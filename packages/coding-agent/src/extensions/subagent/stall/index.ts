@@ -25,7 +25,8 @@ export function stallWarnEnabled(env: Record<string, string | undefined> = proce
 
 /** Wait before the next warning once `warned` warnings went out for the same quiet stretch. */
 export function stallIntervalMs(warned: number): number {
-	return Math.min(STALL_FIRST_MS * 2 ** warned, STALL_MAX_MS);
+	const step = Number.isFinite(warned) && warned > 0 ? warned : 0;
+	return Math.min(STALL_FIRST_MS * 2 ** step, STALL_MAX_MS);
 }
 
 /** What the coordinator reads about a quiet run. */
@@ -57,6 +58,7 @@ export function createStallWatch(
 ): StallWatch {
 	const warned = new Map<string, Warned>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let generation = 0;
 
 	const dueAt = (run: StallRun): number => {
 		const record = warned.get(run.id);
@@ -66,6 +68,7 @@ export function createStallWatch(
 	};
 
 	const check = (): void => {
+		const currentGen = generation;
 		clearTimeout(timer);
 		timer = undefined;
 		const t = now();
@@ -77,11 +80,16 @@ export function createStallWatch(
 				const record = warned.get(run.id);
 				const count = record?.since === run.progressAt ? record.count + 1 : 1;
 				warned.set(run.id, { since: run.progressAt, count, at: t });
-				warn(run, t - run.progressAt);
+				try {
+					warn(run, t - run.progressAt);
+				} catch {
+					// Warning delivery failure must never escape a timer callback or stop the stall clock.
+				}
+				if (generation !== currentGen) return;
 			}
 			next = Math.min(next, dueAt(run));
 		}
-		if (next === Number.POSITIVE_INFINITY) return;
+		if (generation !== currentGen || next === Number.POSITIVE_INFINITY) return;
 		timer = setTimeout(check, Math.min(Math.max(0, next - t), CHECK_EVERY_MS));
 		timer.unref?.();
 	};
@@ -89,6 +97,7 @@ export function createStallWatch(
 	return {
 		arm: check,
 		stop() {
+			generation++;
 			clearTimeout(timer);
 			timer = undefined;
 			warned.clear();

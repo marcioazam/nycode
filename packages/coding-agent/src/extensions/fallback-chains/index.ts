@@ -1,15 +1,16 @@
 /**
- * Declarative virtual-model fallback chains and per-provider concurrency wiring.
+ * Declarative fallback chains extension.
  *
- * Reads `retry.fallbackChains` and `retry.provider.maxInFlightRequests` from `settings.json`.
+ * Registers virtual models from `settings.retry.fallbackChains` and configures
+ * per-provider max in-flight concurrency from `settings.retry.provider.maxInFlightRequests`.
  * Failover is strictly disabled when `/travar-modelos` (`NYCODE_MODEL_LOCK`), `NYCODE_BENCH=1`,
  * or `NYCODE_NO_FALLBACK=1` is set so benchmark runs never silently switch models.
  */
-import { type Api, isRetryableAssistantError, type Message, type Model } from "@nycode/ai";
+import { type Api, type AssistantMessage, isRetryableAssistantError, type Model } from "@nycode/ai";
 import { estimateContextTokens } from "../../core/compaction/index.ts";
-import type { ExtensionAPI } from "../../core/extensions/types.ts";
-import type { ModelRegistry } from "../../core/model-registry.ts";
-import type { ModelRoute, ModelRouteRequest, VirtualModelDefinition } from "../../core/virtual-models.ts";
+import type { ExtensionAPI, ExtensionContext, SessionStartEvent } from "../../core/extensions/types.ts";
+import type { ModelRegistry } from "../../core/models/model-registry.ts";
+import type { ModelRoute, ModelRouteRequest, VirtualModelDefinition } from "../../core/models/virtual-models.ts";
 
 export const DEFAULT_FALLBACK_COOLDOWN_MS = 60_000;
 
@@ -40,9 +41,9 @@ export function isFallbackChainsBlocked(env: Readonly<Record<string, string | un
 	return Boolean(env.NYCODE_MODEL_LOCK?.trim()) || env.NYCODE_BENCH === "1" || env.NYCODE_NO_FALLBACK === "1";
 }
 
-function isEligibleFallbackFailure(message: { stopReason: string; errorMessage?: string }): boolean {
+function isEligibleFallbackFailure(message: AssistantMessage): boolean {
 	if (message.stopReason !== "error" || !message.errorMessage) return false;
-	if (isRetryableAssistantError(message as Parameters<typeof isRetryableAssistantError>[0])) return true;
+	if (isRetryableAssistantError(message)) return true;
 	return /\b(?:429|500|502|503|504|529|overloaded|unavailable)\b/i.test(message.errorMessage);
 }
 
@@ -52,15 +53,16 @@ function normalizeChainConfig(raw: unknown): FallbackChainConfig | undefined {
 		return models.length > 0 ? { models } : undefined;
 	}
 	if (!raw || typeof raw !== "object") return undefined;
-	const record = raw as { models?: unknown; cooldownMs?: unknown };
-	if (!Array.isArray(record.models)) return undefined;
-	const models = record.models.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+	const rawModels: unknown = Reflect.get(raw, "models");
+	if (!Array.isArray(rawModels)) return undefined;
+	const models = rawModels.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
 	if (models.length === 0) return undefined;
+	const rawCooldown: unknown = Reflect.get(raw, "cooldownMs");
 	const cooldownMs =
-		typeof record.cooldownMs === "number" && Number.isSafeInteger(record.cooldownMs) && record.cooldownMs >= 0
-			? record.cooldownMs
+		typeof rawCooldown === "number" && Number.isSafeInteger(rawCooldown) && rawCooldown >= 0
+			? rawCooldown
 			: undefined;
-	return { models, cooldownMs };
+	return cooldownMs === undefined ? { models } : { models, cooldownMs };
 }
 
 export interface CreateFallbackVirtualModelOptions {
@@ -99,11 +101,17 @@ export function createFallbackVirtualModel(
 
 			// Under NYCODE_MODEL_LOCK or NYCODE_BENCH, never fail over across models.
 			if (isFallbackChainsBlocked(env)) {
-				const primary = resolveCandidate(options.config.models[0]!);
-				if (!primary) {
-					throw new Error(`Fallback chain primary model "${options.config.models[0]}" not found.`);
+				const primarySelector = options.config.models[0];
+				if (!primarySelector) {
+					throw new Error(`Fallback chain "${options.chainKey}" has no configured models.`);
 				}
-				return { model: primary, thinkingLevel: request.thinkingLevel, state: request.state };
+				const primary = resolveCandidate(primarySelector);
+				if (!primary) {
+					throw new Error(`Fallback chain primary model "${primarySelector}" not found.`);
+				}
+				return request.state === undefined
+					? { model: primary, thinkingLevel: request.thinkingLevel }
+					: { model: primary, thinkingLevel: request.thinkingLevel, state: request.state };
 			}
 
 			if (request.reason === "retry" && request.failed && isEligibleFallbackFailure(request.failed.message)) {
@@ -111,7 +119,7 @@ export function createFallbackVirtualModel(
 				cooldownUntil[failedKey] = now + cooldownMs;
 			}
 
-			const estimatedTokens = estimateContextTokens(request.messages as Message[]).tokens;
+			const estimatedTokens = estimateContextTokens([...request.messages]).tokens;
 			let firstAvailable: Model<Api> | undefined;
 
 			for (const selector of options.config.models) {
@@ -143,7 +151,21 @@ export function createFallbackVirtualModel(
 	};
 }
 
-export default function fallbackChainsExtension(nycode: ExtensionAPI): void {
+export interface FallbackExtensionContext {
+	hasUI: boolean;
+	ui: Pick<ExtensionContext["ui"], "notify">;
+	modelRegistry: Pick<
+		ModelRegistry,
+		"find" | "hasConfiguredAuth" | "registerVirtualModel" | "unregisterVirtualModel" | "setMaxInFlightRequests"
+	>;
+}
+
+export interface FallbackExtensionAPI {
+	getSettings: ExtensionAPI["getSettings"];
+	on(event: "session_start", handler: (event: SessionStartEvent, ctx: FallbackExtensionContext) => void): void;
+}
+
+export default function fallbackChainsExtension(nycode: FallbackExtensionAPI): void {
 	const registeredVirtualModels: Array<{ provider: string; id: string }> = [];
 
 	nycode.on("session_start", (_event, ctx) => {
@@ -165,8 +187,16 @@ export default function fallbackChainsExtension(nycode: ExtensionAPI): void {
 				config: normalized,
 				registry: ctx.modelRegistry,
 			});
-			ctx.modelRegistry.registerVirtualModel(definition);
-			registeredVirtualModels.push({ provider: definition.provider, id: definition.id });
+			if (!definition.provider || !definition.id) continue;
+			try {
+				ctx.modelRegistry.registerVirtualModel(definition);
+				registeredVirtualModels.push({ provider: definition.provider, id: definition.id });
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				if (ctx.hasUI) {
+					ctx.ui.notify(`Skipped fallback chain "${chainKey}": ${message}`, "warning");
+				}
+			}
 		}
 	});
 }

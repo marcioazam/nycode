@@ -2,7 +2,7 @@
 import type { ActiveRun } from "../checkpoint/active-runs.ts";
 
 /** The notice text, or undefined when no run is active. */
-export function buildForkNotice(runs: ActiveRun[]): string | undefined {
+export function buildForkNotice(runs: readonly ActiveRun[]): string | undefined {
 	if (runs.length === 0) return undefined;
 	return [
 		`This session is a fork. ${runs.length} subagent run${runs.length === 1 ? " is" : "s are"} still working from before the fork`,

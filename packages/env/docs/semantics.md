@@ -1,7 +1,7 @@
 # Semantics
 
 The reference is Durable's `NodeExecutionEnv` (`packages/durable/src/env/node.ts`) on the remote machine. Durable's
-env conformance suite and `test/differential.test.ts` check each rule below.
+env conformance suite and `test/execution-env/differential.test.ts` check each rule below.
 
 ## Split of work
 

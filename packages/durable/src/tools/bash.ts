@@ -1,6 +1,6 @@
 import type { Context } from "@nycode/chord/context";
 import { bool, num, obj, opt, type Static, str } from "@nycode/schema";
-import { defineTool } from "../harness/define.ts";
+import { defineTool } from "../harness/extensions/define.ts";
 import type { ToolExecutionApi, ToolExecutionResult, ToolRegistration } from "../harness/types.ts";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES } from "../truncate.ts";
 import { requireEnv } from "./env.ts";

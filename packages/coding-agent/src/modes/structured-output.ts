@@ -62,6 +62,10 @@ function readSchemaFile(filePath: string): string {
 		const msg = error instanceof Error ? error.message : String(error);
 		throw new Error(`Cannot read --json-schema file "${filePath}": ${msg}`);
 	}
+	// A directory fails to read with a raw EISDIR; a device such as /dev/zero reports size 0 and never ends.
+	if (!stat.isFile()) {
+		throw new Error(`Cannot read --json-schema file "${filePath}": not a regular file`);
+	}
 	if (stat.size > MAX_JSON_SCHEMA_BYTES) {
 		throw new Error(
 			`--json-schema file "${filePath}" exceeds maximum allowed size of ${MAX_JSON_SCHEMA_BYTES} bytes.`,
@@ -150,12 +154,6 @@ export function preflightJsonSchema(schema: Record<string, unknown>): void {
 /** Validate a candidate JSON value against a JSON Schema using `@nycode/ai`'s zero-eval validator. */
 export function validateAgainstJsonSchema(schema: Record<string, unknown>, candidate: unknown): SchemaValidationResult {
 	const { tool, wrapped } = buildValidationTool(schema);
-	const argsRecord: Record<string, unknown> = wrapped
-		? { value: candidate }
-		: candidate && typeof candidate === "object" && !Array.isArray(candidate)
-			? (candidate as Record<string, unknown>)
-			: { __nonObjectCandidate: candidate };
-
 	if (!wrapped && (!candidate || typeof candidate !== "object" || Array.isArray(candidate))) {
 		return {
 			kind: "error",
@@ -163,6 +161,7 @@ export function validateAgainstJsonSchema(schema: Record<string, unknown>, candi
 			message: "Schema validation failed:\n- root: Expected a JSON object matching the required schema.",
 		};
 	}
+	const argsRecord = wrapped ? { value: candidate } : (candidate as Record<string, unknown>);
 
 	try {
 		const validated = validateToolArguments(tool, {
@@ -201,7 +200,7 @@ export function extractJsonCandidate(
 	let match = fenceRe.exec(trimmed);
 	while (match !== null) {
 		try {
-			return { kind: "found", value: JSON.parse(match[1].trim()) };
+			return { kind: "found", value: JSON.parse((match[1] ?? "").trim()) };
 		} catch {
 			match = fenceRe.exec(trimmed);
 		}
@@ -247,11 +246,10 @@ export function findStructuredOutputToolPayload(
 			acceptedCallIds.add(msg.toolCallId);
 		}
 	}
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const msg = messages[i];
+	for (const msg of messages.toReversed()) {
 		if (msg.role !== "assistant" || !Array.isArray(msg.content)) continue;
-		for (let j = msg.content.length - 1; j >= 0; j--) {
-			const part = msg.content[j] as { type?: string; id?: string; name?: string; arguments?: unknown };
+		for (const rawPart of msg.content.toReversed()) {
+			const part = rawPart as { type?: string; id?: string; name?: string; arguments?: unknown } | null | undefined;
 			if (part?.type !== "toolCall" || part.name !== STRUCTURED_OUTPUT_TOOL_NAME) continue;
 			if (acceptedCallIds.size > 0 && part.id && !acceptedCallIds.has(part.id)) continue;
 			const { wrapped } = buildValidationTool(schema);

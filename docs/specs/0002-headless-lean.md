@@ -123,7 +123,7 @@ corte e do produto: `personal.md` (~2.500 tok) é do overlay do dono; reduzi-lo 
 
 ## Testes
 
-- `packages/coding-agent/test/harness/extensions/headless-lean/index.test.ts` (no harness Nycode: `node --experimental-strip-types --test extensions/headless-lean/index.test.ts`; o executor no Nycode é definido na conversão do teste, F7)
+- `packages/coding-agent/test/extensions/headless-lean/index.test.ts` (no harness Nycode: `node --experimental-strip-types --test extensions/headless-lean/index.test.ts`; o executor no Nycode é definido na conversão do teste, F7)
 
 ## Reverter
 

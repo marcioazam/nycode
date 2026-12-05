@@ -3,7 +3,7 @@
 
 import { checkName } from "./names.ts";
 import { joinKey, type Params, type ParamsData, type RequiredFields, readParams } from "./params.ts";
-import type { Static } from "./schema.ts";
+import type { Static } from "./schema/constructors.ts";
 
 /** What an address's type needs of its kind: the name and the params, type only. */
 export type KindShape = { readonly kind: string; readonly "~params"?: Params };

@@ -48,24 +48,25 @@ export function streamDevin(
 			}
 			stream.push({ type: "start", partial: output });
 
+			const topP = topPOf(model, options);
 			for await (const event of streamChatEvents({
 				apiKey,
 				modelUid,
-				systemPrompt: mapped.systemPrompt,
+				...(mapped.systemPrompt !== undefined ? { systemPrompt: mapped.systemPrompt } : {}),
 				messages: mapped.messages,
-				tools: mapped.tools.length > 0 ? mapped.tools : undefined,
+				...(mapped.tools.length > 0 ? { tools: mapped.tools } : {}),
 				// The upstream answers a max_tokens above the context window with an opaque internal error.
 				maxTokens: Math.min(options?.maxTokens ?? model.maxTokens, model.contextWindow),
-				temperature: options?.temperature,
-				topP: topPOf(model, options),
-				toolChoice: options?.toolChoice,
-				signal: options?.signal,
+				...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
+				...(topP !== undefined ? { topP } : {}),
+				...(options?.toolChoice !== undefined ? { toolChoice: options.toolChoice } : {}),
+				...(options?.signal !== undefined ? { signal: options.signal } : {}),
 			})) {
 				assembler.apply(event);
 			}
 
 			assembler.close();
-			if (output.stopReason === "error") throw new Error(output.errorMessage);
+			if (output.stopReason === "error") throw new Error(output.errorMessage ?? "Devin request failed");
 			if (assembler.isEmpty()) throw new Error(EMPTY_STREAM_MESSAGE);
 			stream.push({ type: "done", reason: output.stopReason as "stop" | "length" | "toolUse", message: output });
 			stream.end();

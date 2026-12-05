@@ -12,7 +12,7 @@ import {
 } from "../../src/host/index.ts";
 import { defineRegistry } from "../../src/registries/index.ts";
 import { constant } from "../../src/state/index.ts";
-import { loaded } from "../support.ts";
+import { loaded } from "../support/hosts.ts";
 
 const Info = local("app.info", { version: 1, params: {}, members: { n: int() } });
 

@@ -12,7 +12,7 @@ The brief is filled out when the slice is next.
 
 **Also read (docs audit, 2026-11-14; "Chord dec." is `packages/chord/docs/decisions.md` by entry title and line, "archive" is `../archive/`, "research" is `/home/badlogic/chord-notes/research/p3-people-2026-11-13/` on slayer):**
 
--  Chord dec. "Files v2" (2657), "The app kit, point 5" (2303), "Blobs and derived data" (811); design §23
-  "Chunked transfers"; kit `src/node/app/files.ts`, `files-entry.ts`, `files-index.ts`, `uploads.ts`, `blobs.ts`;
+- Chord dec. "Files v2" (2657), "The app kit, point 5" (2303), "Blobs and derived data" (811); design §23
+  "Chunked transfers"; kit `src/node/app/files/files.ts`, `files-entry.ts`, `files-index.ts`, `uploads.ts`, `blobs.ts`;
   `apps/p2/docs/artifacts.md`; p2 `plugins/files`, `artifacts`, `send-file`, `workspace`; `src/web/artifact-kinds.ts`;
   `rundown/book.md:1217-1280` (the artifact row); Chord "p3 domain points" (`SessionFiles {session}`).

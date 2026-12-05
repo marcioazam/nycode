@@ -26,8 +26,9 @@ export {
 	type UploadResult,
 	uploadSession,
 } from "./client.ts";
-export type { FileResult, SyncFileInfo, SyncFileReader, SyncFileSystem } from "./files.ts";
-export { checkSessionId, FileSystemSyncRemote } from "./filesystem.ts";
+export type { FileResult, SyncFileInfo, SyncFileReader, SyncFileSystem } from "./directory-backed/files.ts";
+export { checkSessionId, FileSystemSyncRemote } from "./directory-backed/filesystem.ts";
+export { FileSyncStateStore } from "./directory-backed/state.ts";
 export { decodeLogLine, encodeLogLine, LOG_VERSION, LogFormatError } from "./lines.ts";
 export {
 	type BatchInfo,
@@ -48,4 +49,3 @@ export {
 	type SessionSyncUploader,
 	SYNC_PROTOCOL,
 } from "./remote.ts";
-export { FileSyncStateStore } from "./state.ts";

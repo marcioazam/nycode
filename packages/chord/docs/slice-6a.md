@@ -126,7 +126,7 @@ A facet's setup declares only `host.serve` and `host.references` (`self.contribu
 (`FacetSelf.on`/`onLive`), the facet's `Documents` and line, the lock order across two lines, `Documents.facet`,
 `Transaction.#facetLine`/`close()`, the facet hydration and routine start in `host.ts#setUp`, the facet drain in
 `#close`, `ChordHost.#facets` beyond the names, and their tests (`facet.test.ts`, the facet cases of
-`routines.test.ts` and `documents`/`transaction` tests, `support.ts` helpers). A facet cannot fail after `load` (a
+`routines/` and `documents`/`transaction` tests, `support.ts` helpers). A facet cannot fail after `load` (a
 throwing setup still rejects `load`, slice 2). A transaction covers only its own object.
 
 ### 1.2 Objects own documents, line and job runs (decisions "Documents and the line belong to the object", "Job runs belong to the object")
@@ -192,7 +192,7 @@ their calls into it fail.
 
 - `ctx.get` checks the call's abort signal first (an ended handler creates nothing).
 - **Names** (decision "Restricted names instead of assigned table names"): object type names and host kind names use
-  `[a-z0-9@/._~-]+`, lowercase, checked at declaration (`contracts/declare.ts`, `host-kind.ts`); `hostKind("client")`
+  `[a-z0-9@/._~-]+`, lowercase, checked at declaration (`contracts/contract/declare.ts`, `host-kind.ts`); `hostKind("client")`
   is refused.
 - **Errors:** a new `HostError` kinds `storage_failed { error }` and `object_failed { object, cause }`; a new reason
   `unavailable/storage_failed` in the protocol's reason list (the test pinning the list changes; `PROTOCOL_VERSION`
@@ -257,7 +257,7 @@ their calls into it fail.
 
 ## 4. Transactions (decision "A Chord transaction enters the commit step as Durable's does")
 
-```
+```text
 take the object's line
   -> run fn (only await tx.*)
   -> abort or error: discard everything, reject
@@ -410,7 +410,7 @@ take the object's line
     its indexes, no replay.
   - **Shared with contracts:** `hash64`, L1's `snapshotSchema` normal form per column, `Increment<N>` and the "returns
     the editor it was given" check move into one shared module; the table history is its own concept
-    (`store/table-history.ts`, `store/table-evolve.ts`), not contracts' `Draft`, `Editor` or `checkAccepts`.
+    (`store/tables/table-history.ts`, `store/tables/table-evolve.ts`), not contracts' `Draft`, `Editor` or `checkAccepts`.
 - **Where and when:** at the owning object's activation, after its persisted documents loaded and before its
   references are bound, on the store that owns the data (a replica never migrates). The attempt's `readyTimeout`
   deadline is paused while eager migration work runs and resumed with its remaining budget (one pause scope over the
@@ -472,7 +472,7 @@ take the object's line
   `latest` the current value as the base); an `end` with the counts. Retired `latest` records, blobs, the outbox and
   sync state are not in it; tables of plugins that are not loaded travel along.
 
-  ```
+  ```text
   {"kind":"manifest","format":1,"lastSeq":4812,"schema":1}
   {"kind":"table","table":"session:file-history.store:edits","version":4,"state":"ready","columns":{…},"key":["id"]}
   {"kind":"put","table":"session:file-history.store:edits","row":{…},"v":4,"columns":{"meta":1}}
@@ -495,7 +495,7 @@ take the object's line
 
 ## 14. Benchmarks and tests
 
-- **Benchmarks** (`test/bench/store.ts`, results in `benchmarks.md`), the gate (decision "The commit-step
+- **Benchmarks** (`test/bench/store/store.ts`, results in `benchmarks.md`), the gate (decision "The commit-step
   benchmark"): the store without outbox no slower than Durable's `SqliteStorage` per commit on (a) one document delta,
   (b) one table `put` (against `SqliteStorage`'s entry append), (c) 1,000 commits back to back, with and without a
   watched document; bursts (median and p95 over several runs), memory after GC, the same pragmas and file system. The

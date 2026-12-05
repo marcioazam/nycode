@@ -13,13 +13,22 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import type { ExtensionAPI, ExtensionCommandContext } from "../../../core/extensions/types.ts";
+import type { ExtensionCommandContext } from "../../../core/extensions/types.ts";
 import { appendToRootArray, rootArray, undoEdits } from "./jsonc.ts";
 import { ALACRITTY_ENTRY, analyze, appendToml, detect, entryFor, type Target } from "./targets.ts";
 import { assertOnlyAppended, pythonToml, type TomlParse } from "./toml.ts";
 
 const MAX_BYTES = 1 << 20;
-type Ctx = Pick<ExtensionCommandContext, "ui" | "hasUI">;
+export type TerminalSetupContext = {
+	hasUI: boolean;
+	ui: Pick<ExtensionCommandContext["ui"], "notify" | "confirm" | "select">;
+};
+export interface TerminalSetupRegisterAPI {
+	registerCommand(
+		name: string,
+		options: { description?: string; handler: (args: string, ctx: TerminalSetupContext) => Promise<void> },
+	): void;
+}
 export interface SetupDeps {
 	env?: Record<string, string | undefined>;
 	platform?: string;
@@ -72,8 +81,13 @@ function commit(t: Target, old: string | undefined, text: string, d: SetupDeps):
 			try {
 				if (readFileSync(real, "utf8") !== old) {
 					const back = `${real}.${hex}.restore`;
-					copyFileSync(bak, back);
-					renameSync(back, real);
+					try {
+						copyFileSync(bak, back);
+						renameSync(back, real);
+					} catch (restoreErr) {
+						rmSync(back, { force: true });
+						throw restoreErr;
+					}
 				}
 				rmSync(bak, { force: true });
 			} catch {
@@ -83,7 +97,7 @@ function commit(t: Target, old: string | undefined, text: string, d: SetupDeps):
 	}
 }
 
-export async function terminalSetup(ctx: Ctx, args: string, d: SetupDeps = {}): Promise<SetupResult> {
+export async function terminalSetup(ctx: TerminalSetupContext, args: string, d: SetupDeps = {}): Promise<SetupResult> {
 	const say = (m: string, t: "info" | "warning" | "error" = "info") => ctx.ui.notify(m, t);
 	if (args.trim()) {
 		say("/terminal-setup não aceita argumentos.", "error");
@@ -107,7 +121,8 @@ export async function terminalSetup(ctx: Ctx, args: string, d: SetupDeps = {}): 
 		say("/terminal-setup exige confirmação interativa; nada foi gravado.", "error");
 		return "refused";
 	}
-	let target = det.targets[0]!;
+	let target = det.targets[0];
+	if (!target) return "unavailable";
 	if (det.targets.length > 1) {
 		const pick = await ctx.ui.select(
 			"Qual editor configurar?",
@@ -177,7 +192,7 @@ export async function terminalSetup(ctx: Ctx, args: string, d: SetupDeps = {}): 
 	}
 }
 
-export function registerTerminalSetup(nycode: ExtensionAPI, d?: SetupDeps): void {
+export function registerTerminalSetup(nycode: TerminalSetupRegisterAPI, d?: SetupDeps): void {
 	nycode.registerCommand("terminal-setup", {
 		description:
 			"Instala a vinculação Shift+Enter (nova linha) no terminal detectado: VS Code, Cursor, Zed ou Alacritty",

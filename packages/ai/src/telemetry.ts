@@ -9,8 +9,8 @@ import {
 	type TelemetrySpan,
 } from "@nycode/telemetry";
 import type { LazyStreamObserver } from "./api/lazy.ts";
-import type { Api, Model } from "./types.ts";
-import { sanitizeErrorText } from "./utils/text.ts";
+import type { Api, Model } from "./types/model-types.ts";
+import { sanitizeErrorText } from "./utils/text/text.ts";
 
 const provider = { type: "string", description: "Provider identifier.", required: true } as const;
 const model = { type: "string", description: "Requested model identifier.", required: true } as const;

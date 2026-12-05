@@ -1,7 +1,7 @@
 // Traduz a sessão JSONL do Nycode (v3) para o transcript no formato do Claude Code que o claude-hud lê, para as linhas de
 // atividade do HUD (tools, todos, skills, MCP) funcionarem no Nycode. Usado por claude-hud-statusline.mjs.
 // Incremental: guarda o deslocamento lido e o estado (todos, nomes de chamadas) em <saída>.state.json e só converte as
-// linhas novas; se a sessão encolher ou trocar, refaz do zero. Testes: test/harness/statusline/claude-hud-nycode-transcript.test.mjs.
+// linhas novas; se a sessão encolher ou trocar, refaz do zero. Testes: test/resources/statusline/claude-hud-nycode-transcript.test.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 

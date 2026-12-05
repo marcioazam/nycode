@@ -12,6 +12,21 @@ export const DEVIN_API_HOST = "https://server.codeium.com";
  * arrive, the stream belongs to the caller and is never replayed. Redirects are refused so a 3xx cannot move the
  * credentialed POST to another host.
  */
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+	if (signal?.aborted) return Promise.reject(new Error("Aborted"));
+	return new Promise<void>((resolve, reject) => {
+		const onAbort = (): void => {
+			clearTimeout(timer);
+			reject(new Error("Aborted"));
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+}
+
 export async function fetchWithRetry(
 	input: string,
 	init: RequestInit,
@@ -22,12 +37,12 @@ export async function fetchWithRetry(
 	for (let attempt = 0; attempt < 3; attempt++) {
 		if (signal?.aborted) throw new Error("Aborted");
 		try {
-			return await fetch(input, { ...init, signal, redirect: "error" });
+			return await fetch(input, { ...init, ...(signal !== undefined ? { signal } : {}), redirect: "error" });
 		} catch (error) {
 			if (signal?.aborted) throw new Error("Aborted");
 			lastError = error;
 			if (attempt === 2 || shouldRetry?.(error) === false) throw error;
-			await new Promise((resolve) => setTimeout(resolve, (400 << attempt) + Math.floor(Math.random() * 400)));
+			await abortableSleep((400 << attempt) + Math.floor(Math.random() * 400), signal);
 		}
 	}
 	throw lastError;

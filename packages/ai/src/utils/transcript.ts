@@ -1,7 +1,8 @@
-import type { Context, Message, SystemMessage, Tool, ToolReference, TranscriptContext } from "../types.ts";
-import { contentText, getSystemMessageText } from "./text.ts";
+import type { Message, SystemMessage } from "../types/messages.ts";
+import type { Context, Tool, ToolReference, TranscriptContext } from "../types/tools-and-context.ts";
+import { contentText, getSystemMessageText } from "./text/text.ts";
 
-export type { TranscriptContext } from "../types.ts";
+export type { TranscriptContext } from "../types/tools-and-context.ts";
 
 /**
  * Build the leading system message for a prompt and tool set. Returns undefined when
@@ -223,8 +224,7 @@ function findLastNonAdditiveToolChange(systemMessages: readonly SystemMessage[])
 	// removed tool that a later tool message declares again (verified October 2026).
 	const declared = new Set<string>();
 	let last = -1;
-	for (let index = 0; index < systemMessages.length; index++) {
-		const message = systemMessages[index];
+	for (const [index, message] of systemMessages.entries()) {
 		if ((message.toolsRemoved?.length ?? 0) > 0) last = index;
 		for (const tool of message.toolsAdded ?? []) {
 			if (declared.has(tool.name)) last = index;

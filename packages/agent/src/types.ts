@@ -125,6 +125,7 @@ export interface AfterToolCallContext {
 	/** Validated tool arguments for the target tool schema. */
 	args: unknown;
 	/** The executed tool result before any `afterToolCall` overrides are applied. */
+	// `any`: the hook sees results of every tool, whose details types differ (public type).
 	result: AgentToolResult<any>;
 	/** Whether the executed tool result is currently treated as an error. */
 	isError: boolean;
@@ -165,6 +166,7 @@ export interface AgentLoopTurnUpdate {
 	/** Messages to append before the next provider request, with normal lifecycle events. */
 	messages?: AgentMessage[];
 	/** Model for the next provider request. */
+	// `any`: a model of whichever API; hosts read it back as their concrete `Model<...>` (public type).
 	model?: Model<any>;
 	/** Thinking level for the next provider request. */
 	thinkingLevel?: ThinkingLevel;
@@ -173,6 +175,7 @@ export interface AgentLoopTurnUpdate {
 /** Runtime state available immediately before a conversational provider request. */
 export interface PrepareRequestContext {
 	context: AgentContext;
+	// `any`: a model of whichever API; hosts read it back as their concrete `Model<...>` (public type).
 	model: Model<any>;
 	thinkingLevel: ThinkingLevel;
 }
@@ -198,6 +201,7 @@ export type PrepareRequest = (
 export interface PrepareNextTurnContext extends AgentTurnContext {}
 
 export interface AgentLoopConfig extends SimpleStreamOptions {
+	// `any`: a model of whichever API; hosts read it back as their concrete `Model<...>` (public type).
 	model: Model<any>;
 
 	/**
@@ -438,6 +442,7 @@ export interface AgentState {
 	 */
 	readonly systemPrompt: string;
 	/** Active model used for future turns. */
+	// `any`: a model of whichever API; hosts read it back as their concrete `Model<...>` (public type).
 	model: Model<any>;
 	/** Requested reasoning level for future turns. */
 	thinkingLevel: ThinkingLevel;
@@ -447,6 +452,7 @@ export interface AgentState {
 	 * Differences from the tools declared in the transcript are announced to the model
 	 * with a system message before the next request.
 	 */
+	// `any`: tools of different parameter and details types share one list (public type).
 	set tools(tools: AgentTool<any>[]);
 	get tools(): AgentTool<any>[];
 	/**
@@ -463,11 +469,11 @@ export interface AgentState {
 	 */
 	readonly isStreaming: boolean;
 	/** Partial assistant message for the current streamed response, if any. */
-	readonly streamingMessage?: AgentMessage;
+	readonly streamingMessage?: AgentMessage | undefined;
 	/** Tool call ids currently executing. */
 	readonly pendingToolCalls: ReadonlySet<string>;
 	/** Error message from the most recent failed or aborted assistant turn, if any. */
-	readonly errorMessage?: string;
+	readonly errorMessage?: string | undefined;
 }
 
 /** Final or partial result produced by a tool. */
@@ -498,6 +504,7 @@ export interface AgentToolResult<T = JsonValue | undefined> {
 /** Final outcome of a tool call after hooks ran. */
 export interface AgentToolCallOutcome {
 	toolCall: AgentToolCall;
+	// `any`: outcomes of every tool, whose details types differ (public type).
 	result: AgentToolResult<any>;
 	isError: boolean;
 	/** Milliseconds `execute()` took, measured with a monotonic clock; absent when the tool did not run. */
@@ -510,6 +517,7 @@ export interface AgentToolCallOutcome {
  * The callback is scoped to the current `execute()` invocation. Calls made after
  * the tool promise settles are ignored.
  */
+// `any` default: a callback declared without a details type accepts any tool's updates (public type).
 export type AgentToolUpdateCallback<T = any> = (partialResult: AgentToolResult<T>) => void;
 
 /**
@@ -525,6 +533,7 @@ type IsAny<T> = boolean extends (T extends never ? true : false) ? true : false;
  * Tool definition used by the agent runtime. `parameters` is any JSON Schema object; see {@link AgentToolParams} for
  * the type `execute` receives.
  */
+// `any` default for `TDetails`: `AgentTool` without type arguments takes tools of every details type (public type).
 export interface AgentTool<TParameters extends object = object, TDetails = any> extends Tool<TParameters> {
 	/** Human-readable label for UI display. */
 	label: string;
@@ -574,6 +583,7 @@ export interface AgentContext {
 	/** Transcript visible to the model. */
 	messages: AgentMessage[];
 	/** Tools available for execution in this run. */
+	// `any`: tools of different parameter and details types share one list (public type).
 	tools?: AgentTool<any>[];
 }
 
@@ -596,7 +606,8 @@ export type AgentEvent =
 	// Only emitted for assistant messages during streaming
 	| { type: "message_update"; message: AgentMessage; assistantMessageEvent: AssistantMessageEvent }
 	| { type: "message_end"; message: AgentMessage }
-	// Tool execution lifecycle
+	// Tool execution lifecycle. `any`: arguments and results of every tool; hosts read fields without narrowing
+	// (public event type).
 	| { type: "tool_execution_start"; toolCallId: string; toolName: string; args: any }
 	| { type: "tool_execution_update"; toolCallId: string; toolName: string; args: any; partialResult: any }
 	| {
@@ -608,3 +619,6 @@ export type AgentEvent =
 			/** Milliseconds `execute()` took, measured with a monotonic clock; absent when the tool did not run. */
 			durationMs?: number;
 	  };
+
+/** Receives each event of a loop run; the loop awaits it before the next step. */
+export type AgentEventSink = (event: AgentEvent) => Promise<void> | void;

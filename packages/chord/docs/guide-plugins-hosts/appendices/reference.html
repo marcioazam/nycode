@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reference · Hosts and Plugins: a tutorial for Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="../hosts/telemetry.html">&larr; Seeing a Request Across Hosts</a><a class="cn-toc" href="../index.html">Contents</a><span></span></nav>
+<section class="chapter appendix" id="reference"><header class="opener"><div class="numeral">A</div><h2>Reference</h2></header>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>createHost&lt;P&gt;({ address?, principal?, store?, onError })</code></td>
+<td>a host: addressable with an address, else a client</td>
+</tr>
+<tr>
+<td><code>host.load([{ name, facet }], ctx)</code> / <code>host.reload(...)</code></td>
+<td>publish facets / apply a new plugin set</td>
+</tr>
+<tr>
+<td><code>host.get(Type, params, ctx)</code> / <code>host.hold(...)</code></td>
+<td>a live reference / a reference at once that follows its object</td>
+</tr>
+<tr>
+<td><code>local(name, { version, params, members })</code> / <code>remote(name, { version, params, hostAddress, state, methods, events, ticks })</code></td>
+<td>contracts</td>
+</tr>
+<tr>
+<td><code>ticks: { name: { label?, gives? } }</code>, <code>evolve</code>&#39;s tick edits, <code>tickMapping</code>; <code>host.serve(Type, factory, { admit })</code> with <code>allow({ granted })</code> / <code>deny(reason, message?)</code></td>
+<td>what each caller may use</td>
+</tr>
+<tr>
+<td><code>defineFacet((host, self) =&gt; …)</code>, <code>host.serve(Type, factory)</code>, <code>self.contribute(R, value)</code></td>
+<td>a facet</td>
+</tr>
+<tr>
+<td>factory <code>self</code>: <code>document</code>, <code>derive</code>, <code>get</code>, <code>registry</code>, <code>open</code>, <code>on</code>, <code>onLive</code>, <code>job</code>, <code>tx</code></td>
+<td>an object&#39;s parts</td>
+</tr>
+<tr>
+<td><code>createPlugins({ roots, api, kinds, onError }, ctx)</code></td>
+<td>the plugins component</td>
+</tr>
+<tr>
+<td><code>plugins.load(host, { kind, core, modules }, ctx)</code>, <code>build(names)</code>, <code>rollout(steps, built)</code></td>
+<td>load, build, roll out</td>
+</tr>
+<tr>
+<td><code>plugins.installPlugin(source, root, ctx)</code>, <code>testPlugin(dir, options, ctx)</code></td>
+<td>install a plugin, test one alone</td>
+</tr>
+<tr>
+<td><code>hostKind(name, params?)</code>, <code>Kind(params)</code></td>
+<td>host kinds and addresses</td>
+</tr>
+<tr>
+<td><code>startServer&lt;P&gt;({ name, dataDir?, root?, listen?, api, kinds, principal, workers?, files?, onError }, ctx)</code></td>
+<td>an app&#39;s server, with the kit</td>
+</tr>
+<tr>
+<td><code>startWorker({ api, kinds, busy?, onError })</code></td>
+<td>a worker&#39;s entry, with the kit</td>
+</tr>
+<tr>
+<td><code>app.ownerLink()</code>, <code>app.applyChanges(ctx)</code>, <code>app.plugins.install(source, ctx)</code></td>
+<td>sign in, apply changes, install</td>
+</tr>
+<tr>
+<td><code>app.exportData(address, path, ctx)</code>, <code>app.importData(path, address, ctx)</code></td>
+<td>move a worker&#39;s data</td>
+</tr>
+<tr>
+<td><code>AppInfo</code>, <code>WorkerInfo</code>, <code>Files</code>, <code>SignIns</code></td>
+<td>the kit&#39;s objects plugins get</td>
+</tr>
+</tbody></table>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="../hosts/telemetry.html">&larr; Seeing a Request Across Hosts</a><a class="cn-toc" href="../index.html">Contents</a><span></span></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

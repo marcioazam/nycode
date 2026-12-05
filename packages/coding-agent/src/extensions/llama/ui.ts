@@ -14,12 +14,17 @@ import {
 	visibleWidth,
 } from "@nycode/tui";
 import type { ExtensionCommandContext } from "../../core/extensions/types.ts";
-import type { KeybindingsManager } from "../../core/keybindings.ts";
-import { DynamicBorder } from "../../modes/interactive/components/dynamic-border.ts";
-import { keyHint } from "../../modes/interactive/components/keybinding-hints.ts";
+import type { KeybindingsManager } from "../../core/keybindings/keybindings.ts";
+import { DynamicBorder } from "../../modes/interactive/components/widgets/dynamic-border.ts";
+import { keyHint } from "../../modes/interactive/components/widgets/keybinding-hints.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
+import { sanitizarTextoPlano } from "../_shared/ui/a11y.ts";
+import { errorMessage } from "../_shared/util/values.ts";
 import type { LlamaModelInfo, LlamaProgress } from "./client.ts";
 import type { HuggingFaceModel } from "./huggingface.ts";
+
+const sanitizeInline = (text: string): string => sanitizarTextoPlano(text).replace(/[\t\n]+/g, " ");
+const sanitizeBlock = (text: string): string => sanitizarTextoPlano(text);
 
 const DOWNLOAD_VALUE = "\0download";
 const SEARCH_MAX_VISIBLE = 10;
@@ -49,7 +54,7 @@ function modelDescription(model: LlamaModelInfo): string {
 	const details: string[] = [];
 	const loaded = model.status.value === "loaded" || model.status.value === "sleeping";
 	if (loaded) details.push("loaded");
-	else if (model.status.value !== "unloaded") details.push(model.status.value);
+	else if (model.status.value !== "unloaded") details.push(sanitizeInline(model.status.value));
 	const context = loaded ? contextLabel(model) : undefined;
 	if (context) details.push(`${context} context`);
 	return details.join(" · ");
@@ -68,7 +73,7 @@ function selectTheme(theme: Theme) {
 function frame(theme: Theme, title: string, body: Component[], footer?: string): Container {
 	const container = new Container();
 	container.addChild(new DynamicBorder((text: string) => theme.fg("accent", text)));
-	container.addChild(new Text(theme.fg("accent", theme.bold(title)), 1, 0));
+	container.addChild(new Text(theme.fg("accent", theme.bold(sanitizeBlock(title))), 1, 0));
 	for (const child of body) container.addChild(child);
 	if (footer) {
 		container.addChild(new Spacer(1));
@@ -164,12 +169,13 @@ class HuggingFaceSearch extends Container implements Focusable {
 			const model = this.filteredResults[index];
 			if (!model) continue;
 			const prefix = index === this.selectedIndex ? "→ " : "  ";
+			const safeId = sanitizeInline(model.id);
 			const details = `${compactCount(model.downloads)} downloads`;
 			this.resultsContainer.addChild(
 				new Text(
 					index === this.selectedIndex
-						? this.theme.fg("accent", `${prefix}${model.id}  ${details}`)
-						: `${prefix}${model.id}${this.theme.fg("muted", `  ${details}`)}`,
+						? this.theme.fg("accent", `${prefix}${safeId}  ${details}`)
+						: `${prefix}${safeId}${this.theme.fg("muted", `  ${details}`)}`,
 					0,
 					0,
 				),
@@ -181,9 +187,9 @@ class HuggingFaceSearch extends Container implements Focusable {
 			);
 		}
 		if (this.filteredResults.length === 0) {
-			this.resultsContainer.addChild(new Text(this.theme.fg("dim", `  ${this.status}`), 0, 0));
+			this.resultsContainer.addChild(new Text(this.theme.fg("dim", `  ${sanitizeInline(this.status)}`), 0, 0));
 		} else if (this.status === "Searching Hugging Face…") {
-			this.resultsContainer.addChild(new Text(this.theme.fg("dim", `  ${this.status}`), 0, 0));
+			this.resultsContainer.addChild(new Text(this.theme.fg("dim", `  ${sanitizeInline(this.status)}`), 0, 0));
 		}
 		this.tui.requestRender();
 	}
@@ -238,7 +244,7 @@ class HuggingFaceSearch extends Container implements Focusable {
 		} catch (error) {
 			if (this.closed || request.signal.aborted || this.query !== query) return;
 			this.results = [];
-			this.status = error instanceof Error ? error.message : String(error);
+			this.status = errorMessage(error);
 			this.filterResults();
 		} finally {
 			if (this.request === request) this.request = undefined;
@@ -360,7 +366,7 @@ class LlamaView implements LlamaUi, Focusable {
 		const items: SelectItem[] = [
 			...sorted.map((model) => ({
 				value: model.id,
-				label: model.id,
+				label: sanitizeInline(model.id),
 				description: modelDescription(model),
 			})),
 			{ value: DOWNLOAD_VALUE, label: "Download model…", description: "Hugging Face owner/repository[:quant]" },
@@ -382,7 +388,7 @@ class LlamaView implements LlamaUi, Focusable {
 				frame(
 					this.theme,
 					"llama.cpp models",
-					[new Text(this.theme.fg("dim", serverUrl), 1, 0), new Spacer(1), list],
+					[new Text(this.theme.fg("dim", sanitizeInline(serverUrl)), 1, 0), new Spacer(1), list],
 					`${keyHint("tui.select.confirm", "load/unload/download")} • ${keyHint("tui.select.cancel", "close")}`,
 				),
 				list,
@@ -393,7 +399,7 @@ class LlamaView implements LlamaUi, Focusable {
 	select(title: string, options: string[]): Promise<string | undefined> {
 		return new Promise((resolve) => {
 			const list = new SelectList(
-				options.map((option) => ({ value: option, label: option })),
+				options.map((option) => ({ value: option, label: sanitizeInline(option) })),
 				Math.min(options.length, 12),
 				selectTheme(this.theme),
 			);
@@ -446,7 +452,9 @@ class LlamaView implements LlamaUi, Focusable {
 	}
 
 	showStatus(title: string, message: string): void {
-		this.setContent(frame(this.theme, title, [new Spacer(1), new Text(this.theme.fg("muted", message), 1, 0)]));
+		this.setContent(
+			frame(this.theme, title, [new Spacer(1), new Text(this.theme.fg("muted", sanitizeBlock(message)), 1, 0)]),
+		);
 	}
 
 	progress(state: ProgressState): Promise<void> {
@@ -463,25 +471,26 @@ class LlamaView implements LlamaUi, Focusable {
 	updateProgress(state: ProgressState): void {
 		if (!this.showingProgress) return;
 		const body = [
-			new Text(this.theme.fg("text", state.model), 1, 0),
+			new Text(this.theme.fg("text", sanitizeInline(state.model)), 1, 0),
 			new Spacer(1),
-			new Text(this.theme.fg("muted", state.message), 1, 0),
+			new Text(this.theme.fg("muted", sanitizeBlock(state.message)), 1, 0),
 		];
 		if (state.ratio !== undefined) {
 			const available = 40;
-			const filled = Math.round(Math.max(0, Math.min(1, state.ratio)) * available);
+			const clamped = Math.max(0, Math.min(1, state.ratio));
+			const filled = Math.round(clamped * available);
 			body.push(
 				new Text(
 					this.theme.fg(
 						"accent",
-						`${"█".repeat(filled)}${"─".repeat(available - filled)} ${Math.round(state.ratio * 100)}%`,
+						`${"█".repeat(filled)}${"─".repeat(available - filled)} ${Math.round(clamped * 100)}%`,
 					),
 					1,
 					0,
 				),
 			);
 		}
-		if (state.detail) body.push(new Text(this.theme.fg("dim", state.detail), 1, 0));
+		if (state.detail) body.push(new Text(this.theme.fg("dim", sanitizeBlock(state.detail)), 1, 0));
 		this.content = frame(this.theme, state.title, body, keyHint("tui.select.cancel", "stop"));
 		this.inputHandler = undefined;
 		this.tui.requestRender();
@@ -516,7 +525,7 @@ export async function showLlamaUi(ctx: ExtensionCommandContext, run: (ui: LlamaU
 		void run(view).then(
 			() => done(),
 			(error: unknown) => {
-				ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+				ctx.ui.notify(errorMessage(error), "error");
 				done();
 			},
 		);

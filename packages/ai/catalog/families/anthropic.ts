@@ -2,7 +2,8 @@
 // Ids appear dashed (claude-opus-4-8), dotted (claude-opus-4.8), prefixed
 // (anthropic/claude-opus-4.8), and dated (claude-opus-5-20260723).
 
-import type { Model, ThinkingLevelMap } from "../../src/types.ts";
+import type { ThinkingLevelMap } from "../../src/providers/models/model-schema.ts";
+import type { Model } from "../../src/types/model-types.ts";
 import { type ChatModel, mergeCompat, mergeThinking, type ProviderContext } from "../define.ts";
 import { normalizeModelsDevModel } from "../sources/models-dev.ts";
 

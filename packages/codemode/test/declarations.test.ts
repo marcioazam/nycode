@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
 	renderDeclarations,
@@ -5,6 +6,7 @@ import {
 	renderToolSignature,
 	resolveSchemaRef,
 	schemaToType,
+	toCodemodeIdentifier,
 } from "../src/index.ts";
 
 const execute = () => undefined;
@@ -40,6 +42,59 @@ describe("schemaToType", () => {
 		);
 		expect(schemaToType({ type: "object" })).toBe("{ [key: string]: unknown; }");
 		expect(schemaToType({ type: "object", properties: {}, additionalProperties: false })).toBe("{}");
+	});
+
+	it("indents a multi-line index signature like a multi-line property", () => {
+		expect(
+			schemaToType({
+				type: "object",
+				properties: { a: { type: "string", description: "A" } },
+				additionalProperties: { type: "object", properties: { b: { type: "string", description: "B" } } },
+			}),
+		).toBe("{\n  // A\n  a?: string;\n  [key: string]: {\n    // B\n    b?: string;\n  };\n}");
+	});
+
+	it("renders what a real schema nests, and cuts one nested past that instead of overflowing the stack", () => {
+		const nested = (depth: number): Record<string, unknown> => {
+			let schema: Record<string, unknown> = { type: "string" };
+			for (let level = 0; level < depth; level++) schema = { type: "array", items: schema };
+			return schema;
+		};
+		expect(schemaToType(nested(60))).toBe(`${"Array<".repeat(60)}string${">".repeat(60)}`);
+		// A tool or MCP server sends the schema; without a cut, 100000 levels overflowed the stack.
+		const deep = schemaToType(nested(100_000));
+		expect(deep.startsWith("Array<Array<")).toBe(true);
+		expect(deep).toContain("unknown");
+		const declarations = renderDeclarations({ tools: [{ name: "deep", inputSchema: nested(100_000), execute }] });
+		expect(declarations).toContain("declare const tools");
+	});
+
+	it("never throws, whatever JSON a schema holds under its keywords", () => {
+		const keyword = fc.constantFrom(
+			"type",
+			"items",
+			"prefixItems",
+			"properties",
+			"required",
+			"additionalProperties",
+			"anyOf",
+			"oneOf",
+			"allOf",
+			"enum",
+			"const",
+			"$ref",
+			"description",
+			"minimum",
+			"exclusiveMinimum",
+			"default",
+		);
+		const schema = fc.dictionary(keyword, fc.jsonValue(), { maxKeys: 6 });
+		fc.assert(
+			fc.property(schema, (value) => {
+				expect(typeof schemaToType(value, { maxChars: 500 })).toBe("string");
+				expect(typeof schemaToType({ type: "object", properties: { value } })).toBe("string");
+			}),
+		);
 	});
 
 	it("puts property descriptions on comment lines", () => {
@@ -245,6 +300,14 @@ describe("resolveSchemaRef", () => {
 		expect(resolveSchemaRef("#/$defs/missing", root)).toBeUndefined();
 		expect(resolveSchemaRef("#/$defs/%E0%A4%A", root)).toBeUndefined();
 	});
+
+	it("resolves own properties only, never what the document inherits", () => {
+		expect(resolveSchemaRef("#/__proto__", root)).toBeUndefined();
+		expect(resolveSchemaRef("#/$defs/__proto__", root)).toBeUndefined();
+		expect(resolveSchemaRef("#/$defs/constructor/prototype", root)).toBeUndefined();
+		const own = JSON.parse('{ "__proto__": { "type": "number" } }') as unknown;
+		expect(resolveSchemaRef("#/__proto__", own)).toEqual({ type: "number" });
+	});
 });
 
 describe("tool declarations", () => {
@@ -349,5 +412,19 @@ describe("renderDeclarations", () => {
 	it("escapes comment terminators in descriptions", () => {
 		const text = renderDeclarations({ tools: [{ name: "x", description: "a */ b", execute }] });
 		expect(text).toContain("/** a *\\/ b */");
+	});
+});
+
+describe("toCodemodeIdentifier", () => {
+	it("always returns a valid identifier, and returns a valid one unchanged", () => {
+		const identifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+		fc.assert(
+			fc.property(fc.string({ unit: "binary" }), (name) => {
+				const result = toCodemodeIdentifier(name);
+				expect(result).toMatch(identifier);
+				expect(toCodemodeIdentifier(result)).toBe(result);
+				if (identifier.test(name)) expect(result).toBe(name);
+			}),
+		);
 	});
 });

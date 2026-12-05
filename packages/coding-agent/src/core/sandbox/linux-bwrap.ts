@@ -34,17 +34,17 @@ export interface LinuxBwrapBuildOptions {
 	socatPath: string;
 	command: string;
 	cwd: string;
-	home?: string;
+	home?: string | undefined;
 	env: NodeJS.ProcessEnv;
 	runDir: string;
 	sessionTmpDir: string;
 	httpSocketPath: string;
 	socksSocketPath: string;
 	maskedFiles: readonly MaskedFileBinding[];
-	caCertPath?: string;
-	caEnvVars?: Record<string, string>;
-	shellPath?: string;
-	seccompFd?: number;
+	caCertPath?: string | undefined;
+	caEnvVars?: Record<string, string> | undefined;
+	shellPath?: string | undefined;
+	seccompFd?: number | undefined;
 }
 
 export interface LinuxBwrapInvocation {
@@ -155,8 +155,7 @@ export function buildSeccompSocketFilter(arch: string = process.arch): Buffer | 
 	];
 
 	const buf = Buffer.alloc(instructions.length * 8);
-	for (let i = 0; i < instructions.length; i++) {
-		const [code, jt, jf, k] = instructions[i];
+	for (const [i, [code, jt, jf, k]] of instructions.entries()) {
 		const off = i * 8;
 		buf.writeUInt16LE(code, off);
 		buf.writeUInt8(jt, off + 2);

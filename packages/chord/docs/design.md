@@ -84,7 +84,7 @@ versions and adapters · 28 building: slices · 29 telemetry · 30 cost model ·
 
 A Node app has one shape:
 
-```
+```text
 client client client      browsers, TUIs: not addressable
    └──────┼──────┘
         server            exactly one, addressable
@@ -378,7 +378,7 @@ host.route(Session, {
   suspended one stays suspended (a rollout clearing failures keeps a stopped address stopped). A network route that wants to reconnect
   keeps its own policy in its `resolve`. The workers component answers a failed address's `resolve` with its stored
   failure at once: workers never restart by themselves (§23).
-- **A route's admission** (slice 14, `slice-14.md` §2.3; `host/route-admission.ts`): with `admit`, the route asks
+- **A route's admission** (slice 14, `slice-14.md` §2.3; `host/admission/route-admission.ts`): with `admit`, the route asks
   before anything starts. One decision per (principal key, address) with holds on the route, asked after
   `authorize`, shared by those holds, released with the last. `admit` declares what it reads as a type's admission
   does (§6: references, registries, derives, live queries; they act as the host) and returns a watchable of
@@ -472,7 +472,7 @@ host.route(Session, {
     a failure, an admission's change, a relay's `rebind` re-hold) and the first values of members followed later (fresh
     starts, §22); waiting ops fold in the pending queues, waiting rebindings share one `bound`, and rebindings and
     waiting state take turns when both wait.
-  - **Invariants**, each pinned by a test (`test/remote/provider.test.ts` unless named):
+  - **Invariants**, each pinned by a test (`test/remote/provider/provider/` unless named):
     1. **Order.** Nothing that goes past the window overtakes the waiting state: a first `bound` and a call's answer go
        after the origin's waiting state, at the provider and at each relay that forwards them, so an answer never shows
        a commit whose ops for another hold of the consumer still wait. Messages under the window keep their turns (a
@@ -829,7 +829,7 @@ host.serve(Notes, ({ session }, principal, admitted, self) => ({
   declarations, also where one alternative is assignable to another, or of whole tick tables: each alternative may
   give other members). A generic wrapper that declares contracts for its callers (p4's `defineThing`) passes their
   ticks through a `const` type parameter, so the literals reach `remote()`, and types that parameter as `remote`'s
-  checked input (`Parameters<typeof remote<…, { show: D }>>[1]["ticks"]`, example in `test/contracts/declare.test.ts`
+  checked input (`Parameters<typeof remote<…, { show: D }>>[1]["ticks"]`, example in `test/contracts/contract/declare.test.ts`
   "let a generic wrapper ..."), so the check reaches its callers.
 - **Followed state members** (ERNDL-1242; decisions 138, 141): `listOf(Row)` declares a list member (its value
   `{ rows: Row[], moreAfter: boolean }`; `moreAfter` stays false for a list read whole, section 11) and
@@ -988,7 +988,7 @@ host.serve(Notes, ({ session }, principal, admitted, self) => ({
 
 ### Lifecycle
 
-```
+```text
 (get) → [admitting] → activating (parked on its dependencies → own steps) → live → ending → ended
               │              └→ failed (backoff) → activating …
               └→ failed (denied): parked until its admission allows
@@ -1119,7 +1119,7 @@ host.serve(Notes, ({ session }, principal, admitted, self) => ({
   after `load`: its setup only declares (a throwing setup leaves its plugin out of `load`, reported in `load`'s
   `failed`; decision "Per plugin at startup and reload"; owner, 2026-10-26, 2026-10-30).
 
-### Admission (slice 14; `slice-14.md` §2; `host/admission.ts`)
+### Admission (slice 14; `slice-14.md` §2; `host/admission/admission.ts`)
 
 A factory is synchronous: it cannot read data about its caller before it builds the caller's object. A remote
 type's **admission** does.
@@ -1260,7 +1260,7 @@ host.serve(NoteStore, ({ session }, self) => {
 
 ### Pattern: shared store, per-principal views
 
-```
+```text
 NoteStore {S1}          local shared store: the stored notes, once
    ▲ self.get                 ▲
 Notes {S1} as owner      Notes {S1} as read-only guest
@@ -1318,7 +1318,7 @@ location are dropped.
   too) is granted, so a member moved to another tick takes the tick away from a holder without that tick (v1's `work`
   gave `exec`, v2's `run` gives it: a v1 holder granted `work` alone has neither); its version's given members by name
   under the current grant; and a given member removed since through the ticks of its version so granted that gave it (it
-  is in no current grant; the provider's replacement or mapping serves it, §27). `grantedAt` in `contracts/contract.ts`,
+  is in no current grant; the provider's replacement or mapping serves it, §27). `grantedAt` in `contracts/contract/contract.ts`,
   one set per version and grant, kept weakly; the same on this host and over a link, where the provider sends it
   (`bound.granted`) and decodes the hold's calls by it, and the call's own grant check reads it. Member availability for
   an older consumer is this set, by name. In the types given members are optional
@@ -1615,6 +1615,7 @@ host.serve(DraftStore, (_, self) => {               // local, empty params: may 
   // Branch on existence (keyed documents): read first, outside the transaction.
   if ((await drafts.get(conversation, ctx)) === undefined) { … }
   ```
+
 - Document roots are `JsonObject` (as in Durable; lists live in a field); documents hold JSON only (bytes are a value
   and wire type). A singleton that does not exist yet reads `initial()` through its handle; retiring resets it to
   `initial()`. Handles may be used only in transactions of their own object.
@@ -1788,6 +1789,7 @@ host.serve(DraftStore, (_, self) => {               // local, empty params: may 
   }, ctx);
   await edits.get({ id }, ctx);                                    // outside: committed state, ctx last
   ```
+
 - **Reads in the commit step (owner, 2026-11-03; slice 14; section 11):** the store keeps which reads read which
   table (`store.reads`: the owner's `self.query` windows, named queries read with `self.liveQuery`, counts),
   whoever owns them. A transaction that wrote tables stages one more step write after its own. Inside the commit
@@ -2012,10 +2014,10 @@ const members = self.cache(t.members, { indexes: { underFor: byPrefix("pathText"
 members.index("underFor").get("nycode/family/", "person/ann");  // Ann's rows under Family: a prefix, then the eq values
 ```
 
-- **The spec** (`store/cache.ts`, checked once in the factory, and by a reload's staging): `columns` lists the cached
+- **The spec** (`store/cache/cache.ts`, checked once in the factory, and by a reload's staging): `columns` lists the cached
   columns (default: every scalar column; a `json(...)` column only when listed: a cache holds metadata, not content; a
   `host(...)` column never: its rows would hold an address object each; the key always). An index is a declaration over
-  the row's own cached columns, never a function (the forms: `contracts/cache-forms.ts`): `byEq(...columns, { where?
+  the row's own cached columns, never a function (the forms: `contracts/cached/cache-forms.ts`): `byEq(...columns, { where?
   })` (rows sharing these values) or `byPrefix(column, { eq?, where? })` (a row under every prefix of a `str` column
   that ends at `/`, its own value included: `nycode/a/s/` is in `nycode/`, `nycode/a/` and `nycode/a/s/`; with `eq`, within equal
   values of those columns, read as the prefix then their values); `where` keeps only rows whose own columns hold the
@@ -2029,6 +2031,7 @@ members.index("underFor").get("nycode/family/", "person/ann");  // Ann's rows un
 - **Rows kept (`where`, ERNDL-1390):** a table that flags rows instead of moving them (an archive's `archivedAt`, 0
   while live) would keep every flagged row in memory for good. `where` keeps only the rows whose stored values hold the
   given values:
+
   ```ts
   const Links = defineTable("links", {
     version: 1,
@@ -2043,6 +2046,7 @@ members.index("underFor").get("nycode/family/", "person/ann");  // Ann's rows un
   });
   tx.updateWhere(table, (l) => eq(l.workspace, "family"), { archivedAt: now });   // Family's links leave the cache
   ```
+
   Its columns are non-`opt` `str`, `int` or `bool` columns of the table (never a `host(...)` one: an address), cached
   or not: an uncached one is selected in the load and the read-back for the check only, never decoded or held; a
   cached `str` one is interned (one string for every row; a record shares it only where its own field keeps that
@@ -2066,6 +2070,7 @@ members.index("underFor").get("nycode/family/", "person/ann");  // Ann's rows un
 - **Records (`map`, ERNDL-1380):** a table row is shaped for SQL (a long path per row, millisecond timestamps past the
   small-integer range, a JSON summary of which the owner reads one field). With `map`, the cache holds the owner's
   compact record of each row instead:
+
   ```ts
   const ws = self.cache(t.workspaces, {
     columns: ["workspace", "parent", "pathText", "kind", "attention", "touchedAt", "summary"], // read back, typed
@@ -2079,6 +2084,7 @@ members.index("underFor").get("nycode/family/", "person/ann");  // Ann's rows un
   });
   ws.get({ workspace: id });                        // the record, typed by map's result; the feed carries records
   ```
+
   `map` gets each row read back (`columns`, every scalar column by default, typed and read-only: `columns` and `map` are
   separate type parameters, so the row's type comes from the listed columns) and returns a fresh plain object whose
   top-level fields are writable; it is pure and synchronous, called once per loaded and read-back row; the record is the
@@ -2146,13 +2152,15 @@ members.index("underFor").get("nycode/family/", "person/ann");  // Ann's rows un
   watch listener; the commit stands. The load tells nothing (it is no commit): a listener subscribed in the factory
   hears from the first commit after the load. The feed ends with the attempt: its listeners are dropped, and
   `subscribe` on an ended cache throws the object's error; a restart's successor subscribes its own in its factory.
+
   ```ts
   const links = self.cache(t.links, { indexes: { here: byEq("workspace") } });
   links.subscribe((changes) => {                            // once per commit that changed a link
     for (const { before, after } of changes) moved(before?.workspace, after?.workspace);
   });
   ```
-- **The commit feed** (`store/cache-commit.ts`, ERNDL-1389): an owner whose memos read several of its tables must
+
+- **The commit feed** (`store/cache-commits/cache-commit.ts`, ERNDL-1389): an owner whose memos read several of its tables must
   update them once per commit, after all of that commit's tables: a per-table listener runs while a later table of the
   same commit is still to be told, and buffering its calls until a microtask relies on the tables being told in one
   synchronous loop, a timing, not a boundary. So `self.subscribeCommit(listener)`, declared in the factory, calls
@@ -2170,6 +2178,7 @@ members.index("underFor").get("nycode/family/", "person/ann");  // Ann's rows un
   declares its own), and a reload's staging, which loads no cache, declares them inert. A commit no listening owner
   hears allocates nothing for the feed (the dispatch walks its changed caches once, and makes its owners' buckets only
   on meeting one that listens).
+
   ```ts
   const members = self.cache(t.members, {});
   const ticks = self.cache(t.ticks, { indexes: { of: byEq("workspace", "person") } });
@@ -2177,16 +2186,17 @@ members.index("underFor").get("nycode/family/", "person/ann");  // Ann's rows un
     world.apply(commit.changes(members), commit.changes(ticks));
   });
   ```
+
 - **Activation:** after the tables are prepared, inside the host data gate, before the object goes live, the cache
   loads every row in key order, a page of 1,000 rows per statement (a bound on the load's transient memory: every row is
   read), all in one turn of the commit queue (`ChordStore.inLine`), so no commit lands between a read and its adoption.
   Ordered entries are built in bulk: rows appended unsorted, each entry sorted once at the end (key order is not the
   entries' order: splicing each in would shift O(n²) slots). Then it takes its place in `store.caches`
-  (`store/caches.ts`), in the same synchronous section as its last check of its attempt's end: an attempt that ended
+  (`store/cache-commits/caches.ts`), in the same synchronous section as its last check of its attempt's end: an attempt that ended
   before the turn reads nothing, one that ended during a page's read files nothing more, and neither is registered.
   A load that fails (a row the code cannot read) fails the activation `broken`, as a live query's first run does. A
   restart's successor loads its own afresh.
-- **The commit step** (`store/cache-step.ts`), for each table a commit writes that a cache keeps current; a
+- **The commit step** (`store/cache-commits/cache-step.ts`), for each table a commit writes that a cache keeps current; a
   transaction stages the read-back only when a cache keeps one of its written tables current (a table's cache is its
   owner's, loaded before the owner went live: it exists when the owner writes). The bulk key selection decides at the
   step:
@@ -2206,7 +2216,7 @@ members.index("underFor").get("nycode/family/", "person/ann");  // Ann's rows un
      leaves out, is a deletion; a row equal in every cached column to its row before (a record: equal as JSON) is no
      change. Its text values are interned at once; each change is registered with the refresh as it is made, so a
      read-back failing midway (a cell the code cannot read) releases what it took when the step does not stand.
-  4. **The overlay** (`store/cache-overlay.ts`): the change `{ key, before, after }`, before taken from the group's
+  4. **The overlay** (`store/cache-commits/cache-overlay.ts`): the change `{ key, before, after }`, before taken from the group's
      earlier steps or the adopted rows, recorded per row key and per index entry under the group's backend
      transaction. A later step of the group and a step check read through it (an index entry as the adopted one with the
      group's rows laid over it, no copy; an ordered entry copied, the changed rows placed by binary search); a step of
@@ -2224,7 +2234,7 @@ members.index("underFor").get("nycode/family/", "person/ann");  // Ann's rows un
   writing no cached table stages no cache refresh (`chord.cache.read_back` counts the keys read back; a bulk write still
   stages its key selection, which on an uncached table selects nothing).
 - **Memory:** the key's, every index's equality and prefix text values, `intern`'s columns and a cached `str` column of
-  the `where` are interned per owner (`store/interner.ts`, one for the caches of an attempt: an id held by rows of
+  the `where` are interned per owner (`store/cache/interner.ts`, one for the caches of an attempt: an id held by rows of
   several of its tables is one string), counted, released with its last holder; a `byPrefix` entry holds its prefix
   while it exists; order columns are not interned unless listed (they form no key, so a shared string would save only
   their duplicated text); an `opt(...)` column is read by its row's own property (an absent `constructor` is no
@@ -2243,7 +2253,7 @@ members.index("underFor").get("nycode/family/", "person/ann");  // Ann's rows un
   holds it; keeping a value held once as its number alone was measured and not taken: it saves 48 B for such a value but
   makes a shared one two strings (a map gives no key back), and the values a cache interns are mostly shared (a
   workspace's id is its row's key and its children's parent).
-- **What a cached row and an update cost, part by part** (`test/bench/cache.ts`'s `parts` and `costs`, measured on a
+- **What a cached row and an update cost, part by part** (`test/bench/store/cache.ts`'s `parts` and `costs`, measured on a
   links row of two key columns, three more columns and four indexes; `benchmarks.md`, "Cached tables", ERNDL-1382).
   The targets are these parts, each with what it holds; one target per row (300 B) or per update row (5 µs) said
   nothing about a row whose shape and indexes vary:
@@ -2313,7 +2323,7 @@ when a case needs it.
 
 **Identical live reads share one source** (decision of the same name, 2026-11-26): readers of the same provider
 instance's named query with the same arguments (canonical JSON, made once per read) and shape (a `{ first }` window,
-or a count) share one open read (`store/shared-read.ts`), reference-counted by the readers: one entry in the store's
+or a count) share one open read (`store/live-reads/shared-read.ts`), reference-counted by the readers: one entry in the store's
 index and commit index, one skip test, one run, one decode and one value per write, which every reader takes (their
 frames diff it once in the commit). A later reader takes the read's current value at once, with no run. Arguments
 that change move a reader to the read of its new key; the provider's restart moves every reader to one read of its
@@ -2373,7 +2383,7 @@ self.liveQuery(self.get(People, {}).persons.ofIds, { persons: ids }, { first: 50
   changes. `instance`: the reference's object has another live instance (every query reads another declaration).
   `moved { members }`: these `queries` members read another declaration (a source's successor is live). `gone {
   members }`: these members stopped serving (the facade on their path ended). A reader takes only a change of its
-  member. The facade's attempt follows the reference of each member it re-exposes (`host/query-facade.ts`, not per
+  member. The facade's attempt follows the reference of each member it re-exposes (`host/queries/query-facade.ts`, not per
   reader) and passes its source's changes on to its holders as changes of that member alone, so a reader is told once
   per change, also with two members or two references over one store (an ended attempt follows nothing; a successor
   not yet live that passes a change on leaves its readers waiting for their path, below). Chains compose: a facade
@@ -2441,7 +2451,7 @@ range is in that commit's frame (no cap: what a commit reads follows what it wro
   rows), more for wider rows; its named query has a plan test as every named query does (section 10). Over an ordered
   member it holds references to the provider's rows (or, with `project`, its own projections). A live query keeps its
   required `first`: it runs again whole on every commit that can change it, and the bound is what keeps that cheap.
-- **One read, a window** (`store/window.ts`): its first run reads `first + 1` rows. A commit that writes a table the
+- **One read, a window** (`store/windows/window.ts`): its first run reads `first + 1` rows. A commit that writes a table the
   query uses follows its written rows: per written row, the query's own statement restricted to the rows it pairs
   with (`ReadPlan.paired`: `t.key = ?`, or the joined columns, through the end, no order), applied to the rows the
   window has as splices; nothing for a delete or an update of no used column outside the window, nothing for a row of
@@ -2456,7 +2466,7 @@ range is in that commit's frame (no cap: what a commit reads follows what it wro
   statement's compile its runs then paid), and a run of a list also decodes and diffs every row it has; so a step
   follows up to an eighth of the window's rows, and a written row that pairs with many (a partner row many rows join)
   is no keyed change of a few rows.
-- **Only the changed rows are touched (D61, ERNDL-1177)** (`store/window-rows.ts`):
+- **Only the changed rows are touched (D61, ERNDL-1177)** (`store/windows/window-rows.ts`):
   - **Rows and splices.** The window keeps its rows in the query's order, by key, and by the value each pairs with in
     another table. The rows a written row changes are found by key (the rows of its key, or that pair with it), their
     places by a binary search in the order, and the change is a list of splices (at a place: the rows taken out, the
@@ -2474,7 +2484,7 @@ range is in that commit's frame (no cap: what a commit reads follows what it wro
   - **The one O(n) term (D70).** Per list and committed batch the run's row array and the value's rows array are each
     one flat copy of the new array (never per row: one copy whatever the splices). The value is a JSON array its
     readers keep (immutable by convention: a watch's `before`, a reader holding the old value); removing the copy would
-    change the list's value type, an API change. Measured (`test/bench/list-heap.ts`, `benchmarks.md` "Lists through
+    change the list's value type, an API change. Measured (`test/bench/heap/list-heap.ts`, `benchmarks.md` "Lists through
     one end"): 3 to 4.5 µs per 1,000 loaded rows per list and commit (one list: 63 µs a message at 10,000 loaded rows,
     34 µs at 50; 35 lists of 10,000: 1.7 ms).
   - **Commit groups.** A later step of a group reads the window as the group's earlier steps left it: their changes
@@ -2488,7 +2498,7 @@ range is in that commit's frame (no cap: what a commit reads follows what it wro
   switched to other arguments or ended).
   - **Whose request.** A request is asked of the window the list reads (or is about to) when `more` is called, not when
     an earlier call's load is done: two calls on A are A's, whatever the list reads by then. It belongs to the read it
-    was asked of (`host/list-requests.ts`) and lives above the read's registration and the window (a binding that
+    was asked of (`host/lists/list-requests.ts`) and lives above the read's registration and the window (a binding that
     changes, a table that is held while a migration runs: the next window is opened with it): a new window of the same
     read (a binding that changed, a provider restarted with the same query and order) takes it over and its first run
     reads a first page and a page per such request, a window of another read drops it, and one asked while the provider
@@ -2543,7 +2553,7 @@ range is in that commit's frame (no cap: what a commit reads follows what it wro
   and windows shared by readers of the same target (ERNDL-1176) are carry-over
   (`slices.md`).
 
-**Lists over an ordered source** (ERNDL-1317; decisions.md "Lists over an ordered source"; `host/ordered-source.ts`,
+**Lists over an ordered source** (ERNDL-1317; decisions.md "Lists over an ordered source"; `host/ordered/ordered-source.ts`,
 `ordered-member.ts`, `ordered-window.ts`, `ordered-list.ts`, `sorted-splices.ts`; read whole: ERNDL-1411). Problem:
 rows that live in memory (the things layer's access index: who sees what, computed there) cannot be a named query, and
 paging them by SQL over the index's ids restarts every window at each change of the visible set (x-lists' bench: 150
@@ -2653,6 +2663,7 @@ host.serve(ThingsList, ({ workspace, view }, principal, _admitted, self) => {
   72 rows loaded, a search's 51 rows were judged against the old end: `moreAfter` false, the rest unreachable). So the
   input is the source's: `over` is a writable of the attempt's, `attach(input, observer, ctx)` attaches for the value
   it holds, and a method sets it.
+
   ```ts
   host.serve(PickerRows, (params, self) => {
     const typed = self.writable("");
@@ -2663,6 +2674,7 @@ host.serve(ThingsList, ({ workspace, view }, principal, _admitted, self) => {
   });
   // the list object is unchanged: self.list("rows", self.get(PickerRows, params).rows, { first: 50 })
   ```
+
   Each new value (by identity) is another input, other rows. The source is a dependent of the writable for its attempt's
   life: a batch that changes it marks the source, which reconciles a microtask later with its value (A, B, A in one
   batch changes nothing), and a call or settlement of the current attachment in that batch is read after the value (a
@@ -3165,6 +3177,7 @@ host.serve(ChatStore, ({ conversation }, self) => {          // local: no princi
     // abort(id); a native restart on reload, in-memory runs (slice 7b); "restart": a persisted run abandoned after a crash (slice 6b),
     // or a run cut off by its attempt's seal while the object continues (slice 6a)
   ```
+
 - **Abort is a request:** `abort(id)` fires `run`'s `ctx.abortSignal`; `run` decides what it returns (a result that
   already arrived stays a success); a run ignoring the signal keeps its slot. Abort of a finishing run does nothing;
   abort of a blocked run drops it (no `finish`, its record, key and state document go, reported; owner, 2026-10-24).
@@ -3486,7 +3499,7 @@ type ReloadReport = {
 };
 ```
 
-```
+```text
 1. load      new bundles (the app's or loader's: a facet arrives evaluated); a plugin whose build or evaluation
              fails keeps its loaded facet (`reload(facets, context, { failed })`)
 2. staging   every new setup into a staged table, and every affected object's new factory against a recording
@@ -4097,10 +4110,10 @@ The core is one Web-standard handler built from the registry `Http` (decision "T
 
 ```ts
 const http = createHttp(server, {                    // settings are arguments, fixed for the component's life
-	listen: { host: "127.0.0.1", port: 8788 },        // Chord's own Node listener; none: the app mounts `fetch`
-	links: { path: "/chord", options: (request, principal) => ({ limits, maxPayload }), opened: (request, principal) => onClosed },
-	closeTimeout: 30_000,
-	onError,                                          // HttpError
+ listen: { host: "127.0.0.1", port: 8788 },        // Chord's own Node listener; none: the app mounts `fetch`
+ links: { path: "/chord", options: (request, principal) => ({ limits, maxPayload }), opened: (request, principal) => onClosed },
+ closeTimeout: 30_000,
+ onError,                                          // HttpError
 }, ctx);
 await plugins.load(server, { kind: "server", core: [{ name: "chord.http", facet: http.facet }, appCore], modules }, ctx);
 // an app with its own server: hono.all("/*", (c) => http.fetch(c.req.raw, { localAddress, localPort, remoteAddress }))
@@ -4480,8 +4493,8 @@ server, workers, pages and terminals and `LocaleChoice` on the server. Apps re-e
 ```ts
 // plugins/notes/messages.ts: one shared file every facet that renders imports
 export const messages = defineMessages("notes", {
-	en: { newNote: "New note", count: (n: number) => (n === 1 ? "1 note" : `${n} notes`), saved: (title: string, at: string) => `Saved "${title}" at ${formatTime(at)}` },
-	de: { newNote: "Neue Notiz", count: (n) => `${n} Notizen`, saved: (title, at) => `„${title}“ um ${formatTime(at)} gespeichert` },
+ en: { newNote: "New note", count: (n: number) => (n === 1 ? "1 note" : `${n} notes`), saved: (title: string, at: string) => `Saved "${title}" at ${formatTime(at)}` },
+ de: { newNote: "Neue Notiz", count: (n) => `${n} Notizen`, saved: (title, at) => `„${title}“ um ${formatTime(at)} gespeichert` },
 });
 // plugins/notes/web.tsx
 const { t, locale } = useMessages(messages);                 // re-renders on a locale or translation change
@@ -4768,13 +4781,13 @@ const accepted = checkAccepts(NotesV2, {
   bound or waiting, or a reference on the provider's host; section 11, "Object-level demand"), and the holder is
   hydrated (a hold's `bound`, a reference's `live`) only once the member has its first outcome, also when it joins an
   object whose member is paused. No new base: unlike grants, following has no refusal per version.
-- **Ticks across versions** (D149, D153; `contracts/ticks.ts`): `tickMapping(contract, fromVersion)` maps tick names
+- **Ticks across versions** (D149, D153; `contracts/ticks/ticks.ts`): `tickMapping(contract, fromVersion)` maps tick names
   written at an older version (a stored grant row, the things layer's) to the current version's: each tick of that
   version to the ticks it became (itself, its new name, a split's targets, `[]` when removed); a name the map lacks was
   no tick at that version (kept and ignored by its reader); `undefined` for a version the history lacks (newer than
   the code, or before a new base). A version records the step from the version before it (`VersionData.tickStep`,
   none when it added, removed, renamed and split no tick); an older version's map is composed from those steps on first
-  use, from the nearest newer version already composed, and kept with the history (`contracts/images.ts`; each history
+  use, from the nearest newer version already composed, and kept with the history (`contracts/ticks/images.ts`; each history
   its own, gone with it), so declaring a history composes nothing, a version without a step shares the next one's map,
   and a later lookup computes nothing. An older consumer's `granted` is read back through them (§7).
   Tick edits need no `accepts` mapping.
@@ -4887,7 +4900,7 @@ Chord reports traces, events and metrics through `@nycode/telemetry`; one adapte
 - **Across links:** `call` and `hold` carry the caller's carrier as a bounded header field (section 22); the provider
   extracts it and runs the method under it; relays add a `chord.relay` span.
 
-  ```
+  ```text
   chord.call Notes.add            [tab A]
   └─ chord.relay                  [server]
      └─ chord.method Notes.add    [session:S1] principal=guest

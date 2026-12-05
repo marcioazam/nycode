@@ -18,5 +18,7 @@ export async function openNodeSqliteStorage(
 ): Promise<SqliteStorage> {
 	const { prefix, ...databaseOptions } = options;
 	if (prefix !== undefined) validateSqliteSchemaPrefix(prefix);
-	return SqliteStorage.open(await openNodeSqliteDatabase(path, databaseOptions), { prefix });
+	return SqliteStorage.open(await openNodeSqliteDatabase(path, databaseOptions), {
+		...(prefix === undefined ? {} : { prefix }),
+	});
 }

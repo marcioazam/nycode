@@ -21,7 +21,7 @@ regexTarget = "line"
 paths = [
   '''apps/p2/test/p2/(logs|tui|tui-actions)\.test\.ts$''',
   '''apps/p3-windows/[^/]+/NycodeOriginTests\.cs$''',
-  '''packages/coding-agent/test/bug-report\.test\.ts$''',
+  '''packages/coding-agent/test/core/bug-report/bug-report\.test\.ts$''',
 ]
 regexes = ['''https?://[A-Za-z0-9._-]+:[A-Za-z0-9._-]+@''']
 
@@ -30,8 +30,8 @@ description = "Fake user:pass URLs in the SSE fault-injection and OTLP export re
 condition = "AND"
 regexTarget = "line"
 paths = [
-  '''packages/ai/test/http-sse-fault-injection\.test\.ts$''',
-  '''packages/coding-agent/test/harness/extensions/diagnostico/obs/exportar\.test\.ts$''',
+  '''packages/ai/test/api/nycode/http-sse-fault-injection\.test\.ts$''',
+  '''packages/coding-agent/test/extensions/diagnostics/observability/otlp-export\.test\.ts$''',
 ]
 regexes = ['''https?://[A-Za-z0-9._-]+:[A-Za-z0-9._-]+@''']
 
@@ -39,7 +39,7 @@ regexes = ['''https?://[A-Za-z0-9._-]+:[A-Za-z0-9._-]+@''']
 description = "Fake GitHub token in the OTLP export redaction test (path + literal, stable across rebases unlike a fingerprint)"
 condition = "AND"
 regexTarget = "line"
-paths = ['''packages/coding-agent/test/harness/extensions/diagnostico/obs/exportar\.test\.ts$''']
+paths = ['''packages/coding-agent/test/extensions/diagnostics/observability/otlp-export\.test\.ts$''']
 regexes = ['''ghp_1234567890abcdef123456''']
 
 [[allowlists]]
@@ -47,8 +47,8 @@ description = "Fake bearer JWT, PEM block and API key the secret-redaction tests
 condition = "AND"
 regexTarget = "line"
 paths = [
-  '''packages/ai/test/sanitize-error\.test\.ts$''',
-  '''packages/coding-agent/test/zcode-track2-security-io\.test\.ts$''',
+  '''packages/ai/test/telemetry/sanitize-error\.test\.ts$''',
+  '''packages/coding-agent/test/core/audit-regressions/security-and-io-hardening\.test\.ts$''',
 ]
 regexes = [
   '''Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.abc123def456''',
@@ -72,6 +72,14 @@ paths = [
   '''packages/chord/test/schema/stored/archive\.jsonl$''',
   '''packages/chord/test/node/http/upgrades\.test\.ts$''',
 ]
+
+[[allowlists]]
+description = "Fake ed25519 public host keys (not secrets) in the known-hosts line-injection test"
+condition = "AND"
+regexTarget = "line"
+targetRules = ["generic-api-key"]
+paths = ['''packages/env/test/ssh/host-keys\.test\.ts$''']
+regexes = ['''const (KEY|EVIL) = "AAAAC3NzaC1lZDI1NTE5AAAAI''']
 
 [[allowlists]]
 description = "Installed dependencies: untracked, third-party and never published"

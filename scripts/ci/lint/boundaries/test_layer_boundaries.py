@@ -79,7 +79,7 @@ def test_cross_extension_and_core_upward_imports_blocked(tmp_path: Path) -> None
     )
     _write(
         tmp_path,
-        "packages/coding-agent/src/utils/bad-util.ts",
+        "packages/coding-agent/src/text/bad-util.ts",
         'import { SECRET } from "../extensions/beta/secret.ts";\nexport const u = SECRET;\n',
     )
     errs = layer_boundaries.check_repository(tmp_path)
@@ -87,7 +87,7 @@ def test_cross_extension_and_core_upward_imports_blocked(tmp_path: Path) -> None
     assert any(
         "extension `alpha` cannot import sibling extension `beta`" in e for e in errs
     )
-    assert any("`src/utils/` cannot import upward" in e for e in errs)
+    assert any("`src/text/` cannot import upward" in e for e in errs)
 
 
 def test_pure_core_blocks_nondeterminism_but_ignores_comments_and_strings(

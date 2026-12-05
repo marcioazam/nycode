@@ -159,7 +159,7 @@ reference on reconnect; a queued call holds its arguments until sent; `ref.state
 
 ## Benchmarks
 
-Extend `test/bench/links.ts` (both codecs): reconnect with 1 and 100 references (time to all live, bytes), 1,000
+Extend `test/bench/remote/links.ts` (both codecs): reconnect with 1 and 100 references (time to all live, bytes), 1,000
 queued calls flushed on reconnect (time, order), and the live paths of 3a unchanged (regression rows).
 
 ## Carry-over taken by this slice

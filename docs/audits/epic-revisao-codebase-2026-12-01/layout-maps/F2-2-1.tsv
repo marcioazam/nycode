@@ -1,0 +1,2 @@
+packages/coding-agent/src/git/git.ts	packages/coding-agent/src/git/git-url.ts
+packages/coding-agent/src/git/safe-git.ts	packages/coding-agent/src/git/hardened-git.ts

@@ -17,12 +17,16 @@ import {
 
 /** Claude's three accepted askUserQuestionTimeout spellings (`60s`, `5m`, `10m`), as
  * milliseconds. Anything else, including unset, means no auto-continue. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 export function parseAskUserQuestionTimeout(value: unknown): number | undefined {
 	if (typeof value !== "string") return undefined;
 	const match = /^(\d+)([sm])$/.exec(value.trim());
 	if (!match) return undefined;
 	const amount = Number(match[1]);
-	return match[2] === "s" ? amount * 1000 : amount * 60 * 1000;
+	if (!Number.isSafeInteger(amount) || amount <= 0) return undefined;
+	const ms = match[2] === "s" ? amount * 1000 : amount * 60 * 1000;
+	return Number.isSafeInteger(ms) && ms <= MAX_TIMEOUT_MS ? ms : undefined;
 }
 
 /** Claude scopes askUserQuestionTimeout to "User or managed": a project's own
@@ -50,12 +54,21 @@ async function collectAnswer(
 	signal?: AbortSignal,
 	batch?: Batch,
 ): Promise<QuestionAnswer> {
-	if (ctx.mode !== "tui") return askViaDialogs(params, ctx, allOptions, multiSelect);
+	if (ctx.mode !== "tui") return askViaDialogs(params, ctx, allOptions, multiSelect, signal);
 	const offer = offerRemoteQuestion(params, allOptions, ctx, events, signal);
 	if (offer?.kind === "settled") return offer.value;
 	const remote = offer?.remote;
 	try {
-		return await askViaOverlay(params, ctx, allOptions, multiSelect, askUserQuestionTimeoutMs(), remote, batch);
+		return await askViaOverlay(
+			params,
+			ctx,
+			allOptions,
+			multiSelect,
+			askUserQuestionTimeoutMs(),
+			remote,
+			batch,
+			signal,
+		);
 	} finally {
 		remote?.close();
 	}
@@ -116,7 +129,7 @@ export async function askOne(
 	// Batch navigation and the exit menu are consumed by runBatch, never shown to the model.
 	if (result.nav || result.exit) return out("", { answer: null });
 	if (result.chat)
-		return out(chatText([{ question: params.question, answer: result.answer || undefined }]), {
+		return out(chatText([{ question: params.question, ...(result.answer ? { answer: result.answer } : {}) }]), {
 			answer: null,
 			chat: true,
 		});

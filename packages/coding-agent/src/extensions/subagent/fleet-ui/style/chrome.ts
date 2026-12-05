@@ -65,8 +65,9 @@ export const setThinkingSource = (read: () => string | undefined): void => {
 	thinkingLevel = read;
 };
 const openRole = (): string => {
-	const level = thinkingLevel();
-	return level ? `thinking${level[0]!.toUpperCase()}${level.slice(1)}` : "text";
+	const level = thinkingLevel() ?? "";
+	const first = level.charAt(0);
+	return first ? `thinking${first.toUpperCase()}${level.slice(1)}` : "text";
 };
 
 /** Tab bar (docs/pi-group-tabs-2026-11-14.md): a blank line, the tab names then the open group's detail (two spaces after the
@@ -98,8 +99,10 @@ export function tabBar(
 		at += n;
 	};
 	tabs.forEach((t, i) => {
-		const from = Math.min(bands[i]!.from, width);
-		const to = Math.min(bands[i]!.to, width);
+		const band = bands[i];
+		if (!band) return;
+		const from = Math.min(band.from, width);
+		const to = Math.min(band.to, width);
 		dash(from - at);
 		const n = to - at;
 		if (n <= 0) return;
@@ -296,10 +299,11 @@ export function layoutStatus(rows: string[], theme: UiTheme, width: number): str
 
 	const oneLine = [...idLeft, ...idRight].join(dot);
 	const lines = visibleWidth(oneLine) <= width ? [oneLine] : [idLeft.join(dot), idRight.join(dot)].filter(Boolean);
-	const tries: string[][] = [meters, meters.map((p) => p.replace(/\s*\([^)]*\)/g, ""))];
-	for (const cells of [8, 5, 3, 0]) tries.push(tries[1]!.map((p) => fitBar(p, cells)));
+	const compact = meters.map((p) => p.replace(/\s*\([^)]*\)/g, ""));
+	const tries: string[][] = [meters, compact];
+	for (const cells of [8, 5, 3, 0]) tries.push(compact.map((p) => fitBar(p, cells)));
 	const flow = tries.map((t) => t.join(dot)).find((l) => visibleWidth(l) <= width);
-	lines.push(...(flow === undefined ? tries.at(-1)! : [flow]));
+	lines.push(...(flow === undefined ? (tries.at(-1) ?? meters) : [flow]));
 	if (tools) lines.push(tools);
 	lines.push(...extra);
 	return fitLines(lines);

@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { setBypassState } from "../../../../src/core/permissions/bypass-state.ts";
-import { expandCommand } from "../../../../src/extensions/commands/expand.ts";
-import { boundHookContext, MAX_HOOK_CONTEXT_CHARS } from "../../../../src/extensions/hooks/decisions.ts";
-import { stopVerdict } from "../../../../src/extensions/hooks/lifecycle.ts";
+import { expandCommand } from "../../../../src/extensions/claude-commands/expand.ts";
+import { boundHookContext, MAX_HOOK_CONTEXT_CHARS } from "../../../../src/extensions/claude-hooks/decisions.ts";
+import { stopVerdict } from "../../../../src/extensions/claude-hooks/lifecycle.ts";
 
 describe("WP-07: hooks output bounding, impossible stop hooks, and skill shell permission guard", () => {
 	afterEach(() => {

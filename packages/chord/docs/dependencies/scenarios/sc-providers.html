@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scenarios: Providers, Versions, Registries · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="sc-refs.html">&larr; Scenarios: References, Holds and Calls</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="sc-rollout.html">Scenarios: Rollouts and Cycles &rarr;</a></nav>
+<section class="chapter" id="sc-providers"><header class="opener"><div class="numeral">XVI</div><h2>Scenarios: Providers, Versions, Registries</h2><p class="lede">Plugins missing, added, removed and broken; versions that do not fit; registries and the harness.</p></header>
+<p class="dropcap">Opus&#39;s scenarios cover the provider side: plugins that are missing, arrive by a reload, are removed or break; versions
+that fit through <code>accepts</code> or do not; registries with missing providers, skewed versions and last good values;
+<code>self.follow</code> over a harness that restarts; and reloads of an object&#39;s own code. The pattern: what used to be <code>broken</code>
+or polled becomes <code>waiting</code>, woken by the one event that can fix it, and an object&#39;s own code is still the only thing
+that breaks it.</p>
+<p>The Rule column cites sections of the working document, reproduced in appendix C.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Scenario</th>
+<th>Under the model</th>
+<th>Today</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>Worker W1 has no drafts plugin. Chat (chat plugin, on W1) declares <code>self.get(DraftStore)</code>.</td>
+<td>Chat&#39;s request is unbound <code>not_served</code> and indexed under <code>DraftStore</code>. Chat is <code>failed { waiting, &quot;waiting for DraftStore: not served&quot; }</code>, with no timer. A tab&#39;s Panel holding Chat shows the same cause, and its calls reject at once.</td>
+<td><code>#assertRoute</code> throws in the factory, so Chat is <code>broken</code>. Only <code>ref.retry()</code> or a reload recovers it (<code>host.ts</code>).</td>
+<td>§1, §2, §3.1</td>
+</tr>
+<tr>
+<td>2</td>
+<td>A reload adds the drafts plugin to W1 while Chat waits (1).</td>
+<td>The reload&#39;s commit publishes <code>DraftStore</code>. The index wakes Chat&#39;s request, which binds; DraftStore activates and goes live. Chat leaves parking, opens its natives and goes live; Panel goes <code>live</code>.</td>
+<td>Chat stays <code>broken</code> unless the reload retries broken objects.</td>
+<td>§4, §5</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Server S has no models plugin. On W1, the models plugin&#39;s host-lifetime ModelRuntime declares <code>self.get(ModelConfig)</code> (placed on S).</td>
+<td>S keeps W1&#39;s hold as refused, <code>not_served</code>. ModelRuntime is <code>failed { waiting }</code>. W1&#39;s <code>load</code> counts it as a first outcome (parked on another host). The harness runs, and its generations report &quot;model unavailable&quot;.</td>
+<td>S refuses <code>broken</code> (<code>remote/provider/hold.ts #refuse</code>). ModelRuntime is <code>transient</code> and polls: each backoff tick (1-60 s) makes a new hold across the link and reports again, for the host&#39;s life.</td>
+<td>§1, §3, §6.3</td>
+</tr>
+<tr>
+<td>4</td>
+<td>S gets the models plugin by a reload (3, continued).</td>
+<td>S&#39;s commit re-runs its refused hold and sends <code>loading { hold, attempt }</code>, then <code>bound</code>. ModelRuntime wakes, opens its native and contributes to <code>HarnessModels</code>. The harness&#39;s next generation finds a model.</td>
+<td>The next backoff tick re-holds; recovery waits up to 60 s.</td>
+<td>§4</td>
+</tr>
+<tr>
+<td>5</td>
+<td>A reload removes the ports plugin from S. Tabs hold <code>PortsView</code>; Radius (live) reads the <code>radius.forwards</code> registry that Ports contributed to.</td>
+<td>PortsView&#39;s objects end, and their holds become unbound <code>not_served</code>: the provider sends <code>failed</code> on the bound hold, and the tabs show <code>failed { waiting }</code>. Radius gets a table without Ports, composes the empty value and keeps working. A later re-add re-runs the kept holds, which bind again.</td>
+<td>The holds get <code>gone</code> and the references end for good (design §21). A re-add cannot revive them.</td>
+<td>§5, §9</td>
+</tr>
+<tr>
+<td>6</td>
+<td>A reload removes W1&#39;s file-index plugin. The live Files object (files plugin) holds <code>self.get(FileIndex)</code> locally.</td>
+<td>Files&#39; <code>Binding</code> becomes unbound <code>not_served</code>. Files stays live (R18). Its member sources keep their last values, and calls through that reference reject with the cause. When file-index is re-added, the binding binds again and the members re-bind by name (one frame).</td>
+<td>The reference ends <code>released</code>; Files can never use FileIndex again without a restart.</td>
+<td>§5 (locally), §3.10</td>
+</tr>
+<tr>
+<td>7</td>
+<td>After a sessions plugin update, S&#39;s Catalog factory throws. W1&#39;s Chat waits on Catalog; a tab&#39;s Panel waits on Chat. The user presses Retry on Panel.</td>
+<td>Catalog is <code>broken</code>; Chat and Panel are <code>failed { waiting, &quot;waiting for Catalog: …&quot; }</code>. Retry passes on hop by hop (T, then S&#39;s Catalog, through W1) and retries Catalog once. If the cause is gone (the config is fixed), Catalog goes live and Chat, then Panel, wake.</td>
+<td>Chat polls by backoff with new holds. Retry on Panel retries only Panel, which is still blocked.</td>
+<td>§3.7</td>
+</tr>
+<tr>
+<td>8</td>
+<td>S&#39;s EnvManager (envs plugin) opens an SSH connection that fails because the remote host is offline. W1&#39;s environment objects wait on S&#39;s env views, which wait on EnvManager.</td>
+<td>Only EnvManager backs off (<code>transient</code>, its own <code>retryAt</code>). Its dependents are <code>failed { waiting }</code> with no timers. When SSH comes back, EnvManager goes live and the chain wakes in order. A <code>host.get</code> on a dependent rejects at once (it is <code>waiting</code>); a hold just shows it.</td>
+<td>Every level runs its own 1-60 s backoff and re-holds across the link at every tick.</td>
+<td>§3.1, §3.3, §8</td>
+</tr>
+<tr>
+<td>9</td>
+<td>A reload of the terminals plugin restarts S&#39;s TerminalService (natives: the terminal host process D). Terminals{session} objects are live and depend on it.</td>
+<td>Native restart as in §21: new calls park while it is <code>loading</code>; running calls drain; natives close with reason <code>reload</code>; the factory runs; natives reopen. Its dependents stay live (R18); their calls park while it is <code>loading</code>.</td>
+<td>The same; this is design §21, unchanged.</td>
+<td>§5 (old calls), §3.10</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Worker W1 crashes while a tab views Chat{S1} through S.</td>
+<td>S&#39;s relayed hold goes to its path, <code>no_link</code>, so the tab&#39;s reference is <code>loading</code> and its calls park, bounded. The route re-resolves (route backoff); the new W1 publishes, the held request binds, and a fresh <code>bound</code> reaches the tab.</td>
+<td>The same, except a dependent that is activating fails at its 60 s deadline in between.</td>
+<td>§1, §2</td>
+</tr>
+<tr>
+<td>11</td>
+<td>A tab on Chat v1 meets W1 serving Chat v2 with <code>accepts[1]</code>.</td>
+<td>The check accepts v1; the hold binds through the mappings (slice 7). The tab is <code>live</code>.</td>
+<td>The same once slice 7 builds <code>accepts</code>.</td>
+<td>§1, §5</td>
+</tr>
+<tr>
+<td>12</td>
+<td>A tab on Chat v1 meets W1 serving Chat v3 without <code>accepts[1]</code>.</td>
+<td>The hold is unbound <code>version</code>, so the tab shows <code>failed { waiting }</code> (&quot;update the page&quot;) and its calls reject. The tab&#39;s own reload makes a new v3 request and releases the old one. If W1 rolled back to v2, the old hold would bind again in place.</td>
+<td>Refused <code>broken</code>, or <code>gone</code> at the reload that dropped v1: ended for good.</td>
+<td>§1, §5</td>
+</tr>
+<tr>
+<td>13</td>
+<td>A tab reloaded to v2 holds Chat while W1 is installing v2.</td>
+<td>W1 keeps the hold <code>installing</code>: the tab is <code>loading</code> and its calls park, bounded. W1&#39;s install commit re-evaluates the hold, which binds v2. If W1&#39;s install is rejected, the hold is re-evaluated at that end and becomes <code>failed { waiting, version }</code>.</td>
+<td>Refused <code>broken</code> (<code>contract_mismatch</code>); design §21&#39;s <code>updating</code> is not built.</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>14</td>
+<td>A plugin changed Chat&#39;s contract without bumping the version: a tab on v1 (fingerprint A), W1 on v1 (fingerprint B).</td>
+<td>Unbound <code>version</code> (a fingerprint that differs at the same version), so <code>failed { waiting }</code>. It is not <code>broken</code>: the consumer did nothing wrong, and its next reload or a fixed provider heals it.</td>
+<td>Refused <code>broken</code>, <code>contract_mismatch</code>.</td>
+<td>§1</td>
+</tr>
+<tr>
+<td>15</td>
+<td>A reload of chat makes Chat v4 accept v3 but drop v2. Tabs hold Chat at v2 and at v3.</td>
+<td>Only the v2 holds unbind (<code>version</code>). The object, its v3 holds, documents, jobs and natives stay.</td>
+<td>Design §21: the version&#39;s holds end with <code>gone</code>.</td>
+<td>§5</td>
+</tr>
+<tr>
+<td>16</td>
+<td>S has no web-shell plugin. Files, artifacts and terminals contribute routes to <code>Http</code>; proxy-marker reads <code>Http</code>.</td>
+<td>The contributions wait in the table. Proxy-marker&#39;s reader is unbound <code>not_served</code> at once after the publication: <code>failed { waiting }</code>. A reload that adds web-shell serves and composes <code>Http</code>, the index wakes the reader, and it goes live.</td>
+<td>Slice 8 S3: the reader fails <code>transient</code> (<code>unavailable/undeclared</code>) at once and is woken at the first value only.</td>
+<td>§9</td>
+</tr>
+<tr>
+<td>17</td>
+<td>The codemode plugin is reloaded alone with a <code>HarnessExtensions</code> token v3; the core harness serves v2.</td>
+<td>Codemode&#39;s v3 contribution is left out and reported (<code>contribution_refused</code>). A reader bundling v3 is unbound <code>version</code>: <code>failed { waiting }</code>. A core reload to v3 makes it usable, which wakes the reader.</td>
+<td>The contribution is refused the same way; the reader is <code>broken</code> (S2).</td>
+<td>§9</td>
+</tr>
+<tr>
+<td>18</td>
+<td>Core is reloaded alone, serving <code>HarnessExtensions</code> v3 with <code>accepts[2]</code> (contribution and value).</td>
+<td>v2 contributions are adapted once per value; v2 readers get the composition mapped back once per composition. A reader at v1 (no mapping) is <code>failed { waiting, version }</code>.</td>
+<td>The same, except the v1 reader is <code>broken</code> (S2).</td>
+<td>§9</td>
+</tr>
+<tr>
+<td>19</td>
+<td>The harness&#39;s <code>HarnessExtensions</code> compose throws at the first composition (an owner bug).</td>
+<td>The registry is served but has no usable value, so the Harness&#39;s request is unbound <code>compose</code>: <code>failed { waiting }</code>. The barrier counts its first outcome. A reload that fixes compose makes the value usable, and the Harness wakes and activates.</td>
+<td>S3: the Harness fails <code>transient</code> at once, woken at the first good value.</td>
+<td>§1, §9</td>
+</tr>
+<tr>
+<td>20</td>
+<td>Codemode contributes its sandbox (a native) to <code>HarnessExtensions</code>. Later another contributor&#39;s entry makes compose throw, and then codemode restarts.</td>
+<td>While compose throws, <code>.value</code> keeps the last good composition. When codemode&#39;s contribution leaves, that last good value is dropped (it holds the closed sandbox), and <code>.value</code> throws until compose succeeds again. No reader is handed a closed native.</td>
+<td>Slice 8 keeps the last good value regardless, so a reader could use the closed sandbox.</td>
+<td>§9</td>
+</tr>
+<tr>
+<td>21</td>
+<td>Transcript (on W1) follows the harness through <code>Harnesses.value.observeConversation(...)</code> and declares <code>retryOn(Harnesses)</code>. The harness&#39;s Session fails and the harness object restarts.</td>
+<td><code>self.follow</code> is Transcript&#39;s own step: S1 ends the observer <code>failed</code>, so Transcript fails <code>transient</code> (its own backoff). When the new harness contributes, <code>retryOn</code> wakes it, and it attaches to the new harness and gets one fresh frame.</td>
+<td>The same (slice 8 S1 and <code>retryOn</code>); unchanged by the model.</td>
+<td>§3 (follow), §3.8</td>
+</tr>
+<tr>
+<td>22</td>
+<td>A reload of chat swaps the live Chat in place (no natives). Its new factory adds a <code>self.get(Sharing)</code>, and the sharing plugin is absent.</td>
+<td>Owner item 4, recommended: Chat parks. Its holders see <code>failed { waiting, &quot;waiting for Sharing: not served&quot; }</code> and its calls reject until sharing appears. The alternative keeps the old code until the dependency resolves.</td>
+<td>Not built (slice 7); design §21 swaps the object and opens its gate.</td>
+<td>§3.9, §13.4</td>
+</tr>
+<tr>
+<td>23</td>
+<td>Chat is parked on DraftStore (1). A chat reload ships code that no longer needs DraftStore.</td>
+<td>One handover: the new attempt&#39;s requests bind first, then the old ones are released. Chat activates on the new code and goes live; the old <code>not_served</code> index entry goes.</td>
+<td>Not built; today a broken Chat is retried by the reload (slice 7 plan).</td>
+<td>§3.9</td>
+</tr>
+<tr>
+<td>24</td>
+<td>A reload removes the models plugin from W1 while ModelRuntime is parked on S&#39;s ModelConfig (3).</td>
+<td>ModelRuntime (host-lifetime) ends with its plugin. Its requests end, and W1&#39;s refused hold at S is released (a <code>release</code>). Nothing stays waiting.</td>
+<td>The type&#39;s objects end (§21), and its backoff polling stops with it.</td>
+<td>§3.5, §1</td>
+</tr>
+</tbody></table>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="sc-refs.html">&larr; Scenarios: References, Holds and Calls</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="sc-rollout.html">Scenarios: Rollouts and Cycles &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

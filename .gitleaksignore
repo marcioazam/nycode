@@ -31,3 +31,4 @@ f0fc14ef071fd1755d5e15a8c36fb4ba0964d558:packages/coding-agent/test/harness/migr
 67d0ca63c1db28d0a4cd2f47d4ce24c46114d707:packages/coding-agent/test/suite/secrets-obfuscator.test.ts:generic-api-key:13
 # OpenCode audit wave 2: a model id assigned to modelKey in a compaction test, not a credential (renamed later in the branch)
 b304fb5be95610a4917e2926bf25281b6f818c71:packages/coding-agent/test/compaction-precompute.test.ts:generic-api-key:42
+5bd41bc6f07f247ddca1bc761954ee2707841a2c:packages/ai/test/utils/redos-linear-guards.test.ts:jwt:193

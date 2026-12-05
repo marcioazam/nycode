@@ -1,8 +1,8 @@
 /** The optional footer stats line (`footer.stats`): tokens, cache, cost, context and model of the session. */
 
 import type { ExtensionContext } from "../../core/extensions/types.ts";
-import { addUsageToTotals, createUsageTotals } from "../../core/usage-totals.ts";
-import { formatTokens } from "../../modes/interactive/components/footer.ts";
+import { addUsageToTotals, createUsageTotals } from "../../core/session/usage-totals.ts";
+import { formatTokens } from "../../modes/interactive/components/input-area/footer.ts";
 
 /** Same sources as the built-in footer: every usage-bearing session entry, the context estimate and the active model. */
 export function statsLine(ctx: ExtensionContext): string {

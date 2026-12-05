@@ -1,0 +1,12 @@
+packages/ai/test/google-raw-stop-reason.test.ts	packages/ai/test/api/google/google-raw-stop-reason.test.ts
+packages/ai/test/google-signed-part-boundaries.test.ts	packages/ai/test/api/google/google-signed-part-boundaries.test.ts
+packages/ai/test/google-stop-reason-continuation.test.ts	packages/ai/test/api/google/google-stop-reason-continuation.test.ts
+packages/ai/test/google-thinking-disable.test.ts	packages/ai/test/api/google/google-thinking-disable.test.ts
+packages/ai/test/google-thinking-level-map.test.ts	packages/ai/test/api/google/google-thinking-level-map.test.ts
+packages/ai/test/google-vertex-api-key-resolution.test.ts	packages/ai/test/api/google/google-vertex-api-key-resolution.test.ts
+packages/ai/test/google-shared-convert-tools.test.ts	packages/ai/test/api/google/google-shared/google-shared-convert-tools.test.ts
+packages/ai/test/google-shared-gemini3-unsigned-tool-call.test.ts	packages/ai/test/api/google/google-shared/google-shared-gemini3-unsigned-tool-call.test.ts
+packages/ai/test/google-shared-image-tool-result-routing.test.ts	packages/ai/test/api/google/google-shared/google-shared-image-tool-result-routing.test.ts
+packages/ai/test/google-shared-retry.test.ts	packages/ai/test/api/google/google-shared/google-shared-retry.test.ts
+packages/ai/test/google-shared-signed-empty-blocks.test.ts	packages/ai/test/api/google/google-shared/google-shared-signed-empty-blocks.test.ts
+packages/ai/test/google-thinking-signature.test.ts	packages/ai/test/api/google/google-shared/google-thinking-signature.test.ts

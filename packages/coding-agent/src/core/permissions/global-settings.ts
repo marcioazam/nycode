@@ -4,8 +4,8 @@
 // settings, and the gate and those extensions must take the engine from the same place.
 import { readFileSync } from "node:fs";
 import { getSettingsPath } from "../../config.ts";
-import { resolveNycodeSettings } from "../settings-nycode.ts";
-import type { Settings } from "../settings-schema.ts";
+import { resolveNycodeSettings } from "../settings/settings-nycode.ts";
+import type { Settings } from "../settings/settings-schema.ts";
 
 /** The global settings.json; empty when it is missing or unreadable, so the embedded defaults (guard on) apply. */
 export function readGlobalSettings(): Settings {

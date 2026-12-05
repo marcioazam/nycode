@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reference · Together: build a shared todo app with Chord</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="the-app-s-files.html">&larr; The App&#39;s Files</a><a class="cn-toc" href="../index.html">Contents</a><span></span></nav>
+<section class="chapter appendix" id="reference"><header class="opener"><div class="numeral">B</div><h2>Reference</h2></header>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Chapter</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>startServer&lt;P&gt;({ name, dataDir, root, listen, api, kinds, principal, workers, web, tui, onError }, ctx)</code></td>
+<td>I</td>
+<td>the app&#39;s server, with the kit</td>
+</tr>
+<tr>
+<td><code>startWorker({ api, kinds, principalAttributes, onError })</code></td>
+<td>I, XI</td>
+<td>a worker&#39;s entry</td>
+</tr>
+<tr>
+<td><code>app.ownerLink()</code>, <code>app.ownerTokenFile</code></td>
+<td>I, III</td>
+<td>the owner&#39;s sign-in, for a browser and for local clients</td>
+</tr>
+<tr>
+<td><code>hostKind(name, params)</code>, <code>remote(name, { version, params, hostAddress, state, methods, events, ticks })</code>, <code>local(name, { version, params, members })</code></td>
+<td>II</td>
+<td>host kinds and contracts</td>
+</tr>
+<tr>
+<td><code>host.serve(Type, factory)</code>; factory <code>self</code>: <code>table</code>, <code>query</code>, <code>derive</code>, <code>tx</code>, <code>get</code>, <code>contribute</code></td>
+<td>II</td>
+<td>an object&#39;s parts</td>
+</tr>
+<tr>
+<td><code>host.root(fn, ctx, { principal })</code>, <code>ctx.get(Type, params)</code></td>
+<td>II</td>
+<td>code outside objects, as a principal</td>
+</tr>
+<tr>
+<td><code>invalid(reason, message, details?)</code>, <code>forbidden(message, details?)</code></td>
+<td>II, IX</td>
+<td>Chord&#39;s errors, thrown by a plugin</td>
+</tr>
+<tr>
+<td><code>self.contribute(Http, { routes })</code></td>
+<td>III</td>
+<td>routes, denied by default</td>
+</tr>
+<tr>
+<td><code>startPage</code>, <code>HostProvider</code>, <code>useHold</code>, <code>useWatch</code>, <code>useRegistry</code></td>
+<td>IV</td>
+<td>the page</td>
+</tr>
+<tr>
+<td><code>startTerminalRuntime</code>, <code>TuiScope</code>, <code>startTerminal</code></td>
+<td>V</td>
+<td>the terminal</td>
+</tr>
+<tr>
+<td><code>usePageState(key, initial)</code>, <code>scope.pageState(key, initial)</code></td>
+<td>IV, IX</td>
+<td>state the page keeps across plugin reloads</td>
+</tr>
+<tr>
+<td><code>self.contribute(Themes, theme)</code></td>
+<td>VI</td>
+<td>a theme</td>
+</tr>
+<tr>
+<td><code>ephemeralLoginFacet&lt;P&gt;()</code>, <code>host.load([], ctx)</code>, <code>host.connect(link, { principal }, ctx)</code></td>
+<td>VII</td>
+<td>a second user&#39;s client</td>
+</tr>
+<tr>
+<td><code>defineMessages(namespace, catalogs)</code>, <code>t.translations</code>, <code>self.contribute(Translations, list)</code></td>
+<td>IV, V, VIII</td>
+<td>a plugin&#39;s messages and its catalogs</td>
+</tr>
+<tr>
+<td><code>useMessages(t)</code>, <code>scope.messages(t)</code>, <code>t.message(key, ...args)</code>, <code>t.render(message)</code>, <code>MessageSchema</code></td>
+<td>IV, V, VIII</td>
+<td>texts in the viewer&#39;s language, messages as data</td>
+</tr>
+<tr>
+<td><code>MessagesOf&lt;typeof t&gt;</code>, <code>LocaleChoice</code></td>
+<td>VIII</td>
+<td>a translation plugin, the user&#39;s language</td>
+</tr>
+<tr>
+<td><code>app.plugins.state</code>, <code>app.applyChanges(ctx)</code></td>
+<td>VI, IX</td>
+<td>marks and rollouts</td>
+</tr>
+<tr>
+<td><code>app.exportData(address, path, ctx)</code>, <code>app.importData(path, address, ctx)</code></td>
+<td>X</td>
+<td>moving a worker&#39;s data</td>
+</tr>
+<tr>
+<td><code>createSqliteTelemetry(db)</code>, <code>startServer({ telemetry, principalAttributes })</code>, <code>startPage({ telemetry: true })</code>, <code>createHost({ telemetry, principalAttributes })</code></td>
+<td>XI</td>
+<td>the telemetry store on the server, pages and workers sending it their spans</td>
+</tr>
+<tr>
+<td><code>host.root(fn, ctx, { trace })</code>, <code>ctx.trace(name, attributes, fn)</code></td>
+<td>XI</td>
+<td>spans of your own</td>
+</tr>
+<tr>
+<td><code>openTelemetryStore(path)</code>, <code>store.findTraces({ name, attributes, errors, startMin, startMax, limit, cursor })</code>, <code>store.getTrace(id)</code>, <code>store.findMetrics({ name, attributes })</code>, <code>renderTrace(spans)</code></td>
+<td>XI</td>
+<td>reading traces and metrics</td>
+</tr>
+<tr>
+<td><code>AppInfo</code>, <code>self.open(open, close)</code></td>
+<td>XI</td>
+<td>the data directory, a native (the viewer&#39;s store)</td>
+</tr>
+<tr>
+<td><code>testPlugin(dir, { kind, api, modules, address, principal, stubs }, ctx)</code></td>
+<td>XII</td>
+<td>one plugin alone</td>
+</tr>
+</tbody></table>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="the-app-s-files.html">&larr; The App&#39;s Files</a><a class="cn-toc" href="../index.html">Contents</a><span></span></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

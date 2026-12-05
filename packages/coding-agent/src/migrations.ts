@@ -7,9 +7,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { dirname, join } from "path";
 import { CONFIG_DIR_NAME, getAgentDir, getBinDir } from "./config.ts";
 import { encodeSessionDirName } from "./core/cwd-switch/finders.ts";
-import { migrateKeybindingsConfig } from "./core/keybindings.ts";
-import { resolvePath } from "./utils/paths.ts";
-import { stripBom } from "./utils/text.ts";
+import { migrateKeybindingsConfig } from "./core/keybindings/keybindings.ts";
+import { resolvePath } from "./fs/paths.ts";
+import { stripBom } from "./text/bom.ts";
 
 const MIGRATION_GUIDE_URL =
 	"https://github.com/marcioazam/Nycode/blob/main/packages/coding-agent/CHANGELOG.md#extensions-migration";

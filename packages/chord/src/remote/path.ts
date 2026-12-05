@@ -4,9 +4,9 @@
 // when it is denied, and forwarded again behind a fence.
 
 import { ChordError, type FailureCause } from "../data/index.ts";
+import type { RemoteObject } from "./consumer/remote-object.ts";
 import type { HostLink } from "./host-link.ts";
-import type { RelayedHold } from "./relay.ts";
-import type { RemoteObject } from "./remote-object.ts";
+import type { RelayedHold } from "./provider/relay.ts";
 
 /** What a path holds on its links: one of this host's remote references, or a hold it relays. */
 export type Upstream = RemoteObject | RelayedHold;

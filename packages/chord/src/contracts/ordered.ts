@@ -4,8 +4,8 @@
 // order (the order, then the key fields not in it) and compares rows by it, for Chord's windows and its providers alike.
 
 import type { JsonValue } from "../json.ts";
-import type { Schema, Static } from "./schema.ts";
-import { type Snapshot, snapshotSchema } from "./snapshot.ts";
+import type { Schema, Static } from "./schema/constructors.ts";
+import { type Snapshot, snapshotSchema } from "./schema/snapshot.ts";
 
 /** What `ordered` takes besides the row schema. */
 export type OrderedOptions<Row> = {

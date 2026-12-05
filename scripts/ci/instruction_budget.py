@@ -8,8 +8,10 @@ com algum deles, instructions/contract.md e ao menos uma skill são obrigatório
 
 Estimativa de tokens (offline, determinística): ceil(bytes_utf8 / 3.5).
 
-check:  falha (exit 1) se o total exceder o baseline, salvo rótulo
-        `budget-increase` no PR (JSON de GITHUB_EVENT_PATH). Exit 2 = entrada inválida.
+check:  falha (exit 1) se o total exceder o baseline do commit-base do PR, salvo rótulo
+        `budget-increase` no PR (JSON de GITHUB_EVENT_PATH). Atualizar o JSON não libera o
+        aumento: sem pull_request/base no evento (push, merge_group) o baseline da árvore vale;
+        com BASE_SHA explícito a comparação também é contra a base. Exit 2 = entrada inválida.
 update: regrava o baseline.
 """
 
@@ -19,6 +21,8 @@ import argparse
 import json
 import math
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -27,6 +31,8 @@ HOME = "packages/coding-agent/resources"
 DEFAULT_BASELINE = Path(__file__).with_name("instruction_budget.baseline.json")
 LABEL = "budget-increase"
 COUNTED = ("instructions", "rules", "skills", "agents")
+ZERO_SHA = "0000000000000000000000000000000000000000"
+SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 
 
 class InputError(Exception):
@@ -74,55 +80,149 @@ def measure(root: Path) -> dict[str, int]:
     return files
 
 
-def load_baseline(path: Path) -> dict[str, Any]:
+def parse_baseline(text: str, source: str) -> dict[str, Any]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(text)
+        files = data["files"]
         if (
             data["version"] != 1
-            or not isinstance(data["files"], dict)
+            or not isinstance(files, dict)
+            or not all(
+                isinstance(k, str) and isinstance(v, int) and v >= 0
+                for k, v in files.items()
+            )
             or not isinstance(data["total"], int)
+            or data["total"] < 0
+            or data["total"] != sum(files.values())
         ):
             raise ValueError("formato")
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        raise InputError(f"baseline inválido {path}: {e}") from e
+    except (ValueError, KeyError, TypeError) as e:
+        raise InputError(f"baseline inválido {source}: {e}") from e
     return cast("dict[str, Any]", data)
 
 
-def has_label(event: str | None) -> bool:
+def load_baseline(path: Path) -> dict[str, Any]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as e:
+        raise InputError(f"baseline inválido {path}: {e}") from e
+    return parse_baseline(text, str(path))
+
+
+def read_event(event: str | None) -> dict[str, Any]:
     if not event:
-        return False
+        return {}
     try:
         data = json.loads(Path(event).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
-    labels = (data.get("pull_request") or {}).get("labels") or []
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def has_label(event: str | None) -> bool:
+    labels = (read_event(event).get("pull_request") or {}).get("labels") or []
     return any(isinstance(lb, dict) and lb.get("name") == LABEL for lb in labels)
+
+
+def event_base_sha(event: str | None) -> str | None:
+    # Only pull_request carries the labels that authorize an increase. merge_group and push must
+    # accept the baseline that the already-approved PR brought; comparing them to `before` would
+    # reject the approved increase again because those events have no label.
+    base = ((read_event(event).get("pull_request") or {}).get("base") or {}).get("sha")
+    if isinstance(base, str) and SHA_RE.fullmatch(base) and base != ZERO_SHA:
+        return base
+    return None
+
+
+def resolve_base_revision(root: Path, event: str | None) -> str | None:
+    candidate = os.environ.get("BASE_SHA") or event_base_sha(event)
+    if not candidate or candidate == ZERO_SHA:
+        return None
+    if not SHA_RE.fullmatch(candidate):
+        raise InputError(f"BASE_SHA {candidate!r} não é um SHA completo de commit")
+    try:
+        done = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}"],
+            cwd=root,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as e:
+        raise InputError(f"não foi possível validar BASE_SHA {candidate!r}: {e}") from e
+    if done.returncode != 0:
+        raise InputError(
+            f"BASE_SHA {candidate!r} não é um commit disponível (fetch-depth 0?)"
+        )
+    return done.stdout.strip()
+
+
+def load_base_baseline(root: Path, baseline: Path, revision: str) -> dict[str, Any]:
+    try:
+        rel = baseline.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError as e:
+        raise InputError(
+            "--baseline fora de --root não pode ser comparado com a base"
+        ) from e
+    done = subprocess.run(
+        ["git", "show", f"{revision}:{rel}"],
+        cwd=root,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise InputError(
+            f"baseline da base {revision[:9]} indisponível: {done.stderr.strip()[:160]}"
+        )
+    return parse_baseline(done.stdout, f"{revision[:9]}:{rel}")
 
 
 def cmd_check(a: argparse.Namespace) -> int:
     cur = measure(a.root)
-    base = load_baseline(a.baseline)
+    worktree_base = load_baseline(a.baseline)
+    revision = resolve_base_revision(a.root, a.labels_from_event)
+    base = (
+        load_base_baseline(a.root, a.baseline, revision)
+        if revision is not None
+        else worktree_base
+    )
     total = sum(cur.values())
+    base_total = base["total"]
     deltas = {
         k: cur.get(k, 0) - base["files"].get(k, 0)
         for k in cur.keys() | base["files"].keys()
     }
-    print(
-        f"tokens: {total} (baseline {base['total']}, delta {total - base['total']:+d})"
-    )
+    print(f"tokens: {total} (baseline {base_total}, delta {total - base_total:+d})")
     for k, d in sorted(deltas.items(), key=lambda kv: (-abs(kv[1]), kv[0]))[:10]:
         if d:
             print(f"  {d:+6d}  {k}")
-    if total <= base["total"]:
+
+    if total > base_total:
+        if not has_label(a.labels_from_event):
+            print(
+                f"FALHA: +{total - base_total} tokens; reduza ou use o rótulo {LABEL} e rode `update`",
+                file=sys.stderr,
+            )
+            return 1
+        if worktree_base["total"] > total:
+            print(
+                "FALHA: o baseline atualizado excede o total medido; rode `update` sem editar o JSON",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"excede o baseline da base, mas o rótulo {LABEL} está presente")
         return 0
-    if has_label(a.labels_from_event):
-        print(f"excede o baseline, mas o rótulo {LABEL} está presente")
-        return 0
-    print(
-        f"FALHA: +{total - base['total']} tokens; reduza ou use o rótulo {LABEL} e rode `update`",
-        file=sys.stderr,
-    )
-    return 1
+
+    if revision is not None and worktree_base["total"] > base_total:
+        print(
+            "FALHA: o baseline aumenta o teto sem crescimento medido das instruções",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
 
 
 def cmd_update(a: argparse.Namespace) -> int:

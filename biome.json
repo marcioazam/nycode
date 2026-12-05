@@ -28,8 +28,9 @@
 	},
 	"files": {
 		"includes": [
-			"scripts/model-catalog-protocol.ts",
-			"scripts/model-catalog-protocol.test.ts",
+			"scripts/model-catalog/model-catalog-protocol.ts",
+			"scripts/model-catalog/model-catalog-protocol.test.ts",
+			".nycode/extensions/**/*.ts",
 			"packages/*/src/**/*.ts",
 			"packages/*/test/**/*.ts",
 			"packages/ai/catalog/**/*.ts",

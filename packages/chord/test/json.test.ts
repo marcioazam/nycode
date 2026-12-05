@@ -1,3 +1,5 @@
+// Tests of strict JSON (`json.ts`): `copyJson` copies into an alias-free tree, `isJsonValue` checks without normalizing.
+import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { copyJson, isJsonValue } from "../src/json.ts";
 
@@ -61,5 +63,32 @@ describe("copyJson", () => {
 			expect(isJsonValue(invalid)).toBe(false);
 			expect(() => copyJson(invalid)).toThrow(/strict JSON/);
 		}
+	});
+});
+
+describe("copyJson properties", () => {
+	test("copies any strict JSON value into an equal, alias-free strict tree (`fast-check`)", () => {
+		fc.assert(
+			fc.property(fc.jsonValue(), (value) => {
+				const copied = copyJson(value);
+				expect(copied).toEqual(value);
+				expect(isJsonValue(copied)).toBe(true);
+				if (typeof value === "object" && value !== null) expect(copied).not.toBe(value);
+			}),
+		);
+	});
+
+	test("isJsonValue agrees with copyJson on any value (`fast-check`)", () => {
+		fc.assert(
+			fc.property(fc.anything(), (value) => {
+				let copyable = true;
+				try {
+					copyJson(value);
+				} catch {
+					copyable = false;
+				}
+				expect(isJsonValue(value)).toBe(copyable);
+			}),
+		);
 	});
 });

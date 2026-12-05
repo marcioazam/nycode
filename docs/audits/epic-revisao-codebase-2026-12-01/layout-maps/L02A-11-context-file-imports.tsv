@@ -1,0 +1,8 @@
+packages/coding-agent/src/extensions/context-imports/excludes.ts	packages/coding-agent/src/extensions/context-file-imports/excludes.ts
+packages/coding-agent/src/extensions/context-imports/imports.ts	packages/coding-agent/src/extensions/context-file-imports/imports.ts
+packages/coding-agent/src/extensions/context-imports/index.ts	packages/coding-agent/src/extensions/context-file-imports/index.ts
+packages/coding-agent/src/extensions/context-imports/nested.ts	packages/coding-agent/src/extensions/context-file-imports/nested.ts
+packages/coding-agent/src/extensions/context-imports/options.ts	packages/coding-agent/src/extensions/context-file-imports/options.ts
+packages/coding-agent/src/extensions/context-imports/prompt-blocks.ts	packages/coding-agent/src/extensions/context-file-imports/prompt-blocks.ts
+packages/coding-agent/src/extensions/context-imports/sources.ts	packages/coding-agent/src/extensions/context-file-imports/sources.ts
+packages/coding-agent/test/harness/context-imports/add-dir-memo.test.ts	packages/coding-agent/test/harness/context-file-imports/add-dir-memo.test.ts

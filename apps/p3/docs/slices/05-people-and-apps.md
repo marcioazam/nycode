@@ -16,7 +16,7 @@ plugin-name order).
 slayer: `/home/badlogic/chord-notes/research/p3-people-2026-11-13/admission-review2-adm-fable.md`; it replaces the
 design's `FamilyStore` example: the rule is contributed by the facet, its data as a JSON derive); the kit's
 `sign-ins.ts`, `pairing.ts`, `invite.ts`, `users.ts`, `owner.ts`, `ephemeral-sign-ins.ts`,
-`src/node/http/authenticate.ts`, `http.ts`, `src/host/revocation.ts`; p2's `plugins/sharing/server.ts`, `store.ts`,
+`src/node/http/request/authenticate.ts`, `http.ts`, `src/host/admission/revocation.ts`; p2's `plugins/sharing/server.ts`, `store.ts`,
 `src/runtime/principals.ts`, `plugins/radius/`, `plugins/devices/` as precedent;
 `/home/badlogic/chord-notes/research/p3-people-2026-11-13/apps-brief.md` (the target experience). From the archive:
 `people/book.md` (identity and joining, apps, kit changes, the club example; its principal, stamps and session check
@@ -37,8 +37,8 @@ superseded per-app pools: the record), `apps/web-ui-direction.html` (the apps mo
 - **research:** `admission-review2-adm-fable.md` B1 (the AppData shape), `admission-review-apps-opus.md` §1 (base
   policy, `sessionAdmission`), `apps-brief.md` (target experience, rejections), `apps-sol.md` and `apps-astra.md`
   (kit gaps).
-- **Chord:** `src/host/host.ts:150-160` (`RevokedBy`), `src/host/revocation.ts`, `src/node/http/authenticate.ts`,
-  `src/node/app/ephemeral-sign-ins.ts`, `secrets.ts`; design §4 (revocation R10/R11), §23 HTTP (authentication);
+- **Chord:** `src/host/host.ts:150-160` (`RevokedBy`), `src/host/admission/revocation.ts`, `src/node/http/request/authenticate.ts`,
+  `src/node/app/auth/ephemeral-sign-ins.ts`, `secrets.ts`; design §4 (revocation R10/R11), §23 HTTP (authentication);
   Chord dec. "Sign-ins, not sessions" (3528), "The kit's owner is a principal" (2702), "Revocation without field
   patterns" (154), "The HTTP component's security baseline" (2047).
 - **archive:** `people/book.md:419-438` (all six kit changes), `:204-213`, `:251-253`, `:276-281`, `:550-558`;

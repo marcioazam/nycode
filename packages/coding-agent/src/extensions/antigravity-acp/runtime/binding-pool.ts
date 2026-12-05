@@ -150,26 +150,27 @@ export abstract class BindingPool {
 			}
 			await this.dropBinding(key, resolved, false);
 		}
-		let created!: Promise<Binding>;
-		created = (async () => {
-			await this.evictForCapacity();
-			this.assertActive();
-			return this.createBinding(
-				key,
-				model,
-				acpModelId,
-				apiKey,
-				credentialId,
-				writer,
-				tools ?? [],
-				created,
-				signal,
-				instructions,
-			);
-		})().catch((error) => {
-			if (this.bindings.get(key) === created) this.bindings.delete(key);
-			throw error;
-		});
+		const created: Promise<Binding> = Promise.resolve()
+			.then(async () => {
+				await this.evictForCapacity();
+				this.assertActive();
+				return this.createBinding(
+					key,
+					model,
+					acpModelId,
+					apiKey,
+					credentialId,
+					writer,
+					tools ?? [],
+					created,
+					signal,
+					instructions,
+				);
+			})
+			.catch((error) => {
+				if (this.bindings.get(key) === created) this.bindings.delete(key);
+				throw error;
+			});
 		this.bindings.set(key, created);
 		return created;
 	}

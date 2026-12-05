@@ -53,7 +53,7 @@ const rows: Row[] = [
 		"workflow de prompt do usuário (resources/commands/batch.md, só pelo usuário; não é função nativa nem usa modelo automaticamente). Implementado localmente; verificação integrada pendente (gate); semântica pode diferir do Claude.",
 	],
 	["branch", "", "B", P, "/branch → /clone; /branch <nome> → /clone-as <nome>. NÃO é o /fork do Claude"],
-	["btw", "", "B", "exact", "/btw (extensions/ui/btw/index.ts)"],
+	["btw", "", "B", "exact", "/btw (extensions/ui/side-question/index.ts)"],
 	[
 		"bug",
 		"share",
@@ -112,7 +112,7 @@ const rows: Row[] = [
 		"checkup",
 		"S",
 		"exact",
-		"/doctor (extensions/diagnostico/index.ts) e /checkup (commands/skills/doctor.ts); checks locais em resources/bin/doctor/nycode-doctor",
+		"/doctor (extensions/diagnostics/index.ts) e /checkup (commands/skills/doctor.ts); checks locais em resources/bin/doctor/nycode-doctor",
 	],
 	[
 		"effort",

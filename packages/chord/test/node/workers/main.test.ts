@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { BACKGROUND_CONTEXT as context } from "../../../src/context/index.ts";
 import { hostKind, str } from "../../../src/contracts/index.ts";
 import { createPlugins, type PluginScript } from "../../../src/node/plugins/index.ts";
-import type { FromWorker } from "../../../src/node/workers/control.ts";
+import type { FromWorker } from "../../../src/node/workers/coordination/control.ts";
 import { type Exit, WorkerProcess } from "../../../src/node/workers/process.ts";
 import type { WorkerBehaviour } from "../fixtures/workers/control.ts";
 import { tempRoot, writePlugin } from "../plugins/support.ts";

@@ -1,9 +1,9 @@
-import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { shlexSplit } from "../../core/permissions/guard/shlex.ts";
-import { stripBom } from "../../utils/text.ts";
+import { spawnProcess } from "../../process/child-process.ts";
+import { stripBom } from "../../text/bom.ts";
 
 export interface ExternalEditorOptions {
 	command: string;
@@ -12,12 +12,40 @@ export interface ExternalEditorOptions {
 
 export type ExternalEditorResult = { status: "complete"; content: string } | { status: "failed"; message: string };
 
+/** Windows splits on whitespace outside double quotes; unlike POSIX shlex, a backslash is literal. */
+function windowsEditorCommandWords(command: string): string[] {
+	const words: string[] = [];
+	let word = "";
+	let quoted = false;
+	let inQuotes = false;
+	for (const ch of command) {
+		if (ch === '"') {
+			inQuotes = !inQuotes;
+			quoted = true;
+			continue;
+		}
+		if (!inQuotes && /\s/.test(ch)) {
+			if (word !== "" || quoted) {
+				words.push(word);
+				word = "";
+				quoted = false;
+			}
+			continue;
+		}
+		word += ch;
+	}
+	if (inQuotes) return command.split(" ");
+	if (word !== "" || quoted) words.push(word);
+	return words;
+}
+
 /**
- * `$VISUAL`/`$EDITOR` split into words with shell quoting (`"/Applications/Sublime Text.app/.../subl" -w`); on
- * Windows, or when the quoting is unbalanced, plain spaces as before (the Windows spawn goes through the shell).
+ * `$VISUAL`/`$EDITOR` split into words with shell quoting (`"/Applications/Sublime Text.app/.../subl" -w`);
+ * when the quoting is unbalanced, plain spaces as before. On Windows only double quotes group words, so
+ * backslashes in paths stay literal.
  */
 export function editorCommandWords(command: string): string[] {
-	if (process.platform === "win32") return command.split(" ");
+	if (process.platform === "win32") return windowsEditorCommandWords(command);
 	try {
 		return shlexSplit(command, false);
 	} catch {
@@ -25,6 +53,7 @@ export function editorCommandWords(command: string): string[] {
 	}
 }
 
+/** A failure of the temp file itself (disk full, editor deleted the file) is a failed edit, never a rejection. */
 export async function editInExternalEditor(options: ExternalEditorOptions): Promise<ExternalEditorResult> {
 	let directory: string | undefined;
 	try {
@@ -46,9 +75,8 @@ export async function editInExternalEditor(options: ExternalEditorOptions): Prom
 			// Windows rejects working directories over MAX_PATH, and WSL launches Windows
 			// editors (code, notepad.exe) from the cwd's \\wsl.localhost\... path (#11592).
 			// The cwd is intentionally not changed; failures are reported to the user instead.
-			const child = spawn(editor, [...editorArgs, filePath], {
+			const child = spawnProcess(editor, [...editorArgs, filePath], {
 				stdio: "inherit",
-				shell: process.platform === "win32",
 			});
 			child.on("error", () => resolve(null));
 			child.on("close", (code, signal) => resolve(code ?? signal));

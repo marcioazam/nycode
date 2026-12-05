@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { type Context, clampMaxTokensToContext, isContextOverflow, normalizeContext } from "@nycode/ai";
 import { describe, expect, it, vi } from "vitest";
-import { estimateContextTokens } from "../../../../ai/src/utils/estimate.ts";
+import { estimateContextTokens } from "../../../../ai/src/utils/usage/estimate.ts";
 import { AcpSessionStore } from "../../../src/extensions/antigravity-acp/acp/setup/session-store.ts";
 import {
 	PERMISSION_RESULT_KIND,

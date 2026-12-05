@@ -1,0 +1,8 @@
+packages/coding-agent/test/session-manager/file-operations.test.ts	packages/coding-agent/test/session-manager/persistence/file-operations.test.ts
+packages/coding-agent/test/session-manager/load-entries.test.ts	packages/coding-agent/test/session-manager/persistence/load-entries.test.ts
+packages/coding-agent/test/session-manager/save-entry.test.ts	packages/coding-agent/test/session-manager/persistence/save-entry.test.ts
+packages/coding-agent/test/session-manager/migration.test.ts	packages/coding-agent/test/session-manager/persistence/migration.test.ts
+packages/coding-agent/test/session-manager/custom-session-id.test.ts	packages/coding-agent/test/session-manager/persistence/custom-session-id.test.ts
+packages/coding-agent/test/session-manager/build-context.test.ts	packages/coding-agent/test/session-manager/tree/build-context.test.ts
+packages/coding-agent/test/session-manager/tree-traversal.test.ts	packages/coding-agent/test/session-manager/tree/tree-traversal.test.ts
+packages/coding-agent/test/session-manager/labels.test.ts	packages/coding-agent/test/session-manager/tree/labels.test.ts

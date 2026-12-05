@@ -1,6 +1,6 @@
 import type { ModelsRefreshResult } from "@nycode/ai";
-import type { ModelRuntime } from "../../core/model-runtime.ts";
-import { raceWithAbortSignal } from "../../utils/abort.ts";
+import { raceWithAbortSignal } from "../../async/abort.ts";
+import type { ModelRuntime } from "../../core/models/model-runtime.ts";
 
 type ModelCatalogRuntime = Pick<ModelRuntime, "refresh">;
 

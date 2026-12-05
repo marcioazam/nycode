@@ -1,0 +1,5 @@
+packages/ai/test/codex-turn-state-ws-tools-schema.test.ts	packages/ai/test/api/openai-codex/codex-turn-state-ws-tools-schema.test.ts
+packages/ai/test/openai-codex-cache-affinity-e2e.test.ts	packages/ai/test/api/openai-codex/openai-codex-cache-affinity-e2e.test.ts
+packages/ai/test/openai-codex-sse-crlf.test.ts	packages/ai/test/api/openai-codex/openai-codex-sse-crlf.test.ts
+packages/ai/test/openai-codex-stream.test.ts	packages/ai/test/api/openai-codex/openai-codex-stream.test.ts
+packages/ai/test/openai-codex-websocket-proxy.test.ts	packages/ai/test/api/openai-codex/openai-codex-websocket-proxy.test.ts

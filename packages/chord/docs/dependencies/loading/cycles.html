@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Finding Cycles · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="reload.html">&larr; Plugins Coming and Going</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../keep-alive/callers.html">Callers &rarr;</a></nav>
+<section class="chapter" id="cycles"><header class="opener"><div class="numeral">VIII</div><h2>Finding Cycles</h2><p class="lede">Without the deadline, the one gap left in cycle detection needs an answer: a narrowed deadline, or a probe.</p></header>
+<p class="dropcap">A provider that never appears keeps its dependents parked, and that is visible: they say what they wait for. A cycle is
+different: A waits for B, B for A, every provider exists, and still neither can go live first. Today Chord has two detectors and a deadline. On one host, <code>self.get</code> follows the waiting edges of
+activating objects. Across hosts, a hold carries the activation chain it was made in, and a provider refuses a hold
+whose chain contains the object being activated. The gap is documented (design §6): when A on the server and B on a
+worker start at the same moment, the holds carry <code>[A]</code> and <code>[B]</code>, neither finds the other, and both fail at the 60-second
+deadline. The model removes the deadline, so the gap must close.</p>
+<h3 id="two-answers">Two answers</h3>
+<p>The owner decided this gap once already. On 2026-10-24, after the slice 4b reviews, he made simultaneous starts across
+hosts &quot;a documented limitation: they time out transient and retry; no probe message.&quot; That decision assumed the
+activation deadline. The model removes the deadline for dependency waits, so the decision needs one of two
+continuations, and this one is his (<strong>Owner</strong> decision 6):</p>
+<ul>
+<li><strong>(A) The 4b decision, narrowed.</strong> One deadline stays: an attempt parked on a dependency held over a link, whose
+target attempt is known and still activating or parked, fails <code>transient</code> after its <code>readyTimeout</code> and retries with
+backoff; its next attempt usually starts after the other side, and the activation chain in its hold finds the cycle.
+Working it through showed the catch. A target that is <em>parked</em> is the common case of a chain across hosts waiting
+for a missing plugin: a tab&#39;s view on a worker object that waits for an uninstalled type. Those dependents would time
+out and poll again, as today, so &quot;local = remote&quot; would stop at the link. Narrowing the deadline to targets that are
+<code>loading</code> avoids the polling but misses a real ring: A and B on two hosts wait on each other, and B also on a missing
+X. B is <code>failed { waiting }</code>, so A is too; when X appears, both stay <code>failed { waiting }</code> on each other, with no
+deadline to break it and no chain to see it. Worse (Fable, round 6): an object&#39;s activation chain is fixed
+when it is created and its instance id survives retries, so a retried attempt sends the same hold with the same
+chain; two simultaneous starts time out and retry in lockstep and are never found. The deadline would poll without
+finding what it is for.</li>
+<li><strong>(B) The probe (recommended, pending review)</strong> described in the rest of this chapter: no deadline at all, one new
+message kind, and the most intricate rules in the model. Five review rounds found a counterexample in each of the
+first four drafts; the version below answers all of them, with one choice left in rule 5. Slice 7
+would prove it with tests before the old deadline goes.</li>
+</ul>
+<p>The rest of the chapter describes (B): it is the answer that keeps one rule on both sides of a link, and its review
+history shows what a complete answer takes.</p>
+<h3 id="why-a-growing-chain-is-not-enough">Why a growing chain is not enough</h3>
+<p>Draft 1 proposed letting chains grow: an activating object that receives a hold with a chain sends the grown chain on
+to its own dependencies. Astra and Sol showed two flaws. Chains are cut at 32 entries today, so a ring of 33 objects
+started at once is never found: the chain that reaches each object is always missing that object&#39;s own id. And a
+chain records ancestry, not the current wait graph: once A stops waiting for B, B&#39;s chain still names A, and a later
+wait of B on A looks like a cycle that is not there.</p>
+<h3 id="b-the-probe">(B) The probe</h3>
+<p>The model uses an edge-chasing probe (the idea of Chandy, Misra and Haas), for the rings that cross a link; on one host the <code>self.get</code>
+walk stays, synchronous and exact, as today (Opus).
+Five rounds of review shaped it; the rules below are the result.</p>
+<ol>
+<li><p><strong>Attempts, edges, tokens.</strong> Every attempt has its own id, minted per attempt: a retry or a reload is a new
+attempt (today the id is per instance and survives retries). A <strong>wait edge</strong> runs from a parked attempt to the
+activating or parked attempt it waits for, through a bound request. Unbound waits and registry reads are never
+edges: they are not deadlocks, they end when a provider appears. Every edge carries an <strong>edge token</strong>: a number from a counter the
+attempt keeps, never reused, replaced by a fresh one on any interruption or change of that edge (Astra, Sol: two
+requests to one object are two edges): a new target attempt (also when a local
+target retries without a re-bind), any <code>loading</code> on a bound or pending hold (a relay re-holding upstream included),
+an unbinding, a rebinding, a re-hold after a reconnect. An attempt is parked for one interval only (once past its
+dependency check it never parks again), and attempt ids are never reused. A provider tells its consumers which attempt they wait for on every answer that is not <code>bound</code>:
+<code>loading { hold, attempt }</code>, and a <code>waiting</code> <code>failed { hold, cause, attempt }</code>.</p>
+</li>
+<li><p><strong>A search per edge change.</strong> Whenever a parked attempt gets a new edge, or a new token on one, it starts a
+search: <code>probe { kind: &quot;search&quot;, round, initiator, trail }</code>, with the next number of a counter the attempt keeps,
+its own attempt id, and the trail of <code>(attempt, edge token)</code> hops crossed so far, starting with its
+own. A ring closes at its last edge,
+and that edge&#39;s source starts the search that finds it (Sol&#39;s simplification after Astra&#39;s counterexample: a ring
+that forms only after a reconnect, with unchanged attempts, is otherwise missed). Searches are coalesced per batch.
+On the same host a probe is a call on the target attempt, forwarded through a queue rather than recursion; over a
+link it is a new message, <code>probe { hold, to, ... }</code>, consumer to provider, relayed by hold id with the origin.
+<strong>Probes are honoured on parent and route links and dropped on child links</strong> (<code>accept</code>), whatever <code>trusted</code> says
+(Opus): a tab learns attempt ids from <code>loading</code> and could otherwise break an object with a forged probe, while a
+worker whose transport is untrusted must still take part. Clients serve no remote types, so no real cycle runs
+through one.</p>
+</li>
+<li><p><strong>Forwarding.</strong> An attempt that receives a search drops it if <code>to</code> is not its current attempt or if it is not
+parked. If the initiator is itself, the search came back. If the attempt is already in the trail, it drops it: a ring
+that does not contain the initiator is found by its own members&#39; searches (Opus). Otherwise it forwards it along
+every wait edge, appending itself and the edge&#39;s token to the trail, but only if its round number is higher than the one it stored for
+that initiator; then it stores it. A late, older round is dropped even if this attempt never saw it: its initiator
+has moved on (Astra, Opus). The seen map holds one number per initiator, up to 256 initiators, and goes with the
+attempt.</p>
+</li>
+<li><p><strong>The check.</strong> The initiator accepts a returned search while it is still parked, whatever round it carries (Astra:
+a re-search must not invalidate an older search still under way); the check decides. It verifies its own hop, then
+sends a
+<code>probe { kind: &quot;check&quot;, round, trail }</code> along the recorded trail: each hop passes it on only if it is still that
+attempt, still parked, still holding the recorded edge token, pointing at the next hop&#39;s attempt. The check follows the
+trail by position, ignores the seen map and dies on any mismatch. When it returns, the initiator verifies its own hop
+once more. If the check comes
+back, the initiator fails <code>broken invalid/cycle</code>, naming the path from the trail, and today&#39;s propagation breaks
+the other activating objects on the ring and the dependents off it.</p>
+</li>
+<li><p><strong>No silent loss.</strong> Astra found the last hole: a search can reach an attempt first by a shortcut and be dropped
+there when it arrives again along the ring itself; if the shortcut breaks before the check, the check dies and
+nothing is left to find the ring. Round 6 tried <code>dead</code> notices sent back to the initiator. Sol and Astra showed
+that reliable notices need recovery state per search that the seen map&#39;s eviction may not drop, and that a long-
+parked attempt would otherwise keep for every initiator that ever passed: a leak, unless every search gets a full
+lifecycle with completion and cancellation. So rule 5 is a choice, part of <strong>Owner</strong> decision 6:</p>
+<ul>
+<li><strong>(B1) Re-search with backoff (recommended).</strong> An attempt parked on a remote attempt starts a fresh search again
+after a backoff, 1 second doubling to 60, reset by an edge change, whether it shows <code>loading</code> or <code>failed { waiting }</code>; the timer stops when the attempt leaves parking. No <code>dead</code> messages and no recovery state;
+eviction only costs work; a new search starts within one backoff period, so every stable ring that
+crosses a link is eventually found (no wall-clock bound: delivery is only fair). The
+timer runs as long as the attempt stays parked on a remote attempt: a view on a worker object that waits for a
+missing plugin re-searches every minute until a reload (Fable). The timer sends probes only: it
+never fails an object, never re-holds, never polls a provider. Its cost is one probe per parked remote dependent
+per period, which dies at the leaves of the downstream wait graph.</li>
+<li><strong>(B2) Events only.</strong> Every search is owned until it settles: branches report completion or abort along their
+trails, a dropped probe answers <code>dead { initiator, round }</code> by a reverse route, edges remember the searches they
+carry until those settle, and an initiator that ends or moves on cancels its old search. Complete without any
+timer, bounded by the searches in flight, and the most intricate protocol in Chord; not yet specified to the
+reviewers&#39; satisfaction.</li>
+</ul>
+<p>Sol&#39;s correctness reference, enumerating every simple trail without dedupe, never suppresses a ring copy, but its
+work is exponential on chains of diamonds.</p>
+</li>
+</ol>
+<figure class="fig anim"><svg viewBox="0 0 720 414" width="100%" role="img" aria-label="Two objects on two hosts start at the same moment and need each other. The probe finds it; nothing times out." xmlns="http://www.w3.org/2000/svg" style="font-family:'Avenir Next','Helvetica Neue',Helvetica,Arial,sans-serif;max-width:760px"><defs><marker id="f6m" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#7b7468"/></marker><marker id="f6a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b4472f"/></marker><marker id="f6b" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2e6a8a"/></marker></defs><line x1="188" y1="52" x2="188" y2="406" stroke="#c9bfae" stroke-dasharray="3 3"/><rect x="103" y="10" width="170" height="42" rx="4" fill="#fff" stroke="#c9bfae"/><text x="188" y="27" font-size="11" fill="#2a2723" text-anchor="middle">A on server S</text><text x="188" y="41" font-size="9.5" fill="#7b7468" text-anchor="middle">attempt a1</text><line x1="532" y1="52" x2="532" y2="406" stroke="#c9bfae" stroke-dasharray="3 3"/><rect x="447" y="10" width="170" height="42" rx="4" fill="#fff" stroke="#c9bfae"/><text x="532" y="27" font-size="11" fill="#2a2723" text-anchor="middle">B on worker W</text><text x="532" y="41" font-size="9.5" fill="#7b7468" text-anchor="middle">attempt b1</text><g class="step edge" style="--i:1"><line x1="188" y1="78" x2="529" y2="78" stroke="#7b7468" marker-end="url(#f6m)"/><text x="360" y="72" font-size="10" fill="#2a2723" text-anchor="middle">hold B (A activating)</text></g><g class="step edge" style="--i:2"><line x1="532" y1="110" x2="191" y2="110" stroke="#7b7468" marker-end="url(#f6m)"/><text x="360" y="104" font-size="10" fill="#2a2723" text-anchor="middle">hold A (B activating)</text></g><g class="step edge" style="--i:3"><line x1="532" y1="142" x2="191" y2="142" stroke="#7b7468" stroke-dasharray="4 3" marker-end="url(#f6m)"/><text x="360" y="136" font-size="10" fill="#2a2723" text-anchor="middle">loading { attempt: b1 }</text></g><g class="step edge" style="--i:4"><line x1="188" y1="174" x2="529" y2="174" stroke="#7b7468" stroke-dasharray="4 3" marker-end="url(#f6m)"/><text x="360" y="168" font-size="10" fill="#2a2723" text-anchor="middle">loading { attempt: a1 }</text></g><g class="step edge" style="--i:5"><line x1="188" y1="206" x2="529" y2="206" stroke="#b4472f" marker-end="url(#f6a)"/><text x="360" y="200" font-size="10" fill="#b4472f" text-anchor="middle">search { to: b1, round: 1, initiator: a1, trail: [a1·t1] }</text></g><g class="step edge" style="--i:6"><line x1="532" y1="238" x2="191" y2="238" stroke="#b4472f" marker-end="url(#f6a)"/><text x="360" y="232" font-size="10" fill="#b4472f" text-anchor="middle">forward: search { to: a1, round: 1, trail: [a1·t1, b1·t1] }</text></g><g class="step edge" style="--i:7"><path d="M188 264 h34 v14 h-32" fill="none" stroke="#7b7468" marker-end="url(#f6m)"/><text x="230" y="274" font-size="10" fill="#2a2723" text-anchor="start">search 1 came back: check the trail</text></g><g class="step edge" style="--i:8"><line x1="188" y1="310" x2="529" y2="310" stroke="#b4472f" marker-end="url(#f6a)"/><text x="360" y="304" font-size="10" fill="#b4472f" text-anchor="middle">check { round: 1, trail }: b1 still waits on a1 with token t1</text></g><g class="step edge" style="--i:9"><line x1="532" y1="342" x2="191" y2="342" stroke="#b4472f" marker-end="url(#f6a)"/><text x="360" y="336" font-size="10" fill="#b4472f" text-anchor="middle">check passes on</text></g><g class="step edge" style="--i:10"><path d="M188 368 h34 v14 h-32" fill="none" stroke="#7b7468" marker-end="url(#f6m)"/><text x="230" y="378" font-size="10" fill="#2a2723" text-anchor="start">check came back: broken invalid/cycle &quot;A → B → A&quot;</text></g></svg><figcaption><button class="replay" type="button">Replay</button><span class="fignum">Figure 6.</span> Two objects on two hosts start at the same moment and need each other. The probe finds it; nothing times out.</figcaption></figure>
+<h3 id="why-a-reported-ring-existed">Why a reported ring existed</h3>
+<p>Draft 4 confirmed a cycle with a second, independent round. Sol showed a schedule in which two rounds pass through two
+different stale paths, each of them half replaced by reloads, and together report a ring that never existed at any
+moment (<code>/tmp/model/sol-probe4.log</code>). The check closes that: it walks the very path the search recorded and demands
+that every edge still carry the token it had when the search crossed it. A token changes on every interruption and is
+never reused, and an attempt is parked for one interval only, so an edge cannot vanish and come back unnoticed (Fable and Opus
+checked the argument in round 5). Every edge of the trail therefore existed from the moment the
+search crossed it until the moment the check crossed it; the search crossed all of them before the check began, so
+when the check began, every edge of the ring existed at once. In Sol&#39;s schedule the check dies at <code>B</code>, whose edge now
+points at another attempt.</p>
+<h3 id="why-every-ring-is-found">Why every ring is found</h3>
+<p>Under an eventually stable wait graph and fair delivery (endless edge churn can keep invalidating searches), and with
+rule 5&#39;s (B1) or (B2) for a search suppressed behind a path that broke, a ring of parked attempts is closed by its last
+edge. When that edge appears, its source starts a search; every other edge of the
+ring exists at that moment, and every attempt on the ring waits, directly or not, on the source, so none of them can
+go live before the search and its check come back. Rings of any length are found, through local and remote edges
+alike. On a graph without cycles, searches die at the leaves; on a diamond, the seen map drops the second arrival.</p>
+<h3 id="what-it-does-not-promise">What it does not promise</h3>
+<ul>
+<li><strong>A ring broken up just after.</strong> A ring that existed when the check began may be broken up by a reload, a retry, an
+unbinding or a revocation a moment later; it is still reported, because it did exist. The objects it breaks recover
+as every broken object does, through <code>ref.retry()</code> or a reload of their plugin.</li>
+<li><strong>Linear work under every schedule.</strong> With more than 256 initiators passing one attempt at once, an evicted entry lets
+a search be forwarded again, so in an adversarial schedule the work can grow with the number of simple paths (Astra, Sol); never endlessly, since
+a search never revisits an attempt already in its trail.
+The seen map&#39;s memory stays bounded. Each edge change costs one search that crosses each downstream edge once,
+and one check per returned search; with (B1), every attempt parked on a remote attempt adds one search per backoff
+period, also while an acyclic chain only waits for a missing plugin.</li>
+<li><strong>Constant message size.</strong> A probe carries its trail, so it grows with the length of the path it crossed; a search
+that returns carries a trail as long as its ring. That is the price of the check; chains were cut at 32, trails are
+not, because the trail is the proof.</li>
+</ul>
+<div class="note review"><b class="tag">Review: the state of (B)</b><p>The check&#39;s argument (a reported ring existed at the moment the check began) was confirmed by all four reviewers in
+rounds 5 and 6, given exact edge identity (the tokens). Completeness under an eventually stable graph holds with
+(B1); with (B2) it holds once the search lifecycle is specified, which no draft has done yet. If the owner chooses (B),
+slice 7 keeps today&#39;s deadline for activations waiting across links until the probe&#39;s tests pass: long rings,
+diamonds, a ring closed after a reconnect with unchanged attempts, Sol&#39;s phantom schedule, Astra&#39;s broken shortcut,
+Sol&#39;s eviction schedule, 300 concurrent initiators, edges added and removed, reloads, relays, forged probes.</p>
+</div>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="reload.html">&larr; Plugins Coming and Going</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="../keep-alive/callers.html">Callers &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

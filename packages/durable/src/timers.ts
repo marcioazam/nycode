@@ -65,6 +65,7 @@ export function hostTimers(setTimer: SetTimer | undefined, report: (error: unkno
 			} catch (error) {
 				fallBack(error);
 			}
+			// nativeTimer declines only background timers; this one is foreground.
 			return nativeTimer(callback, delayMs, { background: false })!;
 		},
 		background: (callback, delayMs) => {

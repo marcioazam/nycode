@@ -39,7 +39,7 @@ const PRICE_PART = /^\$([0-9.]+)\s*\/\s*(?:1M|MTok)\s+(.+)$/i;
 function priceOf(summary: string, label: string): number | undefined {
 	for (const part of summary.split("·")) {
 		const match = PRICE_PART.exec(part.trim());
-		if (match && match[2].toLowerCase() === label.toLowerCase()) return Number(match[1]);
+		if (match?.[1] !== undefined && match[2]?.toLowerCase() === label.toLowerCase()) return Number(match[1]);
 	}
 	return undefined;
 }
@@ -146,7 +146,7 @@ function familyToModels(family: DevinFamily): ProviderChatModelConfig[] {
 			id: reasoning ? familyId : defaultUid,
 			name: family.family_label || family.slug || defaultUid,
 			reasoning,
-			thinkingLevelMap: reasoning ? thinkingLevelMap : undefined,
+			...(reasoning ? { thinkingLevelMap } : {}),
 			input: sample.supports_images === false ? ["text"] : ["text", "image"],
 			cost: parseCost(sample.cost_summary),
 			contextWindow: sample.max_context_tokens ?? 256_000,

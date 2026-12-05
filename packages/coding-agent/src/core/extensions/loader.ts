@@ -7,25 +7,13 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Provider, Usage } from "@nycode/ai";
-import { mcpNamespace } from "@nycode/mcp";
-import type { KeyId } from "@nycode/tui";
 import type { createJiti } from "jiti";
 import { CONFIG_DIR_NAME, getAgentDir, isBunBinary, isBundledNode } from "../../config.ts";
-import { canonicalizePath, pathsEqual, resolvePath } from "../../utils/paths.ts";
+import { canonicalizePath, pathsEqual, resolvePath } from "../../fs/paths.ts";
 import { createEventBus, type EventBus } from "../event-bus.ts";
-import type { ExecOptions } from "../exec.ts";
-import { execCommand } from "../exec.ts";
-import {
-	type McpServerConfig,
-	McpServerRegistry,
-	type RegisteredMcpServer,
-	validateMcpServerConfig,
-} from "../mcp-servers.ts";
-import { readNycodeManifest } from "../nycode-manifest.ts";
-import { createSyntheticSourceInfo, getSyntheticPathSource, isSyntheticPath } from "../source-info.ts";
-import { time } from "../timings.ts";
-import type { ModelRouteRequest, VirtualModelDefinition } from "../virtual-models.ts";
+import { time } from "../lifecycle/timings.ts";
+import { McpServerRegistry } from "../mcp/mcp-servers.ts";
+import { createSyntheticSourceInfo, getSyntheticPathSource, isSyntheticPath } from "../resources/source-info.ts";
 import {
 	filterExtensionsByManagedPolicy,
 	readManagedExtensionPolicy,
@@ -33,28 +21,16 @@ import {
 } from "./isolation/policy.ts";
 import { createExtensionOrigin } from "./isolation/tiers.ts";
 import { loadIsolatedExtension, type WorkerOpInterceptor } from "./isolation/worker-host.ts";
-import { ManagedTimers } from "./managed-timers.ts";
+import { discoverExtensionsInDir, resolveExtensionEntries } from "./loading/discovery.ts";
+import { createExtensionAPI } from "./loading/extension-api.ts";
 import type {
-	EntryRenderer,
 	Extension,
-	ExtensionAPI,
-	ExtensionContext,
 	ExtensionFactory,
 	ExtensionOriginSource,
 	ExtensionRuntime,
 	ExtensionTier,
-	ExtensionVirtualModel,
 	LoadExtensionsResult,
 	ManagedExtensionPolicy,
-	MarkdownMessageType,
-	MarkdownTransformer,
-	MarkdownTransformerOptions,
-	MessageRenderer,
-	ProviderConfig,
-	RegisteredCommand,
-	ToolDefinition,
-	ToolRendererResolver,
-	UsageRecord,
 } from "./types.ts";
 
 const require = createRequire(import.meta.url);
@@ -68,16 +44,16 @@ const usesEmbeddedModules = isBunBinary || isNodeSeaBinary || isBundledNode;
 let createJitiPromise: Promise<typeof createJiti> | undefined;
 
 function getCreateJiti(): Promise<typeof createJiti> {
-	createJitiPromise ??= (usesEmbeddedModules ? import("./jiti-static-loader.ts") : import("./jiti-loader.ts")).then(
-		(module) => module.createJiti,
-	);
+	createJitiPromise ??= (
+		usesEmbeddedModules ? import("./module-loading/jiti-static-loader.ts") : import("./module-loading/jiti-loader.ts")
+	).then((module) => module.createJiti);
 	return createJitiPromise;
 }
 
 let virtualModulesPromise: Promise<Record<string, unknown>> | undefined;
 
 function getVirtualModules(): Promise<Record<string, unknown>> {
-	virtualModulesPromise ??= import("./virtual-modules.ts").then((module) => module.VIRTUAL_MODULES);
+	virtualModulesPromise ??= import("./module-loading/virtual-modules.ts").then((module) => module.VIRTUAL_MODULES);
 	return virtualModulesPromise;
 }
 
@@ -137,8 +113,6 @@ function getAliases(): Record<string, string> {
 
 	return _aliases;
 }
-
-type HandlerFn = (...args: unknown[]) => Promise<unknown>;
 
 let extensionCacheCwd: string | undefined;
 let extensionCacheGeneration = 0;
@@ -253,429 +227,6 @@ export function createExtensionRuntime(): ExtensionRuntime {
 	return runtime;
 }
 
-/**
- * Create the ExtensionAPI for an extension.
- * Registration methods write to the extension object.
- * Action methods delegate to the shared runtime.
- */
-const DEFAULT_MARKDOWN_MESSAGE_TYPES: readonly MarkdownMessageType[] = ["user", "assistant", "assistant-thinking"];
-
-function createExtensionAPI(
-	extension: Extension,
-	runtime: ExtensionRuntime,
-	cwd: string,
-	eventBus: EventBus,
-): { api: ExtensionAPI; commit: () => void; discard: () => void } {
-	const pendingFlagValues = new Map<string, boolean | string>();
-	const pendingMcpServers = new Map<string, RegisteredMcpServer | null>();
-	const pendingRuntimeChanges: Array<() => void> = [];
-	const loadingUnsubscribers: Array<() => void> = [];
-	let state: "loading" | "active" | "failed" = "loading";
-	const assertActive = () => {
-		if (state === "failed") {
-			throw new Error(`Extension "${extension.path}" failed to load and its API is no longer active.`);
-		}
-		runtime.assertActive();
-	};
-	const applyRuntimeChange = (change: () => void) => {
-		if (state === "loading") pendingRuntimeChanges.push(change);
-		else change();
-	};
-	const getEffectiveMcpServer = (name: string): RegisteredMcpServer | undefined =>
-		pendingMcpServers.has(name) ? (pendingMcpServers.get(name) ?? undefined) : runtime.mcpServers.get(name);
-	const listEffectiveMcpServers = (): RegisteredMcpServer[] => {
-		const servers = runtime.mcpServers.list().filter((server) => !pendingMcpServers.has(server.name));
-		for (const server of pendingMcpServers.values()) {
-			if (server) servers.push(server);
-		}
-		return servers;
-	};
-	const clearPending = () => {
-		pendingFlagValues.clear();
-		pendingMcpServers.clear();
-		pendingRuntimeChanges.length = 0;
-		loadingUnsubscribers.length = 0;
-	};
-
-	let timers: ManagedTimers | undefined;
-	const api = {
-		get timers(): ManagedTimers {
-			if (!timers) {
-				const owned = new ManagedTimers();
-				// Registered on the extension directly: the timers must be cleared even when the first
-				// access happens after loading, and their cleanup is not a user handler to report.
-				const list = extension.handlers.get("session_shutdown") ?? [];
-				list.push(async () => owned.clearAll());
-				extension.handlers.set("session_shutdown", list);
-				timers = owned;
-			}
-			return timers;
-		},
-
-		// Registration methods - write to extension
-		on(event: string, handler: HandlerFn): () => void {
-			assertActive();
-			const registeredHandler: HandlerFn = (...args) => handler(...args);
-			const list = extension.handlers.get(event) ?? [];
-			list.push(registeredHandler);
-			extension.handlers.set(event, list);
-
-			return () => {
-				const handlers = extension.handlers.get(event);
-				if (!handlers) return;
-				const handlerIndex = handlers.indexOf(registeredHandler);
-				if (handlerIndex === -1) return;
-				handlers.splice(handlerIndex, 1);
-				if (handlers.length === 0) extension.handlers.delete(event);
-			};
-		},
-
-		registerTool(tool: ToolDefinition): () => void {
-			assertActive();
-			if (typeof tool.parameters !== "object" || tool.parameters === null || Array.isArray(tool.parameters)) {
-				throw new Error(
-					`Tool "${tool.name}" registered by extension "${extension.path}" must define an object parameter schema.`,
-				);
-			}
-			extension.tools.set(tool.name, {
-				definition: tool,
-				sourceInfo: extension.sourceInfo,
-			});
-			runtime.refreshTools();
-			return () => {
-				api.unregisterTool(tool.name);
-			};
-		},
-
-		unregisterTool(name: string): boolean {
-			assertActive();
-			const deleted = extension.tools.delete(name);
-			if (deleted) {
-				runtime.refreshTools();
-			}
-			return deleted;
-		},
-
-		registerCommand(name: string, options: Omit<RegisteredCommand, "name" | "sourceInfo">): () => void {
-			assertActive();
-			if (typeof name !== "string" || name.length === 0) {
-				throw new Error(
-					`Command registered by extension "${extension.path}" must have a non-empty string name. Use nycode.registerCommand("name", { description, handler }).`,
-				);
-			}
-			if (typeof options?.handler !== "function") {
-				throw new Error(`Command "/${name}" registered by extension "${extension.path}" must define handler().`);
-			}
-			extension.commands.set(name, {
-				name,
-				sourceInfo: extension.sourceInfo,
-				...options,
-			});
-			return () => {
-				api.unregisterCommand(name);
-			};
-		},
-
-		unregisterCommand(name: string): boolean {
-			assertActive();
-			return extension.commands.delete(name);
-		},
-
-		registerShortcut(
-			shortcut: KeyId,
-			options: {
-				description?: string;
-				keybinding?: string;
-				handler: (ctx: ExtensionContext) => Promise<void> | void;
-			},
-		): () => void {
-			assertActive();
-			extension.shortcuts.set(shortcut, { shortcut, extensionPath: extension.path, ...options });
-			return () => {
-				api.unregisterShortcut(shortcut);
-			};
-		},
-
-		unregisterShortcut(shortcut: KeyId): boolean {
-			assertActive();
-			return extension.shortcuts.delete(shortcut);
-		},
-
-		registerFlag(
-			name: string,
-			options: { description?: string; type: "boolean" | "string"; default?: boolean | string },
-		): () => void {
-			assertActive();
-			if (options.default !== undefined && typeof options.default !== options.type) {
-				throw new Error(
-					`Invalid default for flag "${name}": expected ${options.type}, got ${typeof options.default}`,
-				);
-			}
-			extension.flags.set(name, { name, extensionPath: extension.path, ...options });
-			if (options.default !== undefined && !runtime.flagValues.has(name)) {
-				if (state === "loading") {
-					if (!pendingFlagValues.has(name)) pendingFlagValues.set(name, options.default);
-				} else {
-					runtime.flagValues.set(name, options.default);
-				}
-			}
-			return () => {
-				api.unregisterFlag(name);
-			};
-		},
-
-		unregisterFlag(name: string): boolean {
-			assertActive();
-			const deleted = extension.flags.delete(name);
-			if (deleted) {
-				pendingFlagValues.delete(name);
-				runtime.flagValues.delete(name);
-			}
-			return deleted;
-		},
-
-		registerMessageRenderer<T>(customType: string, renderer: MessageRenderer<T>): void {
-			assertActive();
-			extension.messageRenderers.set(customType, renderer as MessageRenderer);
-		},
-
-		registerMarkdownTransformer(transformer: MarkdownTransformer, options?: MarkdownTransformerOptions): void {
-			assertActive();
-			extension.markdownTransformer = {
-				transformer,
-				messageTypes: new Set(options?.messageTypes ?? DEFAULT_MARKDOWN_MESSAGE_TYPES),
-			};
-		},
-
-		registerEntryRenderer<T>(customType: string, renderer: EntryRenderer<T>): void {
-			assertActive();
-			extension.entryRenderers ??= new Map();
-			extension.entryRenderers.set(customType, renderer as EntryRenderer);
-		},
-
-		registerToolRenderer(resolver: ToolRendererResolver): void {
-			assertActive();
-			extension.toolRenderers ??= [];
-			extension.toolRenderers.push(resolver);
-		},
-
-		// Flag access - checks extension registered it, reads from runtime
-		getFlag(name: string): boolean | string | undefined {
-			assertActive();
-			if (!extension.flags.has(name)) return undefined;
-			return runtime.flagValues.has(name) ? runtime.flagValues.get(name) : pendingFlagValues.get(name);
-		},
-
-		// Action methods - delegate to shared runtime
-		sendMessage(message, options): void {
-			assertActive();
-			runtime.sendMessage(message, options);
-		},
-
-		sendUserMessage(content, options): void {
-			assertActive();
-			runtime.sendUserMessage(content, options);
-		},
-
-		appendEntry(customType: string, data?: unknown): void {
-			assertActive();
-			runtime.appendEntry(customType, data);
-		},
-
-		appendUsage(
-			recordOrKind: UsageRecord | string,
-			provider?: string,
-			model?: string,
-			usage?: Usage,
-			note?: string,
-		): void {
-			assertActive();
-			if (typeof recordOrKind === "string") {
-				runtime.appendUsage({
-					kind: recordOrKind,
-					provider: provider!,
-					model: model!,
-					usage: usage!,
-					...(note !== undefined ? { note } : {}),
-				});
-				return;
-			}
-			runtime.appendUsage(recordOrKind);
-		},
-
-		setSessionName(name: string, options?: { source?: "auto" | "user" }): void {
-			assertActive();
-			runtime.setSessionName(name, options);
-		},
-
-		getSessionName(): string | undefined {
-			assertActive();
-			return runtime.getSessionName();
-		},
-
-		setLabel(entryId: string, label: string | undefined): void {
-			assertActive();
-			runtime.setLabel(entryId, label);
-		},
-
-		exec(command: string, args: string[], options?: ExecOptions) {
-			assertActive();
-			return execCommand(command, args, options?.cwd ?? cwd, options);
-		},
-
-		getActiveTools(): string[] {
-			assertActive();
-			return runtime.getActiveTools();
-		},
-
-		getAllTools() {
-			assertActive();
-			return runtime.getAllTools();
-		},
-
-		getSettings() {
-			assertActive();
-			return runtime.getSettings();
-		},
-
-		setActiveTools(toolNames: string[]): void {
-			assertActive();
-			runtime.setActiveTools(toolNames);
-		},
-
-		getCommands() {
-			assertActive();
-			return runtime.getCommands();
-		},
-
-		setModel(model) {
-			assertActive();
-			return runtime.setModel(model);
-		},
-
-		getThinkingLevel() {
-			assertActive();
-			return runtime.getThinkingLevel();
-		},
-
-		setThinkingLevel(level) {
-			assertActive();
-			runtime.setThinkingLevel(level);
-		},
-
-		registerProvider(providerOrName: Provider | string, config?: ProviderConfig) {
-			assertActive();
-			if (typeof providerOrName === "string") {
-				if (!config) throw new Error("Provider config is required when registering by name");
-				applyRuntimeChange(() => runtime.registerProvider(providerOrName, config, extension.path));
-				return;
-			}
-			applyRuntimeChange(() => runtime.registerNativeProvider(providerOrName, extension.path));
-		},
-
-		unregisterProvider(name: string) {
-			assertActive();
-			applyRuntimeChange(() => runtime.unregisterProvider(name, extension.path));
-		},
-
-		registerMcpServer(name: string, config: McpServerConfig) {
-			assertActive();
-			const validated = validateMcpServerConfig(name, config);
-			if (typeof validated === "string") {
-				throw new Error(`Invalid MCP server registered by extension "${extension.path}": ${validated}`);
-			}
-			const owner = getEffectiveMcpServer(name)?.extensionPath;
-			if (owner !== undefined && owner !== extension.path) {
-				throw new Error(`MCP server "${name}" is already registered by extension "${owner}"`);
-			}
-			// Names that differ only in `-` and `_` would share a namespace.
-			const clash = listEffectiveMcpServers().find(
-				(server) => server.name !== name && mcpNamespace(server.name) === mcpNamespace(name),
-			);
-			if (clash) throw new Error(`MCP server "${name}" conflicts with registered server "${clash.name}"`);
-			const server = { name, config: structuredClone(validated), extensionPath: extension.path };
-			if (state === "loading") pendingMcpServers.set(name, server);
-			applyRuntimeChange(() => runtime.mcpServers.register(server));
-		},
-
-		unregisterMcpServer(name: string) {
-			assertActive();
-			if (state === "loading" && getEffectiveMcpServer(name)?.extensionPath === extension.path) {
-				pendingMcpServers.set(name, null);
-			}
-			applyRuntimeChange(() => runtime.mcpServers.unregister(name, extension.path));
-		},
-
-		getMcpServers() {
-			assertActive();
-			return runtime.mcpServers.list();
-		},
-
-		registerVirtualModel<TState>(model: ExtensionVirtualModel<TState>) {
-			assertActive();
-			// Routing runs after the runner binds, so the context is created per request. The state
-			// comes from the session branch that this router wrote.
-			const definition: VirtualModelDefinition = {
-				...model,
-				route: (request) => model.route(request as ModelRouteRequest<TState>, runtime.createContext()),
-			};
-			applyRuntimeChange(() => runtime.registerVirtualModel(definition, extension.path));
-		},
-
-		unregisterVirtualModel(provider: string, id: string) {
-			assertActive();
-			applyRuntimeChange(() => runtime.unregisterVirtualModel(provider, id));
-		},
-
-		events: {
-			emit(channel, data) {
-				assertActive();
-				eventBus.emit(channel, data);
-			},
-			on(channel, handler) {
-				assertActive();
-				// Report a throwing handler like other extension errors. The event bus would print it with
-				// console.error, which draws over the interactive TUI (#11264).
-				const reportingHandler = async (data: unknown) => {
-					try {
-						await handler(data);
-					} catch (error) {
-						runtime.reportError({
-							extensionPath: extension.path,
-							event: `events:${channel}`,
-							error: error instanceof Error ? error.message : String(error),
-							stack: error instanceof Error ? error.stack : undefined,
-						});
-					}
-				};
-				const unsubscribe = runtime.trackEventBusSubscription(eventBus.on(channel, reportingHandler));
-				if (state === "loading") loadingUnsubscribers.push(unsubscribe);
-				return unsubscribe;
-			},
-		},
-	} as ExtensionAPI;
-
-	return {
-		api,
-		commit: () => {
-			if (state !== "loading") return;
-			runtime.assertActive();
-			for (const [name, value] of pendingFlagValues) {
-				if (!runtime.flagValues.has(name)) runtime.flagValues.set(name, value);
-			}
-			for (const apply of pendingRuntimeChanges) apply();
-			state = "active";
-			clearPending();
-		},
-		discard: () => {
-			if (state !== "loading") return;
-			state = "failed";
-			for (const unsubscribe of loadingUnsubscribers) unsubscribe();
-			clearPending();
-		},
-	};
-}
-
 function isCurrentCacheToken(cacheToken: ExtensionCacheToken | undefined): cacheToken is ExtensionCacheToken {
 	return (
 		cacheToken !== undefined &&
@@ -721,7 +272,7 @@ export interface ExtensionLoadMetadata {
 	tier?: ExtensionTier;
 	source?: ExtensionOriginSource;
 	isolated?: boolean;
-	onOpCall?: WorkerOpInterceptor;
+	onOpCall?: WorkerOpInterceptor | undefined;
 }
 
 /**
@@ -746,7 +297,7 @@ function createExtension(extensionPath: string, resolvedPath: string, metadata?:
 		resolvedPath,
 		...(tier !== undefined ? { tier } : {}),
 		...(origin !== undefined ? { origin } : {}),
-		sourceInfo: createSyntheticSourceInfo(extensionPath, { source, baseDir }),
+		sourceInfo: createSyntheticSourceInfo(extensionPath, { source, ...(baseDir === undefined ? {} : { baseDir }) }),
 		handlers: new Map(),
 		tools: new Map(),
 		messageRenderers: new Map(),
@@ -903,99 +454,10 @@ export async function loadExtensionsCached(
 	return loadExtensionsInternal(paths, cwd, eventBus, runtime, true);
 }
 
-function isExtensionFile(name: string): boolean {
-	return name.endsWith(".ts") || name.endsWith(".js");
-}
-
-/**
- * Resolve extension entry points from a directory.
- *
- * Checks for:
- * 1. package.json with "nycode.extensions" field -> returns declared paths
- * 2. index.ts or index.js -> returns the index file
- *
- * Returns resolved paths or null if no entry points found.
- */
-function resolveExtensionEntries(dir: string): string[] | null {
-	// Check for package.json with "nycode" field first
-	const packageJsonPath = path.join(dir, "package.json");
-	if (fs.existsSync(packageJsonPath)) {
-		const manifest = readNycodeManifest(packageJsonPath);
-		if (manifest?.extensions?.length) {
-			const entries: string[] = [];
-			for (const extPath of manifest.extensions) {
-				const resolvedExtPath = path.resolve(dir, extPath);
-				if (fs.existsSync(resolvedExtPath)) {
-					entries.push(resolvedExtPath);
-				}
-			}
-			if (entries.length > 0) {
-				return entries;
-			}
-		}
-	}
-
-	// Check for index.ts or index.js
-	const indexTs = path.join(dir, "index.ts");
-	const indexJs = path.join(dir, "index.js");
-	if (fs.existsSync(indexTs)) {
-		return [indexTs];
-	}
-	if (fs.existsSync(indexJs)) {
-		return [indexJs];
-	}
-
-	return null;
-}
-
-/**
- * Discover extensions in a directory.
- *
- * Discovery rules:
- * 1. Direct files: `extensions/*.ts` or `*.js` → load
- * 2. Subdirectory with index: `extensions/* /index.ts` or `index.js` → load
- * 3. Subdirectory with package.json: `extensions/* /package.json` with "nycode" field → load what it declares
- *
- * No recursion beyond one level. Complex packages must use package.json manifest.
- */
-function discoverExtensionsInDir(dir: string): string[] {
-	if (!fs.existsSync(dir)) {
-		return [];
-	}
-
-	const discovered: string[] = [];
-
-	try {
-		const entries = fs.readdirSync(dir, { withFileTypes: true });
-
-		for (const entry of entries) {
-			const entryPath = path.join(dir, entry.name);
-
-			// 1. Direct files: *.ts or *.js
-			if ((entry.isFile() || entry.isSymbolicLink()) && isExtensionFile(entry.name)) {
-				discovered.push(entryPath);
-				continue;
-			}
-
-			// 2 & 3. Subdirectories
-			if (entry.isDirectory() || entry.isSymbolicLink()) {
-				const entries = resolveExtensionEntries(entryPath);
-				if (entries) {
-					discovered.push(...entries);
-				}
-			}
-		}
-	} catch {
-		return [];
-	}
-
-	return discovered;
-}
-
 export interface DiscoverExtensionsOptions {
-	policy?: ManagedExtensionPolicy;
-	sandboxThirdParty?: boolean;
-	onOpCall?: WorkerOpInterceptor;
+	policy?: ManagedExtensionPolicy | undefined;
+	sandboxThirdParty?: boolean | undefined;
+	onOpCall?: WorkerOpInterceptor | undefined;
 }
 
 /**
@@ -1011,6 +473,7 @@ export async function discoverAndLoadExtensions(
 	const resolvedCwd = resolvePath(cwd);
 	const resolvedAgentDir = resolvePath(agentDir);
 	const candidates: Array<{ path: string; source: ExtensionOriginSource }> = [];
+	const warnings: Array<{ path: string; warning: string }> = [];
 	const seen = new Set<string>();
 
 	const addPaths = (paths: string[], source: ExtensionOriginSource) => {
@@ -1025,11 +488,11 @@ export async function discoverAndLoadExtensions(
 
 	// 1. Project-local extensions: cwd/${CONFIG_DIR_NAME}/extensions/
 	const localExtDir = path.join(resolvedCwd, CONFIG_DIR_NAME, "extensions");
-	addPaths(discoverExtensionsInDir(localExtDir), "project");
+	addPaths(discoverExtensionsInDir(localExtDir, warnings), "project");
 
 	// 2. Global extensions: agentDir/extensions/
 	const globalExtDir = path.join(resolvedAgentDir, "extensions");
-	addPaths(discoverExtensionsInDir(globalExtDir), "user");
+	addPaths(discoverExtensionsInDir(globalExtDir, warnings), "user");
 
 	// 3. Explicitly configured paths
 	for (const p of configuredPaths) {
@@ -1040,7 +503,7 @@ export async function discoverAndLoadExtensions(
 				addPaths(entries, "user");
 				continue;
 			}
-			addPaths(discoverExtensionsInDir(resolved), "user");
+			addPaths(discoverExtensionsInDir(resolved, warnings), "user");
 			continue;
 		}
 
@@ -1054,10 +517,9 @@ export async function discoverAndLoadExtensions(
 
 	const extensions: Extension[] = [];
 	const errors: Array<{ path: string; error: string }> = [];
-	const warnings: Array<{ path: string; warning: string }> = stripped.map((item) => ({
-		path: item.path,
-		warning: "Extension stripped by managed policy (allowManagedModsOnly)",
-	}));
+	for (const item of stripped) {
+		warnings.push({ path: item.path, warning: "Extension stripped by managed policy (allowManagedModsOnly)" });
+	}
 	const resolvedEventBus = eventBus ?? createEventBus();
 	const resolvedRuntime = createExtensionRuntime();
 

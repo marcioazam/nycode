@@ -297,6 +297,7 @@ When a call needs confirmation, the prompt offers `Permitir`, `Permitir nesta se
 
 ### Rewind, redo, and Esc
 
+- File checkpointing (the shadow git repository behind `/rewind`) is on by default in interactive sessions and can be turned off with `fileCheckpointingEnabled: false` or `NYCODE_DISABLE_FILE_CHECKPOINTING=1`. In sessions without a UI (`-p` print/json/rpc), where `/rewind` cannot be used, it stays off unless explicitly enabled with `NYCODE_ENABLE_SDK_FILE_CHECKPOINTING=1` or a declared `fileCheckpointingEnabled: true`.
 - `/rewind` returns the code and/or the conversation to an earlier checkpoint. `/redo` undoes the last `/rewind` (one level): before a rewind replaces the files and the conversation leaf, Nycode saves their current state, and `/redo` restores it. A new checkpoint discards the saved state.
 - With `experimental.checkpointShellChanges`, files that a `bash` command changed inside a git repository also enter the checkpoint, so `/rewind` restores them. A file the command created is only listed, and `/rewind` removes it after you confirm. Nothing restores a whole work tree, because another session may be editing the same directory.
 - Esc while the model has not answered yet, with an empty editor, aborts the run and retracts the prompt: the session steps back to before your last message and puts its text back in the editor. It happens only when nothing but one empty aborted reply follows that message. The messages stay on a dead branch that `/tree` can still reach, and the checkpoint extension does not ask about files because the run edited none.
@@ -307,7 +308,7 @@ When a call needs confirmation, the prompt offers `Permitir`, `Permitir nesta se
 
 ## Experimental flags
 
-Every flag under `experimental` in `settings.json` is eval-gated and off by default. Its variable takes precedence over the file and accepts `1`/`true` and `0`/`false`. A disabled flag adds no tokens to the request. The names come from `EXPERIMENTAL_ENV` in `src/core/settings-nycode.ts`.
+Every flag under `experimental` in `settings.json` is eval-gated and off by default. Its variable takes precedence over the file and accepts `1`/`true` and `0`/`false`. A disabled flag adds no tokens to the request. The names come from `EXPERIMENTAL_ENV` in `src/core/settings/settings-nycode.ts`.
 
 | Key | Variable | Effect |
 |---|---|---|

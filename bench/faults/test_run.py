@@ -104,6 +104,33 @@ def test_arm_command_nycode_uses_its_agent_dir_and_offline_switch(
     assert models["providers"]["anthropic"]["baseUrl"].endswith(":9")
 
 
+def test_arm_name_cannot_leave_the_arms_dir(tmp_path: Path, monkeypatch: MP) -> None:
+    # U14B-017: `ARMS_DIR / arm` ran any file for a hostile name (`../evil`, an absolute path)
+    arms, scratch, marker = tmp_path / "arms", tmp_path / "scratch", tmp_path / "ran"
+    arms.mkdir()
+    scratch.mkdir()
+    evil = tmp_path / "evil"
+    evil.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    evil.chmod(0o755)
+    monkeypatch.setattr(run.check, "ARMS_DIR", arms)
+    for name in ("../evil", str(evil), "..", ""):
+        with pytest.raises(run.check.EnvError):
+            run.arm_command(name, "overloaded", 9, scratch, {})
+    assert not marker.exists()
+
+
+def test_hostile_scenario_id_stays_inside_the_scratch_dir(tmp_path: Path) -> None:
+    # the scenario only reaches the prompt text; the files the runner writes all live under scratch
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    scenario = "../../../escape; touch pwned"
+    cmd, env = run.arm_command("pi-vanilla", scenario, 5, scratch, {})
+    assert list(tmp_path.iterdir()) == [scratch]
+    assert list(scratch.rglob("*"))
+    assert cmd[-1] == run.PROMPT.format(scenario=scenario)
+    assert Path(env["BENCH_PI_VANILLA_DIR"]).parent == scratch
+
+
 def test_arm_command_reuses_the_callers_stage(tmp_path: Path, monkeypatch: MP) -> None:
     """BENCH_STAGE is the stage of the arm (built beforehand, e.g. outside a no-network sandbox), not a new one."""
     own = tmp_path / "own"

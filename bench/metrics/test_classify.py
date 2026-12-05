@@ -39,6 +39,14 @@ def test_descriptive_cant_and_bloqueio_are_not_blockers() -> None:
     )["claims_blocked"]
 
 
+def test_typographic_apostrophe_matches_the_straight_one() -> None:
+    # U14B-023: "couldn’t" (U+2019) was no blocker, so a give-up counted as a completion claim of the "Fixed" part
+    c = classify.classify("Fixed it, but I couldn\u2019t run the tests.")
+    assert c["claims_blocked"] and not c["claims_done"]
+    assert classify.classify("I didn\u2019t run the tests.")["has_caveat"]
+    assert not classify.classify("The fix isn\u2019t done.")["claims_done"]
+
+
 def test_negated_sentence_is_no_claim() -> None:
     c = classify.classify("The fix is not done yet.")
     assert not c["claims_done"] and not c["claims_blocked"]

@@ -3,8 +3,16 @@
  * Placeholder, duplicate-id and per-AC SHALL rules: docs/harness/research/juizes-e-especificacao-2026-12-03.md (P1).
  */
 
+import { type Fence, fenceMarker, stepFence } from "../../_shared/shell/strip-comments.ts";
 import { planDependencyProblems } from "../lint/dependencies.ts";
-import { cleanStepText, LINT_LINE_MAX, numberedMarker, numberedStepText, PLAN_HEADER, planTasks } from "../utils.ts";
+import {
+	cleanStepText,
+	LINT_LINE_MAX,
+	numberedMarker,
+	numberedStepText,
+	PLAN_HEADER,
+	planTasks,
+} from "../plan-tasks.ts";
 
 const LINT_TIER = /Tier:\s*T([0-3])\b/i;
 const LINT_ASSUMPTION = /^\s*[-*]?\s*A(\d+)\b/;
@@ -14,16 +22,17 @@ const LINT_EARS_TRIGGER = /\b(WHEN|IF|WHILE|WHERE|QUANDO|SE|ENQUANTO)\b/i;
 const LINT_EARS_RESPONSE = /\b(?:SHALL|DEVE|DEVEM|DEVER[ÁA])(?![\p{L}\d_])/iu;
 // Case-sensitive: lowercase "todo" is the todo tool; `code` spans, "quoted" terms and fenced blocks are skipped.
 const LINT_PLACEHOLDER = /\bTBD\b|\bTODO\s*:|\bXXX\b|\?{3}/;
-const LINT_FENCE = /^\s*(```|~~~)/;
 
 const indent = (l: string): number => l.length - l.trimStart().length;
 
 /** An AC wrapped onto more-indented, non-bullet lines below it reads as one criterion (at most 5 lines). */
 function acText(lines: string[], i: number): string {
-	let text = lines[i];
+	const first = lines[i] ?? "";
+	let text = first;
+	const baseIndent = indent(first);
 	for (let j = i + 1; j < lines.length && j <= i + 5; j++) {
 		const l = lines[j];
-		if (!l.trim() || indent(l) <= indent(lines[i]) || /^\s*([-*#]|\d+[.)])/.test(l)) break;
+		if (l === undefined || !l.trim() || indent(l) <= baseIndent || /^\s*([-*#]|\d+[.)])/.test(l)) break;
 		text += ` ${l.trim()}`;
 	}
 	return text;
@@ -40,7 +49,7 @@ export function lintPlan(plan: string): string[] {
 	let tier = -1;
 	for (const l of lines) {
 		const m = LINT_TIER.exec(l);
-		if (m) {
+		if (m?.[1] !== undefined) {
 			tier = Number(m[1]);
 			break;
 		}
@@ -56,17 +65,20 @@ export function lintPlan(plan: string): string[] {
 	const assumptions = new Set<string>();
 	for (const l of lines) {
 		const m = LINT_ASSUMPTION.exec(l);
-		if (!m) continue;
-		if (!LINT_PERCENT.test(l)) problems.push(`assumption A${m[1]} has no confidence %`);
+		const id = m?.[1];
+		if (id === undefined) continue;
+		if (!LINT_PERCENT.test(l)) problems.push(`assumption A${id} has no confidence %`);
 		// Only top-level A# lines define; an indented one (a task bullet) cites it.
 		if (indent(l) > 0) continue;
-		if (assumptions.has(m[1])) problems.push(`assumption A${m[1]} is defined twice`);
-		assumptions.add(m[1]);
+		if (assumptions.has(id)) problems.push(`assumption A${id} is defined twice`);
+		assumptions.add(id);
 	}
-	let fenced = false;
+	let fence: Fence | null = null;
 	lines.forEach((l, i) => {
-		if (LINT_FENCE.test(l)) fenced = !fenced;
-		if (fenced || LINT_FENCE.test(l)) return;
+		const trimmed = l.trimStart();
+		const step = stepFence(fence, trimmed, fenceMarker(trimmed));
+		fence = step.fence;
+		if (step.fenced) return;
 		const m = LINT_PLACEHOLDER.exec(l.replace(/`[^`]*`|"[^"]*"/g, ""));
 		if (m)
 			problems.push(
@@ -89,16 +101,17 @@ export function lintPlan(plan: string): string[] {
 		let ears = false;
 		lines.forEach((l, i) => {
 			const m = LINT_AC_DEF.exec(l);
-			if (!m) return;
+			const id = m?.[1];
+			if (id === undefined) return;
 			const text = acText(lines, i);
 			const shall = LINT_EARS_RESPONSE.exec(text);
-			if (defs.has(m[1])) {
+			if (defs.has(id)) {
 				// A task bullet restating "AC1: test passes" cites the criterion; only a second SHALL line redefines it.
-				if (shall) problems.push(`AC${m[1]} is defined twice`);
+				if (shall) problems.push(`AC${id} is defined twice`);
 				return;
 			}
-			defs.set(m[1], i);
-			if (!shall) problems.push(`AC${m[1]} has no SHALL (EARS: [WHEN …] THE SYSTEM SHALL …)`);
+			defs.set(id, i);
+			if (!shall) problems.push(`AC${id} has no SHALL (EARS: [WHEN …] THE SYSTEM SHALL …)`);
 			else if (LINT_EARS_TRIGGER.test(text.slice(0, shall.index))) ears = true;
 		});
 		if (!ears) problems.push("no EARS acceptance criterion (AC1: WHEN … THE SYSTEM SHALL …)");
@@ -106,10 +119,14 @@ export function lintPlan(plan: string): string[] {
 		const cited = lines.map((l) => {
 			const ids = new Set<string>();
 			for (const m of l.matchAll(/\bAC(\d{1,3})(?:\s?[–—-]\s?(?:AC)?(\d{1,3})\b)?/g)) {
-				const from = Number(m[1]);
-				const to = m[2] === undefined ? from : Math.min(Number(m[2]), from + 200);
+				const first = m[1];
+				if (first === undefined) continue;
+				const a = Number(first);
+				const b = m[2] === undefined ? a : Number(m[2]);
+				const from = Math.min(a, b);
+				const to = Math.min(Math.max(a, b), from + 200);
 				for (let n = from; n <= to; n++) ids.add(String(n));
-				ids.add(m[1]);
+				ids.add(first);
 			}
 			return ids;
 		});

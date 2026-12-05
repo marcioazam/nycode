@@ -21,9 +21,13 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { setBuiltinInstructions } from "../../core/builtin-instructions.ts";
-import { builtinResourceDir, exportResourcesRoot, resolveResourcesMarker } from "../../core/builtin-resources.ts";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
+import { setBuiltinInstructions } from "../../core/prompts/builtin-instructions.ts";
+import {
+	builtinResourceDir,
+	exportResourcesRoot,
+	resolveResourcesMarker,
+} from "../../core/resources/builtin-resources.ts";
 import type { ThemeColor } from "../../modes/interactive/theme/theme-tokens.ts";
 import { publishInstructionLoad } from "../_shared/events/instruction-events.ts";
 import { isProjectApproved } from "../_shared/project/project-approval.ts";
@@ -35,7 +39,7 @@ import { readManagedSettings } from "../_shared/settings/managed-settings.ts";
 import { stripBlockComments } from "../_shared/shell/strip-comments.ts";
 import { realpathOr } from "../_shared/util/values.ts";
 import { capForContext } from "../_shared/web/output-guard.ts";
-import { claudeMdExcludeFiles, isExcludedPath, readClaudeMdExcludes } from "../context-imports/excludes.ts";
+import { claudeMdExcludeFiles, isExcludedPath, readClaudeMdExcludes } from "../context-file-imports/excludes.ts";
 import { shouldOmitClaudeMd } from "./omit-claude-md.ts";
 
 export interface Frontmatter {
@@ -90,8 +94,10 @@ function splitInline(value: string): string[] {
 function joinFlowSequence(lines: string[], index: number, opening: string): string {
 	let joined = opening;
 	for (let i = index + 1; i < lines.length; i++) {
-		joined += ` ${lines[i].trim()}`;
-		if (lines[i].includes("]")) break;
+		const line = lines[i];
+		if (line === undefined) break;
+		joined += ` ${line.trim()}`;
+		if (line.includes("]")) break;
 	}
 	return joined;
 }
@@ -100,7 +106,9 @@ function parsePaths(frontmatter: string): string[] {
 	const lines = frontmatter.split("\n");
 	const index = lines.findIndex((line) => /^\s*paths\s*:/.test(line));
 	if (index === -1) return [];
-	const inline = lines[index].replace(/^\s*paths\s*:/, "").trim();
+	const headerLine = lines[index];
+	if (headerLine === undefined) return [];
+	const inline = headerLine.replace(/^\s*paths\s*:/, "").trim();
 	if (inline)
 		return splitInline(
 			inline.startsWith("[") && !inline.includes("]") ? joinFlowSequence(lines, index, inline) : inline,
@@ -109,7 +117,9 @@ function parsePaths(frontmatter: string): string[] {
 	// Matched with string ops rather than a regex: the equivalent pattern needs two
 	// adjacent whitespace quantifiers, which backtracks super-linearly on long lines.
 	for (let i = index + 1; i < lines.length; i++) {
-		const entry = lines[i].trimStart();
+		const line = lines[i];
+		if (line === undefined) break;
+		const entry = line.trimStart();
 		if (!entry.startsWith("-")) break;
 		const value = entry.slice(1).trim();
 		if (!value) break;
@@ -122,7 +132,7 @@ function parsePaths(frontmatter: string): string[] {
 export function parseFrontmatter(content: string): Frontmatter {
 	// A leading byte order mark (Windows editors add one) is part of the header, not the body.
 	const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(content);
-	if (!match) return { paths: [], body: content };
+	if (!match || match[1] === undefined) return { paths: [], body: content };
 	return { paths: parsePaths(match[1]), body: content.slice(match[0].length) };
 }
 
@@ -349,7 +359,10 @@ function addToOptions(options: PromptOptions, contextFiles: ContextFile[], rules
 		options.appendSystemPrompt = append ? `${append}\n\n${rules.pointers}` : rules.pointers;
 	return () => {
 		contextFiles.splice(contextFiles.length - rules.files.length, rules.files.length);
-		if (rules.pointers.length > 0) options.appendSystemPrompt = append;
+		if (rules.pointers.length > 0) {
+			if (append === undefined) delete options.appendSystemPrompt;
+			else options.appendSystemPrompt = append;
+		}
 	};
 }
 
@@ -414,7 +427,8 @@ export function rulesLoadedMessage(
 	const fg = theme
 		? (color: ThemeColor, text: string) => theme.fg(color, text)
 		: (_color: ThemeColor, text: string) => text;
-	const bold = theme?.bold ? (text: string) => theme.bold!(text) : (text: string) => text;
+	const boldFn = theme?.bold;
+	const bold = boldFn ? (text: string) => boldFn(text) : (text: string) => text;
 	const globalPart =
 		globalCount === 0 ? "nenhuma global" : `${globalCount} ${globalCount === 1 ? "global" : "globais"}`;
 	const projectPart = projectCount === 0 ? "nenhuma do projeto" : `${projectCount} do projeto`;

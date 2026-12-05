@@ -74,7 +74,7 @@ export class EditorHost implements VimHost {
 		const { line, col } = this.ed.getCursor();
 		const lines = this.ed.getText().split("\n");
 		let o = 0;
-		for (let i = 0; i < line && i < lines.length; i++) o += lines[i]!.length + 1;
+		for (let i = 0; i < line && i < lines.length; i++) o += (lines[i]?.length ?? 0) + 1;
 		return o + col;
 	}
 

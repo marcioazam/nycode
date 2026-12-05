@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import type { AgentMessage } from "@nycode/agent-core";
 import type { AssistantMessage, TextContent } from "@nycode/ai";
 import { CANCEL_RULE, DONE_RULE } from "../../core/plan/framing.ts";
-import type { SessionEntry } from "../../core/session-manager.ts";
+import type { SessionEntry } from "../../core/session/session-manager.ts";
+import type { TodoItem } from "./plan-tasks.ts";
 import { CANCELLED, HOLD } from "./render/done-view.ts";
-import type { TodoItem } from "./utils.ts";
 
 /** Plan progress for other extensions (agents correlate their runs with the open step): {executing, step?, done, total}, `step` = first open step; published only when it changes. */
 export const PLAN_STATE_CHANNEL = "nycode:plan-state";
@@ -71,7 +71,8 @@ export const PLAN_ENDED_NOTE =
 // Last element matching the predicate (the lib target predates Array.prototype.findLast)
 export function findLast<T>(items: T[], match: (item: T) => boolean): T | undefined {
 	for (let i = items.length - 1; i >= 0; i--) {
-		if (match(items[i])) return items[i];
+		const item = items[i];
+		if (item !== undefined && match(item)) return item;
 	}
 	return undefined;
 }
@@ -79,8 +80,14 @@ export function findLast<T>(items: T[], match: (item: T) => boolean): T | undefi
 // Index of the last plan-mode-execute entry, or -1 when the current run never started one
 export function findLastExecuteIndex(entries: SessionEntry[]): number {
 	for (let i = entries.length - 1; i >= 0; i--) {
-		const entry = entries[i] as { customType?: string };
-		if (entry.customType === "plan-mode-execute") return i;
+		const entry = entries[i];
+		if (
+			entry &&
+			(entry.type === "custom_message" || entry.type === "custom") &&
+			entry.customType === "plan-mode-execute"
+		) {
+			return i;
+		}
 	}
 	return -1;
 }

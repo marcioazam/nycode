@@ -206,7 +206,7 @@ export function createLlamaProvider(): LlamaProviderController {
 					await new LlamaClient(serverUrl, apiKey || undefined).list({ signal: interaction.signal });
 					return {
 						type: "api_key",
-						key: apiKey || undefined,
+						...(apiKey ? { key: apiKey } : {}),
 						env: { LLAMA_BASE_URL: serverUrl },
 					};
 				},

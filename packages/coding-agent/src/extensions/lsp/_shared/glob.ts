@@ -6,12 +6,21 @@ function escapeRegExpChar(char: string): string {
 	return /[|\\{}()[\]^$+?.]/.test(char) ? `\\${char}` : char;
 }
 
+function collapseRepeatedWildcards(pattern: string): string {
+	return pattern
+		.replace(/\/{2,}/g, "/")
+		.replace(/\*{2,}/g, "**")
+		.replace(/(?:\*\*\/)+\*\*(?=$|\/)/g, "**")
+		.replace(/(?:\*\*\/){2,}/g, "**/");
+}
+
 export function globToRegExp(pattern: string): RegExp {
-	const normalized = normalizePathForGlob(pattern);
+	const normalized = collapseRepeatedWildcards(normalizePathForGlob(pattern));
 	let source = "^";
 
 	for (let i = 0; i < normalized.length; i += 1) {
 		const char = normalized[i];
+		if (char === undefined) continue;
 		const next = normalized[i + 1];
 
 		if (char === "*") {

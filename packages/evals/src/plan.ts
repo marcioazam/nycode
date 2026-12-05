@@ -1,4 +1,4 @@
-export const DOCUMENTATION_VARIANTS = ["without_docs", "with_docs"] as const;
+const DOCUMENTATION_VARIANTS = ["without_docs", "with_docs"] as const;
 export type DocumentationVariant = (typeof DOCUMENTATION_VARIANTS)[number];
 
 export type DiscoveredEvalCase = {

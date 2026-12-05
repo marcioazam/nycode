@@ -1,7 +1,7 @@
 import { type Context, createAssistantMessageEventStream } from "@nycode/ai";
 import { afterEach, describe, expect, it } from "vitest";
-import type { SessionEntry } from "../../../src/core/session-manager.ts";
-import { assistantMsg, userMsg } from "../../utilities.ts";
+import type { SessionEntry } from "../../../src/core/session/session-manager.ts";
+import { assistantMsg, userMsg } from "../../session-builders/session-builders.ts";
 import { createHarness, type Harness } from "../harness.ts";
 
 const request = "migrate the parser to streaming, keep the public API";

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Registries · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="callers.html">&larr; Callers</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="housekeeping.html">Keep-alive, Presence, Revocation &rarr;</a></nav>
+<section class="chapter" id="registries"><header class="opener"><div class="numeral">X</div><h2>Registries</h2><p class="lede">The same resolver on one host, with versions that can differ inside one revision.</p></header>
+<p class="dropcap">A registry is host-local: its contributions are in-process values, often natives. Slice 8 made <code>self.registry(R)</code> a
+dependency that waits for a value. The model keeps that and folds it into the one resolver.</p>
+<h3 id="a-reader-39-s-request">A reader&#39;s request</h3>
+<p>A reader asks for <code>R</code> at the version its own bundle was built against. The request is bound while <code>R</code> is served and
+has a usable value at that version: composed, and for an older reader mapped back by the provider&#39;s
+<code>accepts[old].value</code>. Otherwise it is unbound: <code>not_served</code> (no plugin serves <code>R</code> here), <code>version</code> (the provider does
+not accept the reader&#39;s version, or the reader is newer), <code>compose</code> (<code>R</code> is served, but its first composition, or this
+version&#39;s mapping, threw), or <code>loading</code> before the publication. The reader is woken at every transition of the value
+at its version to usable. S2&#39;s <code>broken</code> for a newer reader and S3&#39;s backoff go; so does <code>#valued</code>, the latch that woke
+readers only at the very first good value.</p>
+<p>A registry waits for a value, never for a particular contribution: an empty table composes. &quot;Wait until model X is
+there&quot; is the app&#39;s admission check, not a registry rule; Durable&#39;s own &quot;model unavailable&quot; wait covers the harness.</p>
+<h3 id="versions-inside-one-host">Versions inside one host</h3>
+<p>Draft 1 claimed that a registry&#39;s provider and its contributors always run the same version, because a host installs
+a revision atomically. Astra corrected it: a revision is a set of plugin bundles, and a reload of the plugin that owns
+the registry leaves every other plugin&#39;s contributors and readers on the version they were built against. So the
+provider&#39;s adapters do real work inside one host: <code>accepts[old].contribution</code> maps an older contribution, <code>accepts[old]. value</code> maps the composition back for an older reader. A contribution without an adapter is left out and reported; a
+reader without one is <code>waiting</code> with <code>version</code>.</p>
+<h3 id="the-last-good-value-and-natives">The last good value, and natives</h3>
+<p>Slice 8 decided that a throwing <code>compose</code> keeps the last good composition, so an extension point stays available while
+its owner fixes a bug. Astra found the case where that hands out something dead: the harness contributes its native
+<code>H</code>; a reader is live; the harness ends; the next composition throws for an unrelated reason; <code>.value</code> still returns
+the composition that contains the closed <code>H</code>.</p>
+<p>The model narrows the rule: <code>.value</code> keeps the last good composition only while every contribution it was built from
+is still in the table. When one of them leaves (its contributor ended or was reloaded), the last good value is dropped
+and <code>.value</code> throws until <code>compose</code> succeeds again. And <code>compose</code> represents a missing contributor as a value
+(absent), never by throwing.</p>
+<div class="note review"><b class="tag">Review: drop the last good value, or fence the reads</b><p>Sol would keep the last good value and instead require natives in a registry to be looked up at use through their
+owner, without the guarantee. The draft takes Astra&#39;s narrower rule, because it keeps &quot;a registry never hands out a
+native whose contributor ended&quot; without asking every contributor to wrap its natives. It narrows a decision of slice 8,
+so it is the owner&#39;s: <strong>Owner</strong> decision 5.</p>
+</div>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="callers.html">&larr; Callers</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="housekeeping.html">Keep-alive, Presence, Revocation &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

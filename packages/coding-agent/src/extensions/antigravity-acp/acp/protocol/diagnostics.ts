@@ -107,7 +107,9 @@ export class AcpDiagnostics {
 			const delay = /(?:retry(?:ing)?\s+(?:after|in)|delay)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(ms|s|seconds?)\b/iu.exec(
 				line,
 			);
-			const ms = delay ? Number(delay[1]) * (delay[2]!.toLowerCase() === "ms" ? 1 : 1000) : undefined;
+			const unit = delay?.[2];
+			const ms =
+				delay && unit !== undefined ? Number(delay[1]) * (unit.toLowerCase() === "ms" ? 1 : 1000) : undefined;
 			this.write({
 				event: "stderr",
 				category: "retry",

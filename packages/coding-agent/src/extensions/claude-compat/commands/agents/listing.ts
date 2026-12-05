@@ -1,7 +1,7 @@
 /** /list-agents (/peers): agentes definidos + subagentes em execução (fleet do Nycode); /stop: interrompe a execução atual, e com `agents` os subagentes desta sessão. */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionCommandContext } from "../../../../core/extensions/types.ts";
+import type { ExtensionCommandContext } from "../../../../core/extensions/types.ts";
 import { discoverAgents } from "../../../subagent/registry/agents.ts";
 import { stopAgents } from "../../fleet.ts";
 
@@ -18,23 +18,36 @@ export function readAgentDefs(dir: string): AgentDef[] {
 	for (const f of readdirSync(dir)
 		.filter((x) => x.endsWith(".md"))
 		.sort()) {
-		const m = /^---\n([\s\S]*?)\n---/.exec(readFileSync(join(dir, f), "utf8"));
+		let raw: string;
+		try {
+			raw = readFileSync(join(dir, f), "utf8");
+		} catch {
+			continue;
+		}
+		const m = /^---\n([\s\S]*?)\n---/.exec(raw);
 		const get = (k: string) =>
 			// nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- k is a fixed frontmatter key from the call sites below
 			new RegExp(`^${k}:\\s*(.+)$`, "m")
 				.exec(m?.[1] ?? "")?.[1]
 				?.trim()
 				.replace(/^["']|["']$/g, "");
+		const model = get("model");
 		out.push({
 			name: get("name") ?? f.replace(/\.md$/, ""),
 			description: (get("description") ?? "").slice(0, 90),
-			model: get("model"),
+			...(model === undefined ? {} : { model }),
 		});
 	}
 	return out;
 }
 
-type Ctx = Pick<ExtensionCommandContext, "ui" | "cwd">;
+export interface ListingCommandContext {
+	ui: Pick<ExtensionCommandContext["ui"], "notify">;
+	cwd: string;
+	isIdle(): boolean;
+	abort(): void;
+}
+type Ctx = Pick<ListingCommandContext, "ui" | "cwd">;
 export interface Fleet {
 	list(): unknown[];
 }
@@ -53,29 +66,52 @@ export function listAgentsText(defs: AgentDef[], fleet: Fleet | undefined): stri
 		live,
 	].join("\n");
 }
-const pick = (r: unknown) => {
-	const o = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
-	return Object.fromEntries(
-		["id", "agent", "name", "status", "task"]
-			.filter((k) => k in o)
-			.map((k) => [k, typeof o[k] === "string" ? (o[k] as string).slice(0, 80) : o[k]]),
-	);
+const pick = (r: unknown): Record<string, unknown> => {
+	if (!r || typeof r !== "object") return {};
+	const out: Record<string, unknown> = {};
+	for (const k of ["id", "agent", "name", "status", "task"]) {
+		if (!Object.hasOwn(r, k)) continue;
+		const v: unknown = Reflect.get(r, k);
+		out[k] = typeof v === "string" ? v.slice(0, 80) : v;
+	}
+	return out;
 };
 
 function currentFleet(): Fleet | undefined {
-	const s = (Reflect.get(globalThis, Symbol.for("nycode.fleet.source")) as { source?: Fleet } | undefined)?.source;
-	return s && typeof s.list === "function" ? s : undefined;
+	const holder: unknown = Reflect.get(globalThis, Symbol.for("nycode.fleet.source"));
+	if (!holder || typeof holder !== "object") return undefined;
+	const source: unknown = Reflect.get(holder, "source");
+	if (!source || typeof source !== "object") return undefined;
+	const list: unknown = Reflect.get(source, "list");
+	if (typeof list !== "function") return undefined;
+	return {
+		list: () => {
+			const rows: unknown = Reflect.apply(list, source, []);
+			return Array.isArray(rows) ? rows : [];
+		},
+	};
 }
 
 /** The agents the subagent tool resolves from `cwd` (embedded, plugin, user and project), same precedence. */
 function resolvedAgentDefs(cwd: string): AgentDef[] {
 	return discoverAgents(cwd, "both")
-		.agents.map((a) => ({ name: a.name, description: a.description.slice(0, 90), model: a.model }))
+		.agents.map((a) => ({
+			name: a.name,
+			description: a.description.slice(0, 90),
+			...(a.model === undefined ? {} : { model: a.model }),
+		}))
 		.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export interface ListingRegisterAPI {
+	registerCommand(
+		name: string,
+		options: { description?: string; handler: (args: string, ctx: ListingCommandContext) => Promise<void> },
+	): void;
+}
+
 /** `defsDir` pins one directory (tests); by default the list follows the subagent registry. */
-export function registerListing(nycode: ExtensionAPI, defsDir?: string): void {
+export function registerListing(nycode: ListingRegisterAPI, defsDir?: string): void {
 	for (const n of ["list-agents", "peers"])
 		nycode.registerCommand(n, {
 			description: "Lista agentes definidos e subagentes em execução",

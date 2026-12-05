@@ -23,7 +23,7 @@ test("the bundled p2 worker resolves stored Radius OAuth credentials and loads B
 			entry,
 			`
 import ${JSON.stringify(worker)};
-import { bedrockConverseStreamApi } from ${JSON.stringify(join(ai, "api/bedrock-converse-stream.lazy.ts"))};
+import { bedrockConverseStreamApi } from ${JSON.stringify(join(ai, "api/bedrock/bedrock-converse-stream.lazy.ts"))};
 import { InMemoryCredentialStore } from ${JSON.stringify(join(ai, "auth/credential-store.ts"))};
 import { createModels } from ${JSON.stringify(join(ai, "models.ts"))};
 import { radiusProvider } from ${JSON.stringify(join(ai, "providers/radius.ts"))};

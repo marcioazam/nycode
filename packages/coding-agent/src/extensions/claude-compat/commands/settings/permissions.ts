@@ -3,29 +3,48 @@
  * (`bypass on|off`, independente do modo) pelo controlador e exibe o estado; `tools on|off` só RESTRINGE ferramentas ativas (reversível apenas para o que este comando desligou).
  * A autorização é do motor nativo de permissões (core/permissions); aqui não há decisão de permissão. Auto = acceptEdits.
  */
-import type { ExtensionAPI, ExtensionCommandContext } from "../../../../core/extensions/types.ts";
+import type { ExtensionCommandContext } from "../../../../core/extensions/types.ts";
 import { clearPermissionPolicyCache } from "../../../../core/permissions/policy.ts";
 import { listSavedRules, removeSavedRule } from "../../../../core/permissions/saved.ts";
+import { echo } from "../../interface/controls.ts";
 import type { PermissionModes } from "../../permissions/controller.ts";
 import { PLAN_MODE_CHANNEL } from "../../permissions/plan-bridge.ts";
-import { installPermissionModes, sinkFor } from "../../permissions/wiring.ts";
+import {
+	installPermissionModes,
+	type PermissionModesAPI,
+	type SinkContext,
+	sinkFor,
+} from "../../permissions/wiring.ts";
 
 export { PLAN_MODE_CHANNEL };
 const MODE_WORDS = ["ask", "default", "manual", "auto", "acceptedits", "plan", "dontask", "dont-ask"];
-type Events = Pick<ExtensionAPI, "events">;
+export interface PermissionsEvents {
+	events: { on(channel: string, handler: (data: unknown) => void): unknown };
+}
 
 /** Observa o plan mode pelo barramento do Nycode (sem importar o módulo dele). */
-export function trackPlanMode(nycode: Events): () => boolean {
+export function trackPlanMode(nycode: PermissionsEvents): () => boolean {
 	let active = false;
 	nycode.events.on(PLAN_MODE_CHANNEL, (d: unknown) => {
-		if (d && typeof d === "object" && typeof (d as { active?: unknown }).active === "boolean")
-			active = (d as { active: boolean }).active;
+		if (d && typeof d === "object") {
+			const val: unknown = Reflect.get(d, "active");
+			if (typeof val === "boolean") active = val;
+		}
 	});
 	return () => active;
 }
 
-type Tools = Pick<ExtensionAPI, "getActiveTools" | "getAllTools" | "setActiveTools">;
-type Ctx = Pick<ExtensionCommandContext, "ui" | "cwd">;
+export interface PermissionsTools {
+	getActiveTools(): string[];
+	getAllTools(): readonly { name: string }[];
+	setActiveTools(names: string[]): void;
+}
+export type PermissionsContext = {
+	ui: Pick<ExtensionCommandContext["ui"], "notify">;
+	cwd: string;
+};
+type Tools = PermissionsTools;
+type Ctx = PermissionsContext;
 
 /** `/permissions rules` lists the regras salvas com "permitir sempre"; `rules remove <n>` apaga a de número n. */
 function savedRules(ctx: Ctx, verb: string | undefined, name: string | undefined): void {
@@ -111,7 +130,7 @@ export function createPermissions(
 			);
 		if (planActive()) return void ctx.ui.notify("Plan mode ativo: as ferramentas não podem ser alteradas.", "error");
 		if (!tools.getAllTools().some((t) => t.name === name))
-			return void ctx.ui.notify(`Ferramenta "${name}" desconhecida.`, "error");
+			return void ctx.ui.notify(`Ferramenta "${echo(name, 60)}" desconhecida.`, "error");
 		if (verb === "off") {
 			if (!active.includes(name)) return void ctx.ui.notify(`"${name}" já está inativa.`, "info");
 			tools.setActiveTools(active.filter((t) => t !== name));
@@ -129,7 +148,18 @@ export function createPermissions(
 	};
 }
 
-export function registerPermissions(nycode: ExtensionAPI, planActive: () => boolean): void {
+export type PermissionsCommandContext = PermissionsContext & SinkContext;
+export interface PermissionsRegisterAPI extends PermissionsTools, PermissionModesAPI {
+	registerCommand(
+		name: string,
+		options: {
+			description?: string;
+			handler: (args: string, ctx: PermissionsCommandContext) => Promise<void>;
+		},
+	): void;
+}
+
+export function registerPermissions(nycode: PermissionsRegisterAPI, planActive: () => boolean): void {
 	const controller = installPermissionModes(nycode);
 	const run = createPermissions(nycode, planActive, process.env, controller);
 	for (const n of ["permissions", "allowed-tools"]) {

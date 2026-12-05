@@ -69,7 +69,8 @@ function parseLiteralObject(code: string, open: number): Record<string, string |
 		if (/^\s*\}/.test(rest)) return Object.keys(out).length > 0 ? out : undefined;
 		const m = PAIR.exec(rest);
 		if (!m) return undefined;
-		const key = (m[1] ?? m[2] ?? m[3]) as string;
+		const key = m[1] ?? m[2] ?? m[3];
+		if (key === undefined || key === "__proto__") return undefined;
 		const text = m[4] ?? m[5];
 		if (text !== undefined) {
 			// A string with escapes other than \" and \' is left to the script, not guessed here.
@@ -159,7 +160,7 @@ export function speculationHost(
 	signal: AbortSignal | undefined,
 ): SpeculationHost<AgentToolCallOutcome> {
 	return {
-		run: (tool, args) => ctx.executeTool(tool, args, { signal }),
+		run: (tool, args) => ctx.executeTool(tool, args, signal === undefined ? {} : { signal }),
 		stampOf: (tool, args) => {
 			if (tool !== "read" || typeof args.path !== "string") return undefined;
 			try {

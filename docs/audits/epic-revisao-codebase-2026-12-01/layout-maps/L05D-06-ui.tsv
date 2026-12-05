@@ -1,0 +1,11 @@
+packages/coding-agent/test/harness/extensions/ui/alias/autocomplete.test.ts	packages/coding-agent/test/extensions/ui/editor/alias-autocomplete.test.ts
+packages/coding-agent/test/harness/extensions/ui/commands/btw.test.ts	packages/coding-agent/test/extensions/ui/side-question/btw.test.ts
+packages/coding-agent/test/harness/extensions/ui/commands/diff.test.ts	packages/coding-agent/test/extensions/ui/diff.test.ts
+packages/coding-agent/test/harness/extensions/ui/editor/editor-extra.test.ts	packages/coding-agent/test/extensions/ui/editor/editor-extra.test.ts
+packages/coding-agent/test/harness/extensions/ui/editor/editor.test.ts	packages/coding-agent/test/extensions/ui/editor/editor.test.ts
+packages/coding-agent/test/harness/extensions/ui/editor/sweep.test.ts	packages/coding-agent/test/extensions/ui/editor/sweep.test.ts
+packages/coding-agent/test/harness/extensions/ui/history.test.ts	packages/coding-agent/test/extensions/ui/history.test.ts
+packages/coding-agent/test/harness/extensions/ui/index-core.test.ts	packages/coding-agent/test/extensions/ui/index-parts-registration.test.ts
+packages/coding-agent/test/harness/extensions/ui/index.test.ts	packages/coding-agent/test/extensions/ui/index.test.ts
+packages/coding-agent/test/harness/extensions/ui/terminal.test.ts	packages/coding-agent/test/extensions/ui/terminal.test.ts
+packages/coding-agent/test/harness/extensions/ui/vim/editor-vim.test.ts	packages/coding-agent/test/extensions/ui/editor/editor-vim.test.ts

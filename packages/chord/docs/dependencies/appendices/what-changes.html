@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What Changes · Parked Until Resolved: one model for dependencies in Chord v2</title>
+<link rel="stylesheet" href="../../book.css">
+</head>
+<body><div class="book"><div class="inner">
+<nav class="chapter-nav"><a class="cn-prev" href="open-questions.html">&larr; Open Questions</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="glossary.html">Glossary &rarr;</a></nav>
+<section class="chapter appendix" id="what-changes"><header class="opener"><div class="numeral">A</div><h2>What Changes</h2></header>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>Today</th>
+<th>Under the model</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>R18, activation</td>
+<td>a dependency that does not go live within <code>readyTimeout</code> fails the dependent <code>transient</code>; backoff 1 to 60 s</td>
+<td>the dependent parks with no timer; <code>failed { waiting }</code> when a dependency failed; woken on every state change of a dependency; the deadline paused while parked</td>
+</tr>
+<tr>
+<td>R18, the boundary</td>
+<td>&quot;live&quot; means every dependency was live at the end of activation</td>
+<td>the dependency check is the boundary: after it, a dependency leaving <code>live</code> is treated as after live</td>
+</tr>
+<tr>
+<td><code>self.get</code> of a missing <code>local</code> type</td>
+<td>throws in the factory: <code>broken</code></td>
+<td>unbound <code>not_served</code>: <code>failed { waiting }</code>, woken by the publication that serves it</td>
+</tr>
+<tr>
+<td>a remote hold the provider cannot serve</td>
+<td>refused <code>broken</code>; the dependent polls by backoff</td>
+<td>refused and kept at the provider, re-run at its publication; <code>failed { waiting }</code></td>
+</tr>
+<tr>
+<td>design §3, the destination</td>
+<td>&quot;served here&quot; decides &quot;here&quot;; <code>placement</code> optional on <code>remote()</code></td>
+<td>the address decides; every remote type declares its <code>hostAddress</code>, renamed from <code>placement</code> (owner, 2026-10-29)</td>
+</tr>
+<tr>
+<td>the start barrier, <code>pendingLoad</code></td>
+<td>holds wait for all of <code>load</code></td>
+<td>holds wait only for the publication; the barrier is (a) or (b)</td>
+</tr>
+<tr>
+<td>S2, a registry reader newer than its provider</td>
+<td><code>broken</code></td>
+<td><code>failed { waiting, version }</code></td>
+</tr>
+<tr>
+<td>S3, a registry without a value</td>
+<td><code>transient</code>, woken at the first value only</td>
+<td><code>failed { waiting }</code>, woken at every transition to usable</td>
+</tr>
+<tr>
+<td>slice 8, the last good value</td>
+<td>kept whenever <code>compose</code> throws</td>
+<td>kept only while every contribution it was built from is still in the table</td>
+</tr>
+<tr>
+<td>design §6, cycles</td>
+<td>a walk on one host, chains across hosts, a documented gap closed by the deadline</td>
+<td>the gap of simultaneous starts across hosts: (A) one narrowed deadline, or (B) a probe: a search per edge change, a check along the recorded path, edge tokens, <code>dead</code> notices</td>
+</tr>
+<tr>
+<td>design §7, <code>host.hold</code></td>
+<td>throws for a missing local type after <code>load</code></td>
+<td>always returns a reference</td>
+</tr>
+<tr>
+<td>design §7, getters</td>
+<td>wait through every failure up to <code>readyTimeout</code>, reject on <code>broken</code></td>
+<td>wait through <code>loading</code> and <code>transient</code>; reject at once on <code>waiting</code> and <code>broken</code></td>
+</tr>
+<tr>
+<td>design §21, removal</td>
+<td><code>gone</code> to every holder</td>
+<td><code>failed { waiting, not_served }</code>; the request binds again when the name is served</td>
+</tr>
+<tr>
+<td>design §21, a dropped version</td>
+<td><code>contract_mismatch</code>, final</td>
+<td>only that version&#39;s requests unbind; the object stays</td>
+</tr>
+<tr>
+<td>design §21, rollout</td>
+<td><code>updating</code> with revision fields and a deadline</td>
+<td>each host knows its own install; <code>installing</code> re-evaluated at the install&#39;s end; installs never await activations</td>
+</tr>
+<tr>
+<td><code>FailureCause</code></td>
+<td><code>transient</code>, <code>broken</code></td>
+<td>adds <code>waiting</code></td>
+</tr>
+<tr>
+<td>the wire</td>
+<td></td>
+<td><code>failed</code> cause <code>waiting</code>; the attempt id on <code>loading</code> and <code>failed</code>; with (B), one new message, <code>probe</code> (<code>search</code>, <code>check</code>, <code>dead</code>)</td>
+</tr>
+<tr>
+<td>unchanged</td>
+<td></td>
+<td>an object&#39;s own code reload (§21); R18 after live; <code>retryOn</code> outside parking; <code>self.follow</code>&#39;s R4; the call window and flow control; revocation&#39;s semantics; no client providers</td>
+</tr>
+</tbody></table>
+</section>
+<nav class="chapter-nav"><a class="cn-prev" href="open-questions.html">&larr; Open Questions</a><a class="cn-toc" href="../index.html">Contents</a><a class="cn-next" href="glossary.html">Glossary &rarr;</a></nav>
+</div></div>
+<script src="../../book.js" defer></script>
+</body></html>

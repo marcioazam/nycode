@@ -1,4 +1,4 @@
-import type { Tool } from "../types.ts";
+import type { Tool } from "../types/tools-and-context.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 
 interface JsonSchemaObject {
@@ -14,14 +14,15 @@ class UnsupportedStrictJsonSchemaError extends Error {}
 export type UnsupportedStrictSchemaKeywordCheck = (key: string, value: unknown) => boolean;
 
 export interface StrictJsonSchemaOptions {
-	isUnsupportedKeyword?: UnsupportedStrictSchemaKeywordCheck;
+	// Every reader treats undefined as absent (ADR-0037).
+	isUnsupportedKeyword?: UnsupportedStrictSchemaKeywordCheck | undefined;
 	/**
 	 * When enabled (or when `NYCODE_STRICT_SCHEMA_FOLD=1`), fold non-structural constraint keywords
 	 * (`minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `default`, unsupported `format`, etc.)
 	 * deterministically into `description` and remove them from the strict schema clone so constrained
 	 * sampling stays active (`strict: true`) instead of falling back to non-strict mode.
 	 */
-	foldUnsupportedKeywords?: boolean;
+	foldUnsupportedKeywords?: boolean | undefined;
 }
 
 type StrictKeywordFormatter = (value: unknown) => string;
@@ -42,10 +43,10 @@ const FOLDED_KEYWORD_ENTRIES: ReadonlyArray<readonly [string, StrictKeywordForma
 	["default", (v) => `default ${JSON.stringify(v)}`],
 ];
 
-function normalizeStrictOptions(
-	optionsOrCheck?: UnsupportedStrictSchemaKeywordCheck | StrictJsonSchemaOptions,
-): Required<Pick<StrictJsonSchemaOptions, "foldUnsupportedKeywords">> &
-	Pick<StrictJsonSchemaOptions, "isUnsupportedKeyword"> {
+function normalizeStrictOptions(optionsOrCheck?: UnsupportedStrictSchemaKeywordCheck | StrictJsonSchemaOptions): {
+	isUnsupportedKeyword: UnsupportedStrictSchemaKeywordCheck | undefined;
+	foldUnsupportedKeywords: boolean;
+} {
 	if (typeof optionsOrCheck === "function") {
 		return {
 			isUnsupportedKeyword: optionsOrCheck,
@@ -360,6 +361,11 @@ export function resolveJsonSchemaStrictSampling(
 	return undefined;
 }
 
+/** Tool configs come from extensions and MCP servers, so a variant is checked at runtime, not trusted by type. */
+function nonBlankGrammar(variant: unknown): string | undefined {
+	return typeof variant === "string" && variant.trim().length > 0 ? variant : undefined;
+}
+
 export function resolveGrammarConstrainedSampling(
 	tool: Tool,
 	supportsOpenAIGrammarTools: boolean,
@@ -373,11 +379,10 @@ export function resolveGrammarConstrainedSampling(
 		return undefined;
 	}
 
-	const larkDefinition = config.variants.openai_lark;
-	const regexDefinition = config.variants.openai_regex;
-	const hasLarkDefinition = typeof larkDefinition === "string" && larkDefinition.trim().length > 0;
-	const hasRegexDefinition = typeof regexDefinition === "string" && regexDefinition.trim().length > 0;
-	if (!hasLarkDefinition && !hasRegexDefinition) {
+	const larkDefinition = nonBlankGrammar(config.variants.openai_lark);
+	const regexDefinition = nonBlankGrammar(config.variants.openai_regex);
+	const definition = larkDefinition ?? regexDefinition;
+	if (definition === undefined) {
 		throw new Error(
 			`Tool "${tool.name}" cannot use grammar constrained sampling: no supported grammar variant was provided.`,
 		);
@@ -385,8 +390,8 @@ export function resolveGrammarConstrainedSampling(
 
 	try {
 		return {
-			format: hasLarkDefinition ? "lark" : "regex",
-			definition: hasLarkDefinition ? larkDefinition : regexDefinition!,
+			format: larkDefinition === undefined ? "regex" : "lark",
+			definition,
 			inputProperty: inferGrammarInputProperty(tool),
 		};
 	} catch (error) {

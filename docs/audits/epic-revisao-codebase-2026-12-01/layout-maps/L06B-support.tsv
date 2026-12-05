@@ -1,0 +1,9 @@
+packages/ai/test/oauth.ts	packages/ai/test/live-credentials/auth-json.ts
+packages/ai/test/azure-utils.ts	packages/ai/test/live-credentials/azure-openai.ts
+packages/ai/test/bedrock-utils.ts	packages/ai/test/live-credentials/bedrock.ts
+packages/ai/test/cloudflare-utils.ts	packages/ai/test/live-credentials/cloudflare.ts
+packages/ai/test/memory-helpers.ts	packages/ai/test/gc-measurement/gc-measurement.ts
+packages/ai/test/catalog-generation-utils.ts	packages/ai/test/catalog/sources/upstream-catalog-mock.ts
+packages/ai/test/http-sse-fault-server.ts	packages/ai/test/api/nycode/http-sse-fault-server.ts
+packages/ai/test/codex-websocket-cached-probe.ts	packages/ai/test/api/openai-codex/codex-websocket-cached-probe.ts
+packages/ai/test/scratch.ts	packages/ai/test/models/models-api-live-demo.ts

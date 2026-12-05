@@ -124,7 +124,7 @@ Qualidade comprada: falhas do harness deixam de ser silenciosas. Nenhum gate ou 
 
 - `node --experimental-strip-types --test extensions/diagnostico/test/*.test.ts`: 41 de 41.
 - `extensions/hook-msgs/index.test.ts`: 15 de 15. `extensions/ui-visual/test/*.test.ts`: 100 passam, 1 skip.
-  `packages/coding-agent/test/harness/extensions/plan-gate/index.test.ts`: 20 de 20. `extensions/avisos/test`: 54 de 54.
+  `packages/coding-agent/test/extensions/plan-gate/index.test.ts`: 20 de 20. `extensions/avisos/test`: 54 de 54.
   `bin/tests/avisos-core`: 76 de 76.
 - `python3 -m unittest test_guard test_graph_context test_impeccable_gate`: 37 OK. `dispatch/test_dispatch`: 32 OK.
 - `sh -n bin/pi` e `bash -n hook-dispatch.sh`: limpos. `structure.py`: nenhum achado nos diretórios desta entrega.

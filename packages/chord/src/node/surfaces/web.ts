@@ -13,8 +13,8 @@ import { defineFacet, type Facet } from "../../host/index.ts";
 import { REGISTER, type ScriptSet } from "../../surfaces/index.ts";
 import { Http, type HttpRequest, type HttpResponse, type HttpRouteOptions } from "../http/index.ts";
 import type { Plugins, RolloutStep } from "../plugins/index.ts";
-import type { BaseBundle } from "./bundle.ts";
-import { scriptsFacet } from "./current.ts";
+import type { BaseBundle } from "./serving/bundle.ts";
+import { scriptsFacet } from "./serving/current.ts";
 import { SurfaceBuild, type SurfaceBuilt } from "./surface-build.ts";
 
 /**

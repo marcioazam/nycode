@@ -71,7 +71,7 @@ jobs:
           set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
           mkdir -p release-assets
-          ./scripts/create-source-archive.sh \
+          ./scripts/build/create-source-archive.sh \
             --version "${VERSION}" \
             --ref HEAD \
             --out "release-assets/nycode-${VERSION}-source.tar.gz"
@@ -91,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
-          node scripts/release-notes.mjs extract --version "${VERSION}" --tag "${RELEASE_TAG}" --out release-assets/RELEASE_NOTES.md
+          node scripts/release/release-notes.mjs extract --version "${VERSION}" --tag "${RELEASE_TAG}" --out release-assets/RELEASE_NOTES.md
 
           binary_assets=(
             nycode-darwin-arm64.tar.gz
@@ -201,7 +201,7 @@ jobs:
             echo "::error::--version does not report ${RELEASE_TAG#v}"
             exit 1
           }
-          node scripts/smoke-test-codemode-binary.mjs "${BINARY}"
+          node scripts/build/smoke-test-codemode-binary.mjs "${BINARY}"
 
   release:
     name: Attest and publish the GitHub Release

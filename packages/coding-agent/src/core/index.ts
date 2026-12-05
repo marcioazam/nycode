@@ -2,33 +2,31 @@
  * Core modules shared between all run modes.
  */
 
-export {
-	AgentSession,
-	type AgentSessionConfig,
-	type AgentSessionEvent,
-	type AgentSessionEventListener,
-	type ModelCycleResult,
-	type PromptOptions,
-	type SessionStats,
-} from "./agent-session.ts";
+export { AgentSession } from "./agent-session/agent-session.ts";
 export {
 	AgentSessionRuntime,
 	type CreateAgentSessionRuntimeFactory,
 	type CreateAgentSessionRuntimeResult,
 	createAgentSessionRuntime,
-} from "./agent-session-runtime.ts";
+} from "./agent-session/agent-session-runtime.ts";
 export {
 	type AgentSessionRuntimeDiagnostic,
 	type AgentSessionServices,
-	type CreateAgentSessionFromServicesOptions,
 	type CreateAgentSessionServicesOptions,
-	createAgentSessionFromServices,
 	createAgentSessionServices,
-} from "./agent-session-services.ts";
-export { type BashExecutorOptions, type BashResult, executeBashWithOperations } from "./bash-executor.ts";
-export type { CacheWarmingDecision, CacheWarmingStatus } from "./cache-warmer.ts";
+} from "./agent-session/agent-session-services.ts";
+export type {
+	AgentSessionConfig,
+	AgentSessionEvent,
+	AgentSessionEventListener,
+	ModelCycleResult,
+	PromptOptions,
+	SessionStats,
+} from "./agent-session/agent-session-types.ts";
+export { type CreateAgentSessionFromServicesOptions, createAgentSessionFromServices } from "./agent-session/sdk.ts";
 export type { CompactionResult } from "./compaction/index.ts";
 export { createEventBus, type EventBus, type EventBusController } from "./event-bus.ts";
+export { type BashExecutorOptions, type BashResult, executeBashWithOperations } from "./exec/bash-executor.ts";
 export { areExperimentalFeaturesEnabled } from "./experimental.ts";
 // Extensions system
 export {
@@ -94,4 +92,5 @@ export {
 	type TurnStartEvent,
 	type WorkingIndicatorOptions,
 } from "./extensions/index.ts";
-export { createSyntheticSourceInfo } from "./source-info.ts";
+export type { CacheWarmingDecision, CacheWarmingStatus } from "./prompt-cache/cache-warmer.ts";
+export { createSyntheticSourceInfo } from "./resources/source-info.ts";

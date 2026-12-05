@@ -1,17 +1,19 @@
 import type { RgbColor, TerminalColors, TUI } from "@nycode/tui";
-import type { SettingsManager } from "../../../core/settings-manager.ts";
+import type { SettingsManager } from "../../../core/settings/settings-manager.ts";
+import { SYSTEM_THEME_NAME } from "./system-theme.ts";
 import {
 	getTerminalTheme,
-	initTheme,
 	markTerminalColorsPending,
-	parseAutoThemeSetting,
-	resolveThemeSetting,
-	SYSTEM_THEME_NAME,
 	setTerminalColorScheme,
 	setTerminalColors,
+	type TerminalTheme,
+} from "./terminal/terminal-colors.ts";
+import {
+	initTheme,
+	parseAutoThemeSetting,
+	resolveThemeSetting,
 	setTheme,
 	setThemeInstance,
-	type TerminalTheme,
 	type Theme,
 } from "./theme.ts";
 

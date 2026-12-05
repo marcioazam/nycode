@@ -124,6 +124,17 @@ describe("Finding 27: structured-output schema parsing & validation (zero-eval @
 		expect(() => parseJsonSchemaInput("[]")).toThrow(/must be a JSON Schema object/);
 	});
 
+	// A directory or a device is not a schema file: the user gets the "Cannot read" error, not a raw EISDIR or a hang.
+	it("rejects a --json-schema path that is not a regular file", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "schema-test-"));
+		try {
+			expect(() => parseJsonSchemaInput(`@${dir}`)).toThrow(/Cannot read --json-schema file .*not a regular file/);
+			expect(() => parseJsonSchemaInput(dir)).toThrow(/Cannot read --json-schema file .*not a regular file/);
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	it("validates nested objects, enum, required, additionalProperties:false, and non-object root schemas", async () => {
 		const schema = {
 			type: "object",
@@ -186,7 +197,7 @@ describe("Finding 27: runPrintMode --json-schema, --output-format, stream events
 		expect(session.prompt).toHaveBeenCalledTimes(3);
 		const lines = chunks.join("").trim().split("\n");
 		expect(lines).toHaveLength(1);
-		const parsed = JSON.parse(lines[0]) as PrintJsonResult;
+		const parsed = JSON.parse(chunks.join("")) as PrintJsonResult;
 		expect(parsed.type).toBe("result");
 		expect(parsed.subtype).toBe("success");
 		expect(parsed.is_error).toBe(false);

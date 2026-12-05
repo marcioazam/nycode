@@ -4,7 +4,7 @@
 export function stripJsonc(text: string): string {
 	let out = "";
 	for (let i = 0; i < text.length; i++) {
-		const c = text[i]!;
+		const c = text.charAt(i);
 		if (c === '"') {
 			const j = stringEnd(text, i);
 			out += text.slice(i, j);
@@ -20,7 +20,7 @@ export function stripJsonc(text: string): string {
 	}
 	let res = "";
 	for (let i = 0; i < out.length; i++) {
-		const c = out[i]!;
+		const c = out.charAt(i);
 		if (c === '"') {
 			const j = stringEnd(out, i);
 			res += out.slice(i, j);
@@ -66,7 +66,7 @@ export function rootArray(text: string): ArrayInfo {
 	let i = 0;
 	const skip = () => {
 		for (;;) {
-			while (i < text.length && /\s/.test(text[i]!)) i++;
+			while (i < text.length && /\s/.test(text.charAt(i))) i++;
 			if (text[i] === "/" && text[i + 1] === "/") while (i < text.length && text[i] !== "\n") i++;
 			else if (text[i] === "/" && text[i + 1] === "*") {
 				const j = text.indexOf("*/", i + 2);
@@ -86,7 +86,7 @@ export function rootArray(text: string): ArrayInfo {
 		if (i >= text.length) throw new Error("array sem fim");
 		if (text[i] === "]") return { open, close: i, elements, trailingComma };
 		if (text[i] === ",") {
-			if (!elements.length) throw new Error("vírgula inesperada");
+			if (!elements.length || trailingComma !== undefined) throw new Error("vírgula inesperada");
 			trailingComma = i++;
 			continue;
 		}
@@ -94,7 +94,7 @@ export function rootArray(text: string): ArrayInfo {
 		let depth = 0;
 		let last = start; // fim do último token (comentários e espaços finais ficam fora do elemento)
 		for (; i < text.length; i++) {
-			const c = text[i]!;
+			const c = text.charAt(i);
 			if (c === '"') {
 				i = stringEnd(text, i) - 1;
 				last = i + 1;
@@ -143,7 +143,9 @@ export function appendToRootArray(text: string, entry: string): { text: string; 
 	if (!a.elements.length) edits = [{ at: a.open + 1, text: `\n${body}\n` }];
 	else if (a.trailingComma !== undefined) edits = [{ at: lineEnd(text, a.trailingComma + 1), text: `\n${body},` }];
 	else {
-		const e = a.elements.at(-1)!.end;
+		const lastElement = a.elements.at(-1);
+		if (!lastElement) throw new Error("array vazio inesperado");
+		const e = lastElement.end;
 		const le = lineEnd(text, e);
 		edits =
 			le === e
